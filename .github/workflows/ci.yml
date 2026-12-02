@@ -104,6 +104,20 @@ jobs:
             echo "$HOME/.alire/bin" >> "$GITHUB_PATH"
           fi
 
+      - name: Cache GNATprove proof results
+        # jpeglib_prove runs gnatprove with --memcached-server=file:obj/proof/gnatprove-cache,
+        # which keeps every proved result there. The key changes per commit so each
+        # run saves its fresh results; restore-keys brings back the latest earlier
+        # entry, so only the checks a commit touched are proved again. Not on
+        # Windows: jpeglib_prove leaves the file cache off there, where it crashes.
+        if: runner.os != 'Windows'
+        uses: actions/cache@v6
+        with:
+          path: jpeglib/obj/proof/gnatprove-cache
+          key: ${{ runner.os }}-gnatprove-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-gnatprove-
+
       - name: Run library-complete checks
         working-directory: jpeglib
         shell: bash

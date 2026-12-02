@@ -3,6 +3,8 @@ with Ada.Directories;
 with Ada.Strings.Unbounded;
 with Ada.Text_IO;
 
+with GNAT.OS_Lib;
+
 with Jpeglib_Tools;
 with Project_Tools.Files;
 with Project_Tools.Processes;
@@ -41,6 +43,24 @@ procedure Jpeglib_Prove is
 
    procedure Run_Proof_Unit (Unit : String) is
       Alr : constant String := Project_Tools.Processes.Locate_Command ("alr");
+      --  obj/proof is jpeglib_proof.gpr's object directory.
+      Cache : constant String := Project_Tools.Files.Join (Root, "obj/proof/gnatprove-cache");
+      --  GNATprove speed. -j0 uses every core (gnatprove defaults to one).
+      --  Z3 goes first: it settles the nonlinear-arithmetic checks CVC5 can
+      --  spend thousands of steps on, and CVC5 still follows for the rest;
+      --  Alt-Ergo stays last, where its fast failures cost nothing.
+      Args : Project_Tools.Processes.Argument_Vectors.Vector :=
+        Project_Tools.Processes.Arguments
+          ([Project_Tools.Processes.Argument ("exec"),
+            Project_Tools.Processes.Argument ("--"),
+            Project_Tools.Processes.Argument ("gnatprove"),
+            Project_Tools.Processes.Argument ("-P"),
+            Project_Tools.Processes.Argument ("proof/jpeglib_proof.gpr"),
+            Project_Tools.Processes.Argument ("-u"),
+            Project_Tools.Processes.Argument (Unit),
+            Project_Tools.Processes.Argument ("--level=0"),
+            Project_Tools.Processes.Argument ("-j0"),
+            Project_Tools.Processes.Argument ("--prover=z3,cvc5,altergo")]);
       Status : Integer;
       Output : Unbounded_String;
    begin
@@ -49,20 +69,22 @@ procedure Jpeglib_Prove is
          return;
       end if;
 
+      --  --memcached-server=file:<dir> (no server involved) keeps every proved
+      --  result in obj/proof/gnatprove-cache and reuses it on later runs, so
+      --  after an edit only the touched checks are proved again; CI saves and
+      --  restores that folder between runs. The path must be absolute and must
+      --  exist. Left off on Windows, where gnatprove's file cache crashes.
+      if GNAT.OS_Lib.Directory_Separator /= '\' then
+         Ada.Directories.Create_Path (Cache);
+         Args.Append (Project_Tools.Processes.Argument ("--memcached-server=file:" & Cache));
+      end if;
+
       Status :=
         Project_Tools.Processes.Run_Status
           ("proof profile",
            Root,
            Alr,
-           Project_Tools.Processes.Arguments
-             ([Project_Tools.Processes.Argument ("exec"),
-               Project_Tools.Processes.Argument ("--"),
-               Project_Tools.Processes.Argument ("gnatprove"),
-               Project_Tools.Processes.Argument ("-P"),
-               Project_Tools.Processes.Argument ("proof/jpeglib_proof.gpr"),
-               Project_Tools.Processes.Argument ("-u"),
-               Project_Tools.Processes.Argument (Unit),
-               Project_Tools.Processes.Argument ("--level=0")]),
+           Args,
            Output);
       if Status /= 0 then
          Fail ("proof profile failed for " & Unit & " with status" & Integer'Image (Status));
