@@ -1,4 +1,5 @@
 with Jpeglib.Errors;
+with Jpeglib.Internal.Arithmetic;
 with Jpeglib.Internal.Restarts;
 with Jpeglib.Internal.Writers;
 
@@ -58,7 +59,7 @@ package body Jpeglib.Internal.Encoder_Arithmetic_Scans is
         [others => Arithmetic.Initial_Probability_Bin];
       AC_Bins : Arithmetic.Probability_Bin_Array (0 .. 255) :=
         [others => Arithmetic.Initial_Probability_Bin];
-      Fixed_Bin : Arithmetic.Probability_Bin := Arithmetic.Initial_Probability_Bin;
+      Fixed_Bin : Arithmetic.Probability_Bin := Arithmetic.Fixed_Probability_Bin;
       DC_Context : Arithmetic.DC_Context_Index := 0;
       Predictor : Arithmetic.DC_Difference := 0;
       Outcome : Results.Result;
@@ -87,7 +88,7 @@ package body Jpeglib.Internal.Encoder_Arithmetic_Scans is
             Arithmetic.Reset (Arithmetic_Encoder);
             DC_Bins := [others => Arithmetic.Initial_Probability_Bin];
             AC_Bins := [others => Arithmetic.Initial_Probability_Bin];
-            Fixed_Bin := Arithmetic.Initial_Probability_Bin;
+            Fixed_Bin := Arithmetic.Fixed_Probability_Bin;
             DC_Context := 0;
             Predictor := 0;
          end if;
@@ -109,8 +110,8 @@ package body Jpeglib.Internal.Encoder_Arithmetic_Scans is
               Fixed_Bin,
               DC_Context,
               Predictor,
-              DC_Conditioning => 16#5A#,
-              AC_Conditioning => 0,
+              DC_Conditioning => 16#A5#,
+              AC_Conditioning => 5,
               Block => Block);
          if not Results.Succeeded (Outcome) then
             return Outcome;
@@ -165,7 +166,6 @@ package body Jpeglib.Internal.Encoder_Arithmetic_Scans is
       Component : Component_Identifier := 1;
       DC_Table : Huffman_Table_Index := 0;
       AC_Table : Huffman_Table_Index := 0;
-      Shared_AC_Bins : in out Arithmetic.Probability_Bin_Array;
       Refinement_Bitplanes : Successive_Approximation_Value := 1) return Results.Result
    is
       First_Al : constant Successive_Approximation_Value := (if Refine then Refinement_Bitplanes else 0);
@@ -258,7 +258,7 @@ package body Jpeglib.Internal.Encoder_Arithmetic_Scans is
                    (Arithmetic_Encoder,
                     DC_Bins,
                     DC_Context,
-                    Conditioning => 16#5A#,
+                    Conditioning => 16#A5#,
                     Difference => Difference);
                if not Results.Succeeded (Outcome) then
                   return Outcome;
@@ -291,7 +291,7 @@ package body Jpeglib.Internal.Encoder_Arithmetic_Scans is
          Arithmetic_Encoder : Arithmetic.Encoder (Output'Unchecked_Access);
          AC_Bins : Arithmetic.Probability_Bin_Array (0 .. 255) :=
            [others => Arithmetic.Initial_Probability_Bin];
-         Fixed_Bin : Arithmetic.Probability_Bin := Arithmetic.Initial_Probability_Bin;
+         Fixed_Bin : Arithmetic.Probability_Bin := Arithmetic.Fixed_Probability_Bin;
 
          function Write_Restart_When_Due (More_Blocks : Boolean) return Results.Result is
             Marker : Marker_Code;
@@ -316,8 +316,7 @@ package body Jpeglib.Internal.Encoder_Arithmetic_Scans is
             if Results.Succeeded (Restart_Outcome) then
                Arithmetic.Reset (Arithmetic_Encoder);
                AC_Bins := [others => Arithmetic.Initial_Probability_Bin];
-               Fixed_Bin := Arithmetic.Initial_Probability_Bin;
-               Shared_AC_Bins := [others => Arithmetic.Initial_Probability_Bin];
+               Fixed_Bin := Arithmetic.Fixed_Probability_Bin;
             end if;
 
             return Restart_Outcome;
@@ -325,29 +324,16 @@ package body Jpeglib.Internal.Encoder_Arithmetic_Scans is
       begin
          Restarts.Configure (Restart_State, Restart);
          for Block of Blocks loop
-            if Restart = 0 then
-               Outcome :=
-                 Arithmetic.Encode_Progressive_AC_First
-                   (Arithmetic_Encoder,
-                    Shared_AC_Bins,
-                    Fixed_Bin,
-                    AC_Conditioning => 0,
-                    Spectral_Start => 1,
-                    Spectral_End => 63,
-                    Successive_Low => Natural (First_Al),
-                    Block => Block);
-            else
-               Outcome :=
-                 Arithmetic.Encode_Progressive_AC_First
-                   (Arithmetic_Encoder,
-                    AC_Bins,
-                    Fixed_Bin,
-                    AC_Conditioning => 0,
-                    Spectral_Start => 1,
-                    Spectral_End => 63,
-                    Successive_Low => Natural (First_Al),
-                    Block => Block);
-            end if;
+            Outcome :=
+              Arithmetic.Encode_Progressive_AC_First
+                (Arithmetic_Encoder,
+                 AC_Bins,
+                 Fixed_Bin,
+                 AC_Conditioning => 5,
+                 Spectral_Start => 1,
+                 Spectral_End => 63,
+                 Successive_Low => Natural (First_Al),
+                 Block => Block);
             if not Results.Succeeded (Outcome) then
                return Outcome;
             end if;
@@ -373,7 +359,7 @@ package body Jpeglib.Internal.Encoder_Arithmetic_Scans is
          Restart_State : Restarts.Restart_State;
          Encoded : Block_Count := 0;
          Arithmetic_Encoder : Arithmetic.Encoder (Output'Unchecked_Access);
-         Bin : Arithmetic.Probability_Bin := Arithmetic.Initial_Probability_Bin;
+         Bin : Arithmetic.Probability_Bin := Arithmetic.Fixed_Probability_Bin;
 
          function Write_Restart_When_Due (More_Blocks : Boolean) return Results.Result is
             Marker : Marker_Code;
@@ -397,7 +383,6 @@ package body Jpeglib.Internal.Encoder_Arithmetic_Scans is
             Restart_Outcome := Restarts.Accept_Restart (Restart_State, Marker, 0);
             if Results.Succeeded (Restart_Outcome) then
                Arithmetic.Reset (Arithmetic_Encoder);
-               Bin := Arithmetic.Initial_Probability_Bin;
             end if;
 
             return Restart_Outcome;
@@ -433,9 +418,7 @@ package body Jpeglib.Internal.Encoder_Arithmetic_Scans is
          Arithmetic_Encoder : Arithmetic.Encoder (Output'Unchecked_Access);
          AC_Bins : Arithmetic.Probability_Bin_Array (0 .. 255) :=
            [others => Arithmetic.Initial_Probability_Bin];
-         Fixed_Bin : Arithmetic.Probability_Bin := Arithmetic.Initial_Probability_Bin;
-         Decoded : Arithmetic.Decoded_Coefficient_Map (Blocks'Range, Coefficient_Index) :=
-           [others => [others => False]];
+         Fixed_Bin : Arithmetic.Probability_Bin := Arithmetic.Fixed_Probability_Bin;
 
          function Write_Restart_When_Due (More_Blocks : Boolean) return Results.Result is
             Marker : Marker_Code;
@@ -460,48 +443,23 @@ package body Jpeglib.Internal.Encoder_Arithmetic_Scans is
             if Results.Succeeded (Restart_Outcome) then
                Arithmetic.Reset (Arithmetic_Encoder);
                AC_Bins := [others => Arithmetic.Initial_Probability_Bin];
-               Fixed_Bin := Arithmetic.Initial_Probability_Bin;
-               Shared_AC_Bins := [others => Arithmetic.Initial_Probability_Bin];
+               Fixed_Bin := Arithmetic.Fixed_Probability_Bin;
             end if;
 
             return Restart_Outcome;
          end Write_Restart_When_Due;
       begin
-         for Block_Index in Blocks'Range loop
-            for Index in Coefficient_Index range 1 .. 63 loop
-               Decoded (Block_Index, Index) := Blocks (Block_Index) (Index) / (2 ** Natural (Al + 1)) /= 0;
-            end loop;
-         end loop;
-
          Restarts.Configure (Restart_State, Restart);
          for Block_Index in Blocks'Range loop
-            if Restart = 0 then
-               Outcome :=
-                 Arithmetic.Encode_Progressive_AC_Refine
-                   (Arithmetic_Encoder,
-                    Shared_AC_Bins,
-                    Fixed_Bin,
-                    AC_Conditioning => 0,
-                    Spectral_Start => 1,
-                    Spectral_End => 63,
-                    Successive_Low => Natural (Al),
-                    Decoded_Coefficients => Decoded,
-                    Block_Number => Block_Index,
-                    Block => Blocks (Block_Index));
-            else
-               Outcome :=
-                 Arithmetic.Encode_Progressive_AC_Refine
-                   (Arithmetic_Encoder,
-                    AC_Bins,
-                    Fixed_Bin,
-                    AC_Conditioning => 0,
-                    Spectral_Start => 1,
-                    Spectral_End => 63,
-                    Successive_Low => Natural (Al),
-                    Decoded_Coefficients => Decoded,
-                    Block_Number => Block_Index,
-                    Block => Blocks (Block_Index));
-            end if;
+            Outcome :=
+              Arithmetic.Encode_Progressive_AC_Refine
+                (Arithmetic_Encoder,
+                 AC_Bins,
+                 Fixed_Bin,
+                 Spectral_Start => 1,
+                 Spectral_End => 63,
+                 Successive_Low => Natural (Al),
+                 Block => Blocks (Block_Index));
             if not Results.Succeeded (Outcome) then
                return Outcome;
             end if;
@@ -587,15 +545,12 @@ package body Jpeglib.Internal.Encoder_Arithmetic_Scans is
       Refine : Boolean) return Results.Result
    is
       First_Al : constant Successive_Approximation_Value := (if Refine then 2 else 0);
-      Total_Blocks : constant Positive := Gray_Blocks'Length + Alpha_Blocks'Length;
       DC_Bins : Arithmetic.Probability_Bin_Array (0 .. 63) :=
         [others => Arithmetic.Initial_Probability_Bin];
       AC_Bins : Arithmetic.Probability_Bin_Array (0 .. 255) :=
         [others => Arithmetic.Initial_Probability_Bin];
       DC_Contexts : Arithmetic.DC_Context_Array := [others => 0];
       Predictors : array (Component_Index) of Arithmetic.DC_Difference := [others => 0];
-      Decoded : Arithmetic.Decoded_Coefficient_Map (1 .. Total_Blocks, Coefficient_Index) :=
-        [others => [others => False]];
       Outcome : Results.Result;
 
       function Write_Component_DC
@@ -608,7 +563,7 @@ package body Jpeglib.Internal.Encoder_Arithmetic_Scans is
          Restart_State : Restarts.Restart_State;
          Encoded : Block_Count := 0;
          Arithmetic_Encoder : Arithmetic.Encoder (Output'Unchecked_Access);
-         DC_Refinement_Bin : Arithmetic.Probability_Bin := Arithmetic.Initial_Probability_Bin;
+         DC_Refinement_Bin : Arithmetic.Probability_Bin := Arithmetic.Fixed_Probability_Bin;
          Scan_Outcome : Results.Result;
 
          function Write_Restart_When_Due (More_Blocks : Boolean) return Results.Result is
@@ -637,7 +592,6 @@ package body Jpeglib.Internal.Encoder_Arithmetic_Scans is
                AC_Bins := [others => Arithmetic.Initial_Probability_Bin];
                DC_Contexts := [others => 0];
                Predictors := [others => 0];
-               DC_Refinement_Bin := Arithmetic.Initial_Probability_Bin;
             end if;
 
             return Restart_Outcome;
@@ -652,6 +606,14 @@ package body Jpeglib.Internal.Encoder_Arithmetic_Scans is
               Al => Al);
          if not Results.Succeeded (Scan_Outcome) then
             return Scan_Outcome;
+         end if;
+
+         --  Each scan starts its statistics afresh, as libjpeg's start_pass:
+         --  a DC first scan its DC bins, context and predictor.
+         if not Refinement then
+            DC_Bins := [others => Arithmetic.Initial_Probability_Bin];
+            DC_Contexts := [others => 0];
+            Predictors := [others => 0];
          end if;
 
          Restarts.Configure (Restart_State, Restart);
@@ -678,7 +640,7 @@ package body Jpeglib.Internal.Encoder_Arithmetic_Scans is
                       (Arithmetic_Encoder,
                        DC_Bins,
                        DC_Contexts (Component_Index_Value),
-                       Conditioning => 16#5A#,
+                       Conditioning => 16#A5#,
                        Difference => Difference);
                   if Results.Succeeded (Scan_Outcome) then
                      Predictors (Component_Index_Value) := DC_Value;
@@ -710,14 +672,13 @@ package body Jpeglib.Internal.Encoder_Arithmetic_Scans is
       function Write_Component_AC
         (Component : Component_Identifier;
          Blocks : Jpeglib.Coefficients.DCT_Block_Array;
-         Block_Start : Positive;
          Refinement : Boolean;
          Al : Successive_Approximation_Value) return Results.Result
       is
          Restart_State : Restarts.Restart_State;
          Encoded : Block_Count := 0;
          Arithmetic_Encoder : Arithmetic.Encoder (Output'Unchecked_Access);
-         Fixed_Bin : Arithmetic.Probability_Bin := Arithmetic.Initial_Probability_Bin;
+         Fixed_Bin : Arithmetic.Probability_Bin := Arithmetic.Fixed_Probability_Bin;
          Scan_Outcome : Results.Result;
 
          function Write_Restart_When_Due (More_Blocks : Boolean) return Results.Result is
@@ -746,7 +707,7 @@ package body Jpeglib.Internal.Encoder_Arithmetic_Scans is
                AC_Bins := [others => Arithmetic.Initial_Probability_Bin];
                DC_Contexts := [others => 0];
                Predictors := [others => 0];
-               Fixed_Bin := Arithmetic.Initial_Probability_Bin;
+               Fixed_Bin := Arithmetic.Fixed_Probability_Bin;
             end if;
 
             return Restart_Outcome;
@@ -763,38 +724,32 @@ package body Jpeglib.Internal.Encoder_Arithmetic_Scans is
             return Scan_Outcome;
          end if;
 
+         --  An AC scan starts its AC bins afresh.
+         AC_Bins := [others => Arithmetic.Initial_Probability_Bin];
          Restarts.Configure (Restart_State, Restart);
          for Block_Index in Blocks'Range loop
-            declare
-               Global_Block : constant Positive :=
-                 Positive (Block_Start + Block_Index - Blocks'First);
-            begin
-               if Refinement then
-                  Scan_Outcome :=
-                    Arithmetic.Encode_Progressive_AC_Refine
-                      (Arithmetic_Encoder,
-                       AC_Bins,
-                       Fixed_Bin,
-                       AC_Conditioning => 0,
-                       Spectral_Start => 1,
-                       Spectral_End => 63,
-                       Successive_Low => Natural (Al),
-                       Decoded_Coefficients => Decoded,
-                       Block_Number => Global_Block,
-                       Block => Blocks (Block_Index));
-               else
-                  Scan_Outcome :=
-                    Arithmetic.Encode_Progressive_AC_First
-                      (Arithmetic_Encoder,
-                       AC_Bins,
-                       Fixed_Bin,
-                       AC_Conditioning => 0,
-                       Spectral_Start => 1,
-                       Spectral_End => 63,
-                       Successive_Low => Natural (Al),
-                       Block => Blocks (Block_Index));
-               end if;
-            end;
+            if Refinement then
+               Scan_Outcome :=
+                 Arithmetic.Encode_Progressive_AC_Refine
+                   (Arithmetic_Encoder,
+                    AC_Bins,
+                    Fixed_Bin,
+                    Spectral_Start => 1,
+                    Spectral_End => 63,
+                    Successive_Low => Natural (Al),
+                    Block => Blocks (Block_Index));
+            else
+               Scan_Outcome :=
+                 Arithmetic.Encode_Progressive_AC_First
+                   (Arithmetic_Encoder,
+                    AC_Bins,
+                    Fixed_Bin,
+                    AC_Conditioning => 5,
+                    Spectral_Start => 1,
+                    Spectral_End => 63,
+                    Successive_Low => Natural (Al),
+                    Block => Blocks (Block_Index));
+            end if;
             if not Results.Succeeded (Scan_Outcome) then
                return Scan_Outcome;
             end if;
@@ -823,29 +778,6 @@ package body Jpeglib.Internal.Encoder_Arithmetic_Scans is
          return Results.Failure (Errors.Unsupported_Feature);
       end if;
 
-      for Block_Index in Gray_Blocks'Range loop
-         for Index in Coefficient_Index range 1 .. 63 loop
-            declare
-               Local_Block : constant Positive := Positive (Block_Index - Gray_Blocks'First + 1);
-            begin
-               Decoded (Local_Block, Index) :=
-                 Gray_Blocks (Block_Index) (Index) / (2 ** Natural (First_Al)) /= 0;
-            end;
-         end loop;
-      end loop;
-
-      for Block_Index in Alpha_Blocks'Range loop
-         for Index in Coefficient_Index range 1 .. 63 loop
-            declare
-               Local_Block : constant Positive :=
-                 Positive (Gray_Blocks'Length + Block_Index - Alpha_Blocks'First + 1);
-            begin
-               Decoded (Local_Block, Index) :=
-                 Alpha_Blocks (Block_Index) (Index) / (2 ** Natural (First_Al)) /= 0;
-            end;
-         end loop;
-      end loop;
-
       Outcome := Write_Component_DC (1, Gray_Blocks, Refinement => False, Al => First_Al);
       if not Results.Succeeded (Outcome) then
          return Outcome;
@@ -856,7 +788,7 @@ package body Jpeglib.Internal.Encoder_Arithmetic_Scans is
          return Outcome;
       end if;
 
-      Outcome := Write_Component_AC (1, Gray_Blocks, Block_Start => 1, Refinement => False, Al => First_Al);
+      Outcome := Write_Component_AC (1, Gray_Blocks, Refinement => False, Al => First_Al);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
@@ -865,7 +797,6 @@ package body Jpeglib.Internal.Encoder_Arithmetic_Scans is
         Write_Component_AC
           (2,
            Alpha_Blocks,
-           Block_Start => Positive (Gray_Blocks'Length) + 1,
            Refinement => False,
            Al => First_Al);
       if not Results.Succeeded (Outcome) then
@@ -884,7 +815,7 @@ package body Jpeglib.Internal.Encoder_Arithmetic_Scans is
                return Outcome;
             end if;
 
-            Outcome := Write_Component_AC (1, Gray_Blocks, Block_Start => 1, Refinement => True, Al => Refinement_Al);
+            Outcome := Write_Component_AC (1, Gray_Blocks, Refinement => True, Al => Refinement_Al);
             if not Results.Succeeded (Outcome) then
                return Outcome;
             end if;
@@ -893,7 +824,6 @@ package body Jpeglib.Internal.Encoder_Arithmetic_Scans is
               Write_Component_AC
                 (2,
                  Alpha_Blocks,
-                 Block_Start => Positive (Gray_Blocks'Length) + 1,
                  Refinement => True,
                  Al => Refinement_Al);
             if not Results.Succeeded (Outcome) then

@@ -458,7 +458,7 @@ package body Jpeglib.Internal.Encoder_Headers is
           (Output,
            Arithmetic.DC,
            Index => 0,
-           Conditioning => 16#5A#);
+           Conditioning => 16#A5#);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
@@ -468,7 +468,7 @@ package body Jpeglib.Internal.Encoder_Headers is
           (Output,
            Arithmetic.AC,
            Index => 0,
-           Conditioning => 0);
+           Conditioning => 5);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
@@ -524,12 +524,12 @@ package body Jpeglib.Internal.Encoder_Headers is
          return Outcome;
       end if;
 
-      Outcome := Writers.Write_DAC (Output, Arithmetic.DC, Index => 0, Conditioning => 16#5A#);
+      Outcome := Writers.Write_DAC (Output, Arithmetic.DC, Index => 0, Conditioning => 16#A5#);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
 
-      Outcome := Writers.Write_DAC (Output, Arithmetic.AC, Index => 0, Conditioning => 0);
+      Outcome := Writers.Write_DAC (Output, Arithmetic.AC, Index => 0, Conditioning => 5);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
@@ -585,12 +585,12 @@ package body Jpeglib.Internal.Encoder_Headers is
          return Outcome;
       end if;
 
-      Outcome := Writers.Write_DAC (Output, Arithmetic.DC, Index => 0, Conditioning => 16#5A#);
+      Outcome := Writers.Write_DAC (Output, Arithmetic.DC, Index => 0, Conditioning => 16#A5#);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
 
-      Outcome := Writers.Write_DAC (Output, Arithmetic.AC, Index => 0, Conditioning => 0);
+      Outcome := Writers.Write_DAC (Output, Arithmetic.AC, Index => 0, Conditioning => 5);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
@@ -646,12 +646,12 @@ package body Jpeglib.Internal.Encoder_Headers is
          return Outcome;
       end if;
 
-      Outcome := Writers.Write_DAC (Output, Arithmetic.DC, Index => 0, Conditioning => 16#5A#);
+      Outcome := Writers.Write_DAC (Output, Arithmetic.DC, Index => 0, Conditioning => 16#A5#);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
 
-      Outcome := Writers.Write_DAC (Output, Arithmetic.AC, Index => 0, Conditioning => 0);
+      Outcome := Writers.Write_DAC (Output, Arithmetic.AC, Index => 0, Conditioning => 5);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
@@ -714,22 +714,22 @@ package body Jpeglib.Internal.Encoder_Headers is
          return Outcome;
       end if;
 
-      Outcome := Writers.Write_DAC (Output, Arithmetic.DC, Index => 0, Conditioning => 16#5A#);
+      Outcome := Writers.Write_DAC (Output, Arithmetic.DC, Index => 0, Conditioning => 16#A5#);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
 
-      Outcome := Writers.Write_DAC (Output, Arithmetic.AC, Index => 0, Conditioning => 0);
+      Outcome := Writers.Write_DAC (Output, Arithmetic.AC, Index => 0, Conditioning => 5);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
 
-      Outcome := Writers.Write_DAC (Output, Arithmetic.DC, Index => 1, Conditioning => 16#5A#);
+      Outcome := Writers.Write_DAC (Output, Arithmetic.DC, Index => 1, Conditioning => 16#A5#);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
 
-      Outcome := Writers.Write_DAC (Output, Arithmetic.AC, Index => 1, Conditioning => 0);
+      Outcome := Writers.Write_DAC (Output, Arithmetic.AC, Index => 1, Conditioning => 5);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
@@ -794,22 +794,22 @@ package body Jpeglib.Internal.Encoder_Headers is
          return Outcome;
       end if;
 
-      Outcome := Writers.Write_DAC (Output, Arithmetic.DC, Index => 0, Conditioning => 16#5A#);
+      Outcome := Writers.Write_DAC (Output, Arithmetic.DC, Index => 0, Conditioning => 16#A5#);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
 
-      Outcome := Writers.Write_DAC (Output, Arithmetic.AC, Index => 0, Conditioning => 0);
+      Outcome := Writers.Write_DAC (Output, Arithmetic.AC, Index => 0, Conditioning => 5);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
 
-      Outcome := Writers.Write_DAC (Output, Arithmetic.DC, Index => 1, Conditioning => 16#5A#);
+      Outcome := Writers.Write_DAC (Output, Arithmetic.DC, Index => 1, Conditioning => 16#A5#);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
 
-      Outcome := Writers.Write_DAC (Output, Arithmetic.AC, Index => 1, Conditioning => 0);
+      Outcome := Writers.Write_DAC (Output, Arithmetic.AC, Index => 1, Conditioning => 5);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
@@ -1043,12 +1043,12 @@ package body Jpeglib.Internal.Encoder_Headers is
          return Outcome;
       end if;
 
-      Outcome := Writers.Write_DAC (Output, Arithmetic.DC, Index => 0, Conditioning => 16#5A#);
+      Outcome := Writers.Write_DAC (Output, Arithmetic.DC, Index => 0, Conditioning => 16#A5#);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
 
-      Outcome := Writers.Write_DAC (Output, Arithmetic.AC, Index => 0, Conditioning => 0);
+      Outcome := Writers.Write_DAC (Output, Arithmetic.AC, Index => 0, Conditioning => 5);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
@@ -1183,12 +1183,12 @@ package body Jpeglib.Internal.Encoder_Headers is
          return Outcome;
       end if;
 
-      Outcome := Writers.Write_DAC (Output, Arithmetic.DC, Index => 0, Conditioning => 16#5A#);
+      Outcome := Writers.Write_DAC (Output, Arithmetic.DC, Index => 0, Conditioning => 16#A5#);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
 
-      Outcome := Writers.Write_DAC (Output, Arithmetic.AC, Index => 0, Conditioning => 0);
+      Outcome := Writers.Write_DAC (Output, Arithmetic.AC, Index => 0, Conditioning => 5);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;

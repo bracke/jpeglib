@@ -46,7 +46,7 @@ package body Jpeglib_Testing.Test_Arithmetic is
    procedure Arithmetic_Encoder_Emits_Sequential_Blocks (T : in out AUnit.Test_Cases.Test_Case'Class);
    procedure Arithmetic_Decoder_Decodes_DC_Difference (T : in out AUnit.Test_Cases.Test_Case'Class);
    procedure Arithmetic_Decoder_Decodes_AC_EOB (T : in out AUnit.Test_Cases.Test_Case'Class);
-   procedure Arithmetic_Decoder_Decodes_Progressive_AC_Refine_Magnitude
+   procedure Arithmetic_Decoder_Decodes_Progressive_AC_Refine_Roundtrip
      (T : in out AUnit.Test_Cases.Test_Case'Class);
    procedure Arithmetic_Decoder_Decodes_DC_EOB_Block (T : in out AUnit.Test_Cases.Test_Case'Class);
    procedure Arithmetic_Decoder_Decodes_Sequential_Block (T : in out AUnit.Test_Cases.Test_Case'Class);
@@ -136,8 +136,8 @@ package body Jpeglib_Testing.Test_Arithmetic is
          "foundation.arithmetic.decode_color_sequential_scan");
       Register_Routine
         (T,
-         Arithmetic_Decoder_Decodes_Progressive_AC_Refine_Magnitude'Access,
-         "foundation.arithmetic.decode_progressive_ac_refine_magnitude");
+         Arithmetic_Decoder_Decodes_Progressive_AC_Refine_Roundtrip'Access,
+         "foundation.arithmetic.decode_progressive_ac_refine_roundtrip");
    end Register_Tests;
 
    procedure Arithmetic_DAC_Parser_Stores_Tables (T : in out AUnit.Test_Cases.Test_Case'Class) is
@@ -147,7 +147,7 @@ package body Jpeglib_Testing.Test_Arithmetic is
       Outcome : Jpeglib.Results.Result;
       Storage : aliased constant Jpeglib.Streams.Byte_Array :=
         [0, 6,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#11#, 16#2A#];
    begin
       Jpeglib.Streams.Open (Source, Storage'Unchecked_Access);
@@ -167,17 +167,27 @@ package body Jpeglib_Testing.Test_Arithmetic is
         (Jpeglib.Internal.Arithmetic.Has_Table (State, Jpeglib.Internal.Arithmetic.AC, 1),
          "DAC parser did not store AC table");
       Assert
-        (Jpeglib.Internal.Arithmetic.Value (State, Jpeglib.Internal.Arithmetic.DC, 0) = 16#5A#,
+        (Jpeglib.Internal.Arithmetic.Value (State, Jpeglib.Internal.Arithmetic.DC, 0) = 16#A5#,
          "DAC parser stored wrong DC value");
       Assert
         (Jpeglib.Internal.Arithmetic.Value (State, Jpeglib.Internal.Arithmetic.AC, 1) = 16#2A#,
          "DAC parser stored wrong AC value");
       Assert
-        (Jpeglib.Internal.Arithmetic.DC_Lower_Bound (16#5A#) = 5,
+        (Jpeglib.Internal.Arithmetic.DC_Lower_Bound (16#A5#) = 5,
          "DAC DC lower bound mismatch");
       Assert
-        (Jpeglib.Internal.Arithmetic.DC_Upper_Bound (16#5A#) = 10,
+        (Jpeglib.Internal.Arithmetic.DC_Upper_Bound (16#A5#) = 10,
          "DAC DC upper bound mismatch");
+      --  Tables no DAC defined take T.81's defaults: L = 0, U = 1, Kx = 5.
+      Assert
+        (Jpeglib.Internal.Arithmetic.Conditioning (State, Jpeglib.Internal.Arithmetic.DC, 1) = 16#10#,
+         "DAC default DC conditioning mismatch");
+      Assert
+        (Jpeglib.Internal.Arithmetic.Conditioning (State, Jpeglib.Internal.Arithmetic.AC, 0) = 5,
+         "DAC default AC conditioning mismatch");
+      Assert
+        (Jpeglib.Internal.Arithmetic.Conditioning (State, Jpeglib.Internal.Arithmetic.DC, 0) = 16#A5#,
+         "DAC defined DC conditioning mismatch");
    end Arithmetic_DAC_Parser_Stores_Tables;
 
    procedure Arithmetic_DAC_Parser_Rejects_Invalid_Definitions (T : in out AUnit.Test_Cases.Test_Case'Class) is
@@ -207,6 +217,8 @@ package body Jpeglib_Testing.Test_Arithmetic is
       Rejects ([0, 3, 16#00#], "odd-length");
       Rejects ([0, 4, 16#20#, 0], "invalid-class");
       Rejects ([0, 4, 16#04#, 0], "invalid-index");
+      --  A DC lower bound (low nibble) above the upper one, as libjpeg.
+      Rejects ([0, 4, 16#00#, 16#5A#], "inverted-DC-bounds");
    end Arithmetic_DAC_Parser_Rejects_Invalid_Definitions;
 
    procedure Arithmetic_Decoder_Decodes_Binary_Decisions (T : in out AUnit.Test_Cases.Test_Case'Class) is
@@ -340,19 +352,19 @@ package body Jpeglib_Testing.Test_Arithmetic is
       end Check;
 
       Invalid : constant Jpeglib.Internal.Arithmetic.DC_Difference_Event_Result :=
-        Jpeglib.Internal.Arithmetic.Encode_DC_Difference_Events (16#8000#, 4, 16#5A#);
+        Jpeglib.Internal.Arithmetic.Encode_DC_Difference_Events (16#8000#, 4, 16#A5#);
    begin
       Check
         (0,
          4,
-         16#5A#,
+         16#A5#,
          [(4, 0)],
          0,
          "zero");
       Check
         (1,
          4,
-         16#5A#,
+         16#A5#,
          [(4, 1), (5, 0), (6, 0)],
          0,
          "positive one low-threshold");
@@ -373,7 +385,7 @@ package body Jpeglib_Testing.Test_Arithmetic is
       Check
         (4,
          12,
-         16#5A#,
+         16#A5#,
          [(12, 1), (13, 0), (14, 1), (20, 1), (21, 0), (35, 1)],
          0,
          "positive four reset-context");
@@ -420,7 +432,7 @@ package body Jpeglib_Testing.Test_Arithmetic is
               Jpeglib.Internal.Arithmetic.Encode_DC_Difference_Events
                 (Differences (Index),
                  Encode_Context,
-                 16#5A#);
+                 16#A5#);
             Assert (Jpeglib.Results.Succeeded (Events.Outcome), Label & " event generation failed");
 
             for Event_Index in 1 .. Events.Length loop
@@ -445,7 +457,7 @@ package body Jpeglib_Testing.Test_Arithmetic is
                 (Decoder,
                  Decode_Bins,
                  Decode_Context,
-                 16#5A#);
+                 16#A5#);
             Assert (Jpeglib.Results.Succeeded (Decoded.Outcome), Label & " emitted DC decode failed");
             Assert
               (Decoded.Difference = Differences (Index),
@@ -510,7 +522,7 @@ package body Jpeglib_Testing.Test_Arithmetic is
                  Encode_Fixed_Bin,
                  Encode_Context,
                  Encode_Predictor,
-                 DC_Conditioning => 16#5A#,
+                 DC_Conditioning => 16#A5#,
                  AC_Conditioning => 0,
                  Block => Blocks (Index));
             Assert (Jpeglib.Results.Succeeded (Outcome), Label & " arithmetic block encode failed");
@@ -530,7 +542,7 @@ package body Jpeglib_Testing.Test_Arithmetic is
                  Decode_Fixed_Bin,
                  Decode_Context,
                  Decode_Predictor,
-                 DC_Conditioning => 16#5A#,
+                 DC_Conditioning => 16#A5#,
                  AC_Conditioning => 0);
             Assert (Jpeglib.Results.Succeeded (Decoded.Outcome), Label & " arithmetic block decode failed");
             Assert (Decoded.Block = Blocks (Index), Label & " arithmetic block roundtrip mismatch");
@@ -571,7 +583,7 @@ package body Jpeglib_Testing.Test_Arithmetic is
           (Decoder,
            Bins,
            Context,
-           Conditioning => 16#5A#);
+           Conditioning => 16#A5#);
 
       Assert (Jpeglib.Results.Succeeded (Result.Outcome), "arithmetic DC difference decode failed");
       Assert (Result.Difference = 0, "arithmetic DC zero-difference mismatch");
@@ -604,43 +616,76 @@ package body Jpeglib_Testing.Test_Arithmetic is
          "arithmetic AC EOB MPS mismatch");
    end Arithmetic_Decoder_Decodes_AC_EOB;
 
-   procedure Arithmetic_Decoder_Decodes_Progressive_AC_Refine_Magnitude
+   procedure Arithmetic_Decoder_Decodes_Progressive_AC_Refine_Roundtrip
      (T : in out AUnit.Test_Cases.Test_Case'Class)
    is
       pragma Unreferenced (T);
-      Storage : aliased constant Jpeglib.Streams.Byte_Array := [179, 248];
+
+      type Block_Array is array (Positive range <>) of Jpeglib.Coefficients.DCT_Block;
+
+      --  Coefficients in natural order: some nonzero before the refining
+      --  scan (magnitude 2 or more), some newly significant (magnitude 1),
+      --  and a block with nothing to refine.
+      Full : constant Block_Array :=
+        [[1 => 3, 2 => -1, 8 => 2, 9 => -5, 20 => 1, others => 0],
+         [others => 0],
+         [16 => -2, 63 => 1, others => 0]];
+      Encoded_Storage : aliased Jpeglib.Streams.Byte_Array := [1 .. 256 => 0];
+      Source_Storage : aliased Jpeglib.Streams.Byte_Array := [1 .. 256 => 0];
+      Destination : aliased Jpeglib.Streams.Fixed_Buffer_Destination;
       Source : aliased Jpeglib.Streams.Memory_Source;
       Entropy : aliased Jpeglib.Internal.Bit_Streams.Entropy_Reader (Source'Access);
+      Encoder : Jpeglib.Internal.Arithmetic.Encoder (Destination'Access);
       Decoder : Jpeglib.Internal.Arithmetic.Decoder (Entropy'Access);
-      Bins : Jpeglib.Internal.Arithmetic.Probability_Bin_Array (0 .. 245) :=
+      Encode_Bins : Jpeglib.Internal.Arithmetic.Probability_Bin_Array (0 .. 255) :=
         [others => Jpeglib.Internal.Arithmetic.Initial_Probability_Bin];
-      Fixed_Bin : Jpeglib.Internal.Arithmetic.Probability_Bin :=
-        Jpeglib.Internal.Arithmetic.Initial_Probability_Bin;
-      Decoded : Jpeglib.Internal.Arithmetic.Decoded_Coefficient_Map (1 .. 1, 0 .. 63) :=
-        [others => [others => False]];
-      Block : Jpeglib.Coefficients.DCT_Block := [others => 0];
+      Decode_Bins : Jpeglib.Internal.Arithmetic.Probability_Bin_Array (0 .. 255) :=
+        [others => Jpeglib.Internal.Arithmetic.Initial_Probability_Bin];
+      Encode_Fixed_Bin : Jpeglib.Internal.Arithmetic.Probability_Bin :=
+        Jpeglib.Internal.Arithmetic.Fixed_Probability_Bin;
+      Decode_Fixed_Bin : Jpeglib.Internal.Arithmetic.Probability_Bin :=
+        Jpeglib.Internal.Arithmetic.Fixed_Probability_Bin;
+      Block : Jpeglib.Coefficients.DCT_Block;
       Outcome : Jpeglib.Results.Result;
    begin
-      Jpeglib.Streams.Open (Source, Storage'Unchecked_Access);
-      Outcome :=
-        Jpeglib.Internal.Arithmetic.Decode_Progressive_AC_Refine
-          (Decoder,
-           Bins,
-           Fixed_Bin,
-           AC_Conditioning => 0,
-           Spectral_Start => 1,
-           Spectral_End => 3,
-           Successive_Low => 0,
-           Decoded_Coefficients => Decoded,
-           Block_Number => 1,
-           Block => Block);
+      Jpeglib.Streams.Open (Destination, Encoded_Storage'Unchecked_Access);
+      for Item of Full loop
+         Outcome :=
+           Jpeglib.Internal.Arithmetic.Encode_Progressive_AC_Refine
+             (Encoder,
+              Encode_Bins,
+              Encode_Fixed_Bin,
+              Spectral_Start => 1,
+              Spectral_End => 63,
+              Successive_Low => 0,
+              Block => Item);
+         Assert (Jpeglib.Results.Succeeded (Outcome), "arithmetic AC refine encode failed");
+      end loop;
 
-      Assert (Jpeglib.Results.Succeeded (Outcome), "arithmetic AC refine magnitude decode failed");
-      Assert (Block (16) = -6, "arithmetic AC refine magnitude coefficient mismatch");
-      Assert (Decoded (1, 16), "arithmetic AC refine magnitude did not mark coefficient decoded");
-      Assert (Block (1) = 0, "arithmetic AC refine magnitude modified preceding coefficient");
-      Assert (Block (8) = 0, "arithmetic AC refine magnitude modified skipped coefficient");
-   end Arithmetic_Decoder_Decodes_Progressive_AC_Refine_Magnitude;
+      Outcome := Jpeglib.Internal.Arithmetic.Finish (Encoder);
+      Assert (Jpeglib.Results.Succeeded (Outcome), "arithmetic AC refine finish failed");
+
+      Source_Storage := Encoded_Storage;
+      Jpeglib.Streams.Open (Source, Source_Storage'Unchecked_Access);
+      for Item of Full loop
+         --  What the earlier scan, at point transform 1, left.
+         for Index in Item'Range loop
+            Block (Index) := (if Item (Index) < 0 then -((-Item (Index)) / 2 * 2) else Item (Index) / 2 * 2);
+         end loop;
+
+         Outcome :=
+           Jpeglib.Internal.Arithmetic.Decode_Progressive_AC_Refine
+             (Decoder,
+              Decode_Bins,
+              Decode_Fixed_Bin,
+              Spectral_Start => 1,
+              Spectral_End => 63,
+              Successive_Low => 0,
+              Block => Block);
+         Assert (Jpeglib.Results.Succeeded (Outcome), "arithmetic AC refine decode failed");
+         Assert (Block = Item, "arithmetic AC refine roundtrip mismatch");
+      end loop;
+   end Arithmetic_Decoder_Decodes_Progressive_AC_Refine_Roundtrip;
 
    procedure Arithmetic_Decoder_Decodes_DC_EOB_Block (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
@@ -664,7 +709,7 @@ package body Jpeglib_Testing.Test_Arithmetic is
            AC_Bins,
            Context,
            Predictor,
-           DC_Conditioning => 16#5A#);
+           DC_Conditioning => 16#A5#);
 
       Assert (Jpeglib.Results.Succeeded (Result.Outcome), "arithmetic DC/EOB block decode failed");
       Assert (Predictor = 5, "arithmetic DC/EOB block predictor mismatch");
@@ -701,7 +746,7 @@ package body Jpeglib_Testing.Test_Arithmetic is
            Fixed_Bin,
            Context,
            Predictor,
-           DC_Conditioning => 16#5A#,
+           DC_Conditioning => 16#A5#,
            AC_Conditioning => 0);
 
       Assert (Jpeglib.Results.Succeeded (Result.Outcome), "arithmetic sequential block decode failed");
@@ -733,7 +778,7 @@ package body Jpeglib_Testing.Test_Arithmetic is
       function Arithmetic_Tables return Jpeglib.Internal.Arithmetic.Arithmetic_State is
          Storage : aliased constant Jpeglib.Streams.Byte_Array :=
            [0, 6,
-            16#00#, 16#5A#,
+            16#00#, 16#A5#,
             16#10#, 0];
          Source : aliased Jpeglib.Streams.Memory_Source;
          State : Jpeglib.Internal.Arithmetic.Arithmetic_State;
@@ -835,7 +880,7 @@ package body Jpeglib_Testing.Test_Arithmetic is
       function Arithmetic_Tables return Jpeglib.Internal.Arithmetic.Arithmetic_State is
          Storage : aliased constant Jpeglib.Streams.Byte_Array :=
            [0, 6,
-            16#00#, 16#5A#,
+            16#00#, 16#A5#,
             16#10#, 0];
          Source : aliased Jpeglib.Streams.Memory_Source;
          State : Jpeglib.Internal.Arithmetic.Arithmetic_State;
@@ -913,7 +958,7 @@ package body Jpeglib_Testing.Test_Arithmetic is
       function Arithmetic_Tables return Jpeglib.Internal.Arithmetic.Arithmetic_State is
          Storage : aliased constant Jpeglib.Streams.Byte_Array :=
            [0, 6,
-            16#00#, 16#5A#,
+            16#00#, 16#A5#,
             16#10#, 0];
          Source : aliased Jpeglib.Streams.Memory_Source;
          State : Jpeglib.Internal.Arithmetic.Arithmetic_State;
@@ -939,13 +984,6 @@ package body Jpeglib_Testing.Test_Arithmetic is
       Blocks : Jpeglib.Internal.Coefficients.Block_Array (1 .. 1) := [others => [others => 0]];
       Next_Block : Natural := Blocks'First;
       Predictors : Jpeglib.Internal.Coefficients.Predictor_Array := [others => 0];
-      DC_Bins : Jpeglib.Internal.Arithmetic.Probability_Bin_Array (0 .. 63) :=
-        [others => Jpeglib.Internal.Arithmetic.Initial_Probability_Bin];
-      AC_Bins : Jpeglib.Internal.Arithmetic.Probability_Bin_Array (0 .. 255) :=
-        [others => Jpeglib.Internal.Arithmetic.Initial_Probability_Bin];
-      Fixed_Bin : Jpeglib.Internal.Arithmetic.Probability_Bin :=
-        Jpeglib.Internal.Arithmetic.Initial_Probability_Bin;
-      Contexts : Jpeglib.Internal.Arithmetic.DC_Context_Array := [others => 0];
       Result : Jpeglib.Internal.Coefficients.Scan_Result;
    begin
       Jpeglib.Streams.Open (Source, Storage'Unchecked_Access);
@@ -957,11 +995,7 @@ package body Jpeglib_Testing.Test_Arithmetic is
            Entropy'Access,
            Blocks,
            Next_Block,
-           Predictors,
-           DC_Bins,
-           AC_Bins,
-           Fixed_Bin,
-           Contexts);
+           Predictors);
 
       Assert (Jpeglib.Results.Succeeded (Result.Outcome), "arithmetic sequential scan decode failed");
       Assert (Result.Blocks_Decoded = 1, "arithmetic sequential scan block count mismatch");
@@ -1019,7 +1053,7 @@ package body Jpeglib_Testing.Test_Arithmetic is
       function Arithmetic_Tables return Jpeglib.Internal.Arithmetic.Arithmetic_State is
          Storage : aliased constant Jpeglib.Streams.Byte_Array :=
            [0, 6,
-            16#00#, 16#5A#,
+            16#00#, 16#A5#,
             16#10#, 0];
          Source : aliased Jpeglib.Streams.Memory_Source;
          State : Jpeglib.Internal.Arithmetic.Arithmetic_State;
@@ -1046,13 +1080,6 @@ package body Jpeglib_Testing.Test_Arithmetic is
       Blocks : Jpeglib.Internal.Coefficients.Block_Array (1 .. 3) := [others => [others => 0]];
       Next_Block : Natural := Blocks'First;
       Predictors : Jpeglib.Internal.Coefficients.Predictor_Array := [others => 0];
-      DC_Bins : Jpeglib.Internal.Arithmetic.Probability_Bin_Array (0 .. 63) :=
-        [others => Jpeglib.Internal.Arithmetic.Initial_Probability_Bin];
-      AC_Bins : Jpeglib.Internal.Arithmetic.Probability_Bin_Array (0 .. 255) :=
-        [others => Jpeglib.Internal.Arithmetic.Initial_Probability_Bin];
-      Fixed_Bin : Jpeglib.Internal.Arithmetic.Probability_Bin :=
-        Jpeglib.Internal.Arithmetic.Initial_Probability_Bin;
-      Contexts : Jpeglib.Internal.Arithmetic.DC_Context_Array := [others => 0];
       Result : Jpeglib.Internal.Coefficients.Scan_Result;
    begin
       Jpeglib.Streams.Open (Source, Storage'Unchecked_Access);
@@ -1064,11 +1091,7 @@ package body Jpeglib_Testing.Test_Arithmetic is
            Entropy'Access,
            Blocks,
            Next_Block,
-           Predictors,
-           DC_Bins,
-           AC_Bins,
-           Fixed_Bin,
-           Contexts);
+           Predictors);
 
       Assert (Jpeglib.Results.Succeeded (Result.Outcome), "arithmetic color sequential scan decode failed");
       Assert (Result.Blocks_Decoded = 3, "arithmetic color sequential scan block count mismatch");

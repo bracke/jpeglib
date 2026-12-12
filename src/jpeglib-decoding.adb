@@ -300,6 +300,18 @@ package body Jpeglib.Decoding is
       Continuation_Result : Internal.Decoder.Coefficient_Result;
       Required : constant Block_Count := Internal.Frames.Total_Blocks (Base_Frame);
 
+      --  The blocks the components' samples reach, without the MCU padding.
+      function Unpadded_Blocks return Block_Count is
+         Total : Block_Count := 0;
+         Item : Internal.Frames.Frame_Component;
+      begin
+         for Index in Component_Index range 1 .. Component_Index (Internal.Frames.Components (Base_Frame)) loop
+            Item := Internal.Frames.Component (Base_Frame, Index);
+            Total := Total + Block_Count (Item.Block_Columns) * Block_Count (Item.Block_Rows);
+         end loop;
+         return Total;
+      end Unpadded_Blocks;
+
       function Continuation_Mode return Frame_Mode is
       begin
          if Base_Result.Ending_Marker = Internal.Markers.SOF5
@@ -554,7 +566,11 @@ package body Jpeglib.Decoding is
 
          if not Results.Succeeded (Outcome) then
             return Outcome;
-         elsif Continuation_Result.Blocks_Decoded /= Required then
+         elsif Continuation_Result.Blocks_Decoded /= Required
+           and then Continuation_Result.Blocks_Decoded /= Unpadded_Blocks
+         then
+            --  Every block, of the MCUs or, with a scan per component, of
+            --  the components (T.81 A.2.2), must have been decoded.
             return Results.Failure (Errors.Invalid_State);
          end if;
 

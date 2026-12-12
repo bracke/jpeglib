@@ -195,15 +195,36 @@ package body Jpeglib.Internal.Arithmetic is
       return State.Tables (Class) (Index);
    end Value;
 
+   --  A DC conditioning value is U * 16 + L (T.81 B.2.4.3), as libjpeg
+   --  reads it: the lower bound in the low nibble.
    function DC_Lower_Bound (Definition : Conditioning_Value) return Natural is
    begin
-      return Natural (Definition) / 16;
+      return Natural (Definition) mod 16;
    end DC_Lower_Bound;
 
    function DC_Upper_Bound (Definition : Conditioning_Value) return Natural is
    begin
-      return Natural (Definition) mod 16;
+      return Natural (Definition) / 16;
    end DC_Upper_Bound;
+
+   function Conditioning
+     (State : Arithmetic_State;
+      Class : Conditioning_Class;
+      Index : Table_Index) return Conditioning_Value is
+   begin
+      if State.Present (Class) (Index) then
+         return State.Tables (Class) (Index);
+      elsif Class = DC then
+         return 16#10#;
+      else
+         return 5;
+      end if;
+   end Conditioning;
+
+   function Fixed_Probability_Bin return Probability_Bin is
+   begin
+      return (MPS => 0, Index => 113);
+   end Fixed_Probability_Bin;
 
    function Parse_DAC
      (State : in out Arithmetic_State;
@@ -243,6 +264,14 @@ package body Jpeglib.Internal.Arithmetic is
          end if;
 
          Class := (if Class_Nibble = 0 then DC else AC);
+         if Class = DC
+           and then DC_Lower_Bound (Conditioning_Value (Value_Byte.Value))
+             > DC_Upper_Bound (Conditioning_Value (Value_Byte.Value))
+         then
+            --  libjpeg refuses a lower bound above the upper one.
+            return Invalid (Segment, Value_Byte.Source, Long_Long_Integer (Value_Byte.Value));
+         end if;
+
          Index := Table_Index (Table_Nibble);
          State.Present (Class) (Index) := True;
          State.Tables (Class) (Index) := Conditioning_Value (Value_Byte.Value);
@@ -1112,7 +1141,8 @@ package body Jpeglib.Internal.Arithmetic is
 
       while K <= Last_Nonzero loop
          Bin_Index := 3 * (K - 1);
-         Outcome := Emit (Bin_Index, 1);
+         --  0: the band goes on; a 1 ends it (T.81 figure G.4).
+         Outcome := Emit (Bin_Index, 0);
          if not Results.Succeeded (Outcome) then
             return Outcome;
          end if;
@@ -1201,7 +1231,7 @@ package body Jpeglib.Internal.Arithmetic is
       end loop;
 
       if Last_Nonzero < Natural (Spectral_End) then
-         return Emit (3 * Last_Nonzero, 0);
+         return Emit (3 * Last_Nonzero, 1);
       end if;
 
       return Results.Success;
@@ -1233,173 +1263,83 @@ package body Jpeglib.Internal.Arithmetic is
      (Object : in out Encoder;
       Bins : in out Probability_Bin_Array;
       Fixed_Bin : in out Probability_Bin;
-      AC_Conditioning : Conditioning_Value;
       Spectral_Start : Coefficient_Index;
       Spectral_End : Coefficient_Index;
       Successive_Low : Natural;
-      Decoded_Coefficients : in out Decoded_Coefficient_Map;
-      Block_Number : Positive;
       Block : Jpeglib.Coefficients.DCT_Block) return Results.Result
    is
       Step : constant Jpeglib.Coefficients.Quantized_Coefficient :=
         Jpeglib.Coefficients.Quantized_Coefficient (2 ** Successive_Low);
+      --  The magnitude of the coefficient at zigzag position K, point
+      --  transformed by this scan: rounded towards zero.
+      function Scaled (K : Natural) return Jpeglib.Coefficients.Quantized_Coefficient is
+        (abs Block (Zigzag_To_Natural (Coefficient_Index (K))) / Step);
+      --  The last coefficient nonzero after this scan, and before it.
+      Band_End : Natural := Natural (Spectral_End);
+      Previous_End : Natural;
       K : Natural := Natural (Spectral_Start);
-      Target : Natural;
-      Natural_Index : Coefficient_Index;
-      Prior : Jpeglib.Coefficients.Quantized_Coefficient;
-      Current : Jpeglib.Coefficients.Quantized_Coefficient;
+      Bin_Index : Natural;
+      Value : Jpeglib.Coefficients.Quantized_Coefficient;
       Outcome : Results.Result;
-
-      function Refine_Bit (Value : Jpeglib.Coefficients.Quantized_Coefficient) return Bit_Streams.Bit_Value is
-        (Bit_Streams.Bit_Value ((abs Value / Step) mod 2));
-
-      function Existing_Nonzero (Zigzag_Index : Natural) return Boolean is
-      begin
-         Natural_Index := Zigzag_To_Natural (Coefficient_Index (Zigzag_Index));
-         return Decoded_Coefficients (Block_Number, Natural_Index) and then Block (Natural_Index) /= 0;
-      end Existing_Nonzero;
-
-      function Newly_Significant (Zigzag_Index : Natural) return Boolean is
-      begin
-         Natural_Index := Zigzag_To_Natural (Coefficient_Index (Zigzag_Index));
-         Prior := Block (Natural_Index) / (Step * 2);
-         Current := Block (Natural_Index) / Step;
-         return Prior = 0 and then Current /= 0;
-      end Newly_Significant;
-
-      function Emit (Index : Natural; Decision : Bit_Streams.Bit_Value) return Results.Result is
-      begin
-         return Encode_Bit (Object, Bins (Index), Decision);
-      end Emit;
-
-      function Emit_New_Significant (Zigzag_Index : Natural) return Results.Result is
-         Coefficient : constant Jpeglib.Coefficients.Quantized_Coefficient :=
-           Block (Zigzag_To_Natural (Coefficient_Index (Zigzag_Index)));
-         Magnitude : Natural;
-         Remainder : Natural;
-         M : Natural := 0;
-         Temp : Natural;
-         Bin_Index : Natural := 3 * (Zigzag_Index - 1) + 2;
-      begin
-         if Coefficient > 0 then
-            Outcome := Encode_Bit (Object, Fixed_Bin, 1);
-            Magnitude := Natural (Coefficient / Step);
-         else
-            Outcome := Encode_Bit (Object, Fixed_Bin, 0);
-            Magnitude := Natural ((-Coefficient) / Step);
-         end if;
-         if not Results.Succeeded (Outcome) then
-            return Outcome;
-         elsif Magnitude = 0 or else Magnitude > 16#7FFF# then
-            return Coefficient_Error (0, Long_Long_Integer (Magnitude));
-         end if;
-
-         Remainder := Magnitude - 1;
-         if Remainder /= 0 then
-            Outcome := Emit (Bin_Index, 1);
-            if not Results.Succeeded (Outcome) then
-               return Outcome;
-            end if;
-
-            M := 1;
-            Temp := Remainder / 2;
-            if Temp /= 0 then
-               Outcome := Emit (Bin_Index, 1);
-               if not Results.Succeeded (Outcome) then
-                  return Outcome;
-               end if;
-
-               M := M * 2;
-               Bin_Index := (if Zigzag_Index <= Natural (AC_Conditioning) then 189 else 217);
-               loop
-                  Temp := Temp / 2;
-                  exit when Temp = 0;
-
-                  Outcome := Emit (Bin_Index, 1);
-                  if not Results.Succeeded (Outcome) then
-                     return Outcome;
-                  end if;
-
-                  M := M * 2;
-                  Bin_Index := Bin_Index + 1;
-               end loop;
-            end if;
-         end if;
-
-         Outcome := Emit (Bin_Index, 0);
-         if not Results.Succeeded (Outcome) then
-            return Outcome;
-         end if;
-
-         Bin_Index := Bin_Index + 14;
-         while M > 1 loop
-            M := M / 2;
-            Outcome := Emit (Bin_Index, (if (Remainder / M) mod 2 = 0 then 0 else 1));
-            if not Results.Succeeded (Outcome) then
-               return Outcome;
-            end if;
-         end loop;
-
-         return Results.Success;
-      end Emit_New_Significant;
-
-      function Refine_Existing (From_Zigzag, To_Zigzag : Natural) return Results.Result is
-         Index : Coefficient_Index;
-      begin
-         if From_Zigzag > To_Zigzag then
-            return Results.Success;
-         end if;
-
-         for Zigzag_Index in From_Zigzag .. To_Zigzag loop
-            if Existing_Nonzero (Zigzag_Index) then
-               Index := Zigzag_To_Natural (Coefficient_Index (Zigzag_Index));
-               Outcome := Encode_Bit (Object, Fixed_Bin, Refine_Bit (Block (Index)));
-               if not Results.Succeeded (Outcome) then
-                  return Outcome;
-               end if;
-            end if;
-         end loop;
-
-         return Results.Success;
-      end Refine_Existing;
    begin
-      Target := K;
-      while Target <= Natural (Spectral_End) and then not Newly_Significant (Target) loop
-         Target := Target + 1;
+      while Band_End > 0 and then Scaled (Band_End) = 0 loop
+         Band_End := Band_End - 1;
       end loop;
 
-      Outcome := Emit (3 * (K - 1), (if Target > Natural (Spectral_End) then 0 else 1));
-      if not Results.Succeeded (Outcome) then
-         return Outcome;
-      elsif Target > Natural (Spectral_End) then
-         return Refine_Existing (K, Natural (Spectral_End));
-      end if;
+      Previous_End := Band_End;
+      while Previous_End > 0 and then Scaled (Previous_End) / 2 = 0 loop
+         Previous_End := Previous_End - 1;
+      end loop;
 
-      while K < Target loop
-         if Existing_Nonzero (K) then
-            Outcome := Refine_Existing (K, K);
-         else
-            Outcome := Emit (3 * (K - 1) + 1, 0);
+      while K <= Band_End loop
+         Bin_Index := 3 * (K - 1);
+         if K > Previous_End then
+            Outcome := Encode_Bit (Object, Bins (Bin_Index), 0);
+            if not Results.Succeeded (Outcome) then
+               return Outcome;
+            end if;
          end if;
-         if not Results.Succeeded (Outcome) then
-            return Outcome;
-         end if;
+
+         loop
+            Value := Scaled (K);
+            if Value /= 0 then
+               if Value / 2 /= 0 then
+                  --  Nonzero before this scan: its correction bit.
+                  Outcome := Encode_Bit (Object, Bins (Bin_Index + 2), Bit_Streams.Bit_Value (Value mod 2));
+               else
+                  --  Newly significant: the bin, then the sign.
+                  Outcome := Encode_Bit (Object, Bins (Bin_Index + 1), 1);
+                  if Results.Succeeded (Outcome) then
+                     Outcome :=
+                       Encode_Bit
+                         (Object,
+                          Fixed_Bin,
+                          (if Block (Zigzag_To_Natural (Coefficient_Index (K))) < 0 then 1 else 0));
+                  end if;
+               end if;
+
+               if not Results.Succeeded (Outcome) then
+                  return Outcome;
+               end if;
+               exit;
+            end if;
+
+            Outcome := Encode_Bit (Object, Bins (Bin_Index + 1), 0);
+            if not Results.Succeeded (Outcome) then
+               return Outcome;
+            end if;
+            Bin_Index := Bin_Index + 3;
+            K := K + 1;
+         end loop;
+
          K := K + 1;
       end loop;
 
-      Outcome := Emit (3 * (Target - 1) + 1, 1);
-      if not Results.Succeeded (Outcome) then
-         return Outcome;
+      if K <= Natural (Spectral_End) then
+         return Encode_Bit (Object, Bins (3 * (K - 1)), 1);
       end if;
 
-      Outcome := Emit_New_Significant (Target);
-      if Results.Succeeded (Outcome) then
-         Natural_Index := Zigzag_To_Natural (Coefficient_Index (Target));
-         Decoded_Coefficients (Block_Number, Natural_Index) := True;
-         Outcome := Refine_Existing (Target + 1, Natural (Spectral_End));
-      end if;
-
-      return Outcome;
+      return Results.Success;
    exception
       when Constraint_Error =>
          return Coefficient_Error (0, 0);
@@ -1518,8 +1458,6 @@ package body Jpeglib.Internal.Arithmetic is
       Spectral_Start : Coefficient_Index;
       Spectral_End : Coefficient_Index;
       Successive_Low : Natural;
-      Decoded_Coefficients : in out Decoded_Coefficient_Map;
-      Block_Number : Positive;
       Block : in out Jpeglib.Coefficients.DCT_Block;
       Status : out Bit_Streams.Read_Status)
    is
@@ -1534,8 +1472,9 @@ package body Jpeglib.Internal.Arithmetic is
    begin
       loop
          Bin_Index := 3 * K;
+         --  A 1 ends the band (T.81 figure G.6, libjpeg's EOB flag).
          Decide (Object, Bins (Bin_Index), Decision, Status);
-         if Status /= Bit_Streams.Read_Ok or else Decision = 0 then
+         if Status /= Bit_Streams.Read_Ok or else Decision = 1 then
             return;
          end if;
 
@@ -1573,7 +1512,6 @@ package body Jpeglib.Internal.Arithmetic is
          else
             Block (Natural_Index) := -(Jpeglib.Coefficients.Quantized_Coefficient (V) * Scale);
          end if;
-         Decoded_Coefficients (Block_Number, Natural_Index) := True;
 
          if K >= Natural (Spectral_End) then
             return;
@@ -1592,15 +1530,12 @@ package body Jpeglib.Internal.Arithmetic is
       Spectral_Start : Coefficient_Index;
       Spectral_End : Coefficient_Index;
       Successive_Low : Natural;
-      Decoded_Coefficients : in out Decoded_Coefficient_Map;
-      Block_Number : Positive;
       Block : in out Jpeglib.Coefficients.DCT_Block) return Results.Result
    is
       Status : Bit_Streams.Read_Status;
    begin
       Decode_Progressive_AC_First_Into
-        (Object, Bins, Fixed_Bin, AC_Conditioning, Spectral_Start, Spectral_End, Successive_Low,
-         Decoded_Coefficients, Block_Number, Block, Status);
+        (Object, Bins, Fixed_Bin, AC_Conditioning, Spectral_Start, Spectral_End, Successive_Low, Block, Status);
       if Status /= Bit_Streams.Read_Ok then
          return Object.Failure;
       end if;
@@ -1612,126 +1547,76 @@ package body Jpeglib.Internal.Arithmetic is
      (Object : in out Decoder;
       Bins : in out Probability_Bin_Array;
       Fixed_Bin : in out Probability_Bin;
-      AC_Conditioning : Conditioning_Value;
       Spectral_Start : Coefficient_Index;
       Spectral_End : Coefficient_Index;
       Successive_Low : Natural;
-      Decoded_Coefficients : in out Decoded_Coefficient_Map;
-      Block_Number : Positive;
       Block : in out Jpeglib.Coefficients.DCT_Block;
       Status : out Bit_Streams.Read_Status)
    is
       Decision : Bit_Streams.Bit_Value;
-      Sign : Natural;
-      K : Natural := Natural (Spectral_Start) - 1;
-      V : Natural;
-      Bin_Index : Natural;
-      Zeros_To_Skip : Natural;
-      Natural_Index : Coefficient_Index;
-      Value_Source : Source_Offset;
-      Step : constant Jpeglib.Coefficients.Quantized_Coefficient :=
+      P1 : constant Jpeglib.Coefficients.Quantized_Coefficient :=
         Jpeglib.Coefficients.Quantized_Coefficient (2 ** Successive_Low);
+      --  The end of the band in earlier scans: past it, each position
+      --  starts with an end-of-band decision.
+      Previous_End : Natural := Natural (Spectral_End);
+      K : Natural := Natural (Spectral_Start);
+      Bin_Index : Natural;
+      Natural_Index : Coefficient_Index;
+   begin
+      Status := Bit_Streams.Read_Ok;
+      while Previous_End > 0 and then Block (Zigzag_To_Natural (Coefficient_Index (Previous_End))) = 0 loop
+         Previous_End := Previous_End - 1;
+      end loop;
 
-      procedure Refine_Existing (Index : Coefficient_Index) is
-         Refine : Bit_Streams.Bit_Value;
-      begin
-         Status := Bit_Streams.Read_Ok;
-         if Decoded_Coefficients (Block_Number, Index)
-           and then Block (Index) /= 0
-         then
-            Decide (Object, Fixed_Bin, Refine, Status);
-            if Status /= Bit_Streams.Read_Ok then
+      while K <= Natural (Spectral_End) loop
+         Bin_Index := 3 * (K - 1);
+         if K > Previous_End then
+            Decide (Object, Bins (Bin_Index), Decision, Status);
+            if Status /= Bit_Streams.Read_Ok or else Decision = 1 then
                return;
-            elsif Refine = 1
-              and then (abs Block (Index) / Step) mod 2 = 0
-            then
-               --  A bit already set is left, as in the Huffman path.
-               if Block (Index) < 0 then
-                  Block (Index) := Block (Index) - Step;
-               else
-                  Block (Index) := Block (Index) + Step;
-               end if;
             end if;
          end if;
-      end Refine_Existing;
-   begin
-      Bin_Index := 3 * K;
-      Decide (Object, Bins (Bin_Index), Decision, Status);
-      if Status /= Bit_Streams.Read_Ok then
-         return;
-      elsif Decision = 0 then
-         for K_Value in Spectral_Start .. Spectral_End loop
-            Refine_Existing (Zigzag_To_Natural (K_Value));
+
+         loop
+            Natural_Index := Zigzag_To_Natural (Coefficient_Index (K));
+            if Block (Natural_Index) /= 0 then
+               --  A coefficient already nonzero: its correction bit.
+               Decide (Object, Bins (Bin_Index + 2), Decision, Status);
+               if Status /= Bit_Streams.Read_Ok then
+                  return;
+               elsif Decision = 1 then
+                  if Block (Natural_Index) < 0 then
+                     Block (Natural_Index) := Block (Natural_Index) - P1;
+                  else
+                     Block (Natural_Index) := Block (Natural_Index) + P1;
+                  end if;
+               end if;
+               exit;
+            end if;
+
+            Decide (Object, Bins (Bin_Index + 1), Decision, Status);
             if Status /= Bit_Streams.Read_Ok then
+               return;
+            elsif Decision = 1 then
+               --  Newly significant: plus or minus one at this bit.
+               Decide (Object, Fixed_Bin, Decision, Status);
+               if Status /= Bit_Streams.Read_Ok then
+                  return;
+               end if;
+               Block (Natural_Index) := (if Decision = 1 then -P1 else P1);
+               exit;
+            end if;
+
+            Bin_Index := Bin_Index + 3;
+            K := K + 1;
+            if K > Natural (Spectral_End) then
+               Fail (Object, Coefficient_Error (Object.Last_Source, Long_Long_Integer (K)), Status);
                return;
             end if;
          end loop;
 
-         return;
-      end if;
-
-      loop
-         K := K + 1;
-         Decide (Object, Bins (Bin_Index + 1), Decision, Status);
-         if Status /= Bit_Streams.Read_Ok then
-            return;
-         elsif Decision = 1 then
-            exit;
-         end if;
-
-         Bin_Index := Bin_Index + 3;
-         if K >= Natural (Spectral_End) then
-            Fail (Object, Coefficient_Error (Object.Last_Source, Long_Long_Integer (K)), Status);
-            return;
-         end if;
-      end loop;
-
-      Decide (Object, Fixed_Bin, Decision, Status);
-      if Status /= Bit_Streams.Read_Ok then
-         return;
-      end if;
-      Sign := Natural (Decision);
-
-      Decode_AC_Magnitude (Object, Bins, Bin_Index + 2, K, AC_Conditioning, V, Status);
-      if Status /= Bit_Streams.Read_Ok then
-         return;
-      end if;
-      --  The correction bits below may read on; a failure in the loop is
-      --  reported where the magnitude ended.
-      Value_Source := Object.Last_Source;
-
-      Zeros_To_Skip := K - Natural (Spectral_Start);
-      K := Natural (Spectral_Start);
-      loop
-         if K > Natural (Spectral_End) then
-            Object.Failure := Coefficient_Error (Value_Source, Long_Long_Integer (K));
-            Object.Failure_Source := Value_Source;
-            Status := Bit_Streams.Read_Failed;
-            return;
-         end if;
-
-         Natural_Index := Zigzag_To_Natural (Coefficient_Index (K));
-         if Decoded_Coefficients (Block_Number, Natural_Index)
-           and then Block (Natural_Index) /= 0
-         then
-            Refine_Existing (Natural_Index);
-            if Status /= Bit_Streams.Read_Ok then
-               return;
-            end if;
-         else
-            exit when Zeros_To_Skip = 0;
-            Zeros_To_Skip := Zeros_To_Skip - 1;
-         end if;
-
          K := K + 1;
       end loop;
-
-      if Sign = 0 then
-         Block (Natural_Index) := -(Jpeglib.Coefficients.Quantized_Coefficient (V + 1) * Step);
-      else
-         Block (Natural_Index) := Jpeglib.Coefficients.Quantized_Coefficient (V + 1) * Step;
-      end if;
-      Decoded_Coefficients (Block_Number, Natural_Index) := True;
    exception
       when Constraint_Error =>
          Fail (Object, Coefficient_Error (Object.Last_Source, 0), Status);
@@ -1741,19 +1626,15 @@ package body Jpeglib.Internal.Arithmetic is
      (Object : in out Decoder;
       Bins : in out Probability_Bin_Array;
       Fixed_Bin : in out Probability_Bin;
-      AC_Conditioning : Conditioning_Value;
       Spectral_Start : Coefficient_Index;
       Spectral_End : Coefficient_Index;
       Successive_Low : Natural;
-      Decoded_Coefficients : in out Decoded_Coefficient_Map;
-      Block_Number : Positive;
       Block : in out Jpeglib.Coefficients.DCT_Block) return Results.Result
    is
       Status : Bit_Streams.Read_Status;
    begin
       Decode_Progressive_AC_Refine_Into
-        (Object, Bins, Fixed_Bin, AC_Conditioning, Spectral_Start, Spectral_End, Successive_Low,
-         Decoded_Coefficients, Block_Number, Block, Status);
+        (Object, Bins, Fixed_Bin, Spectral_Start, Spectral_End, Successive_Low, Block, Status);
       if Status /= Bit_Streams.Read_Ok then
          return Object.Failure;
       end if;

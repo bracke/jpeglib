@@ -718,7 +718,7 @@ package body Jpeglib.Internal.Encoder_Lossless_Scans is
               Arithmetic.Encode_DC_Difference_Events
                 (Arithmetic.DC_Difference (Differences (Component)),
                  DC_Contexts (Component),
-                 16#5A#);
+                 16#A5#);
             if not Results.Succeeded (Events.Outcome) then
                return Events.Outcome;
             end if;
@@ -943,7 +943,7 @@ package body Jpeglib.Internal.Encoder_Lossless_Scans is
                    (Arithmetic_Encoder,
                     DC_Bins (Component),
                     DC_Contexts (Component),
-                    Conditioning => 16#5A#,
+                    Conditioning => 16#A5#,
                     Difference => 0);
                if not Results.Succeeded (Outcome) then
                   return Outcome;

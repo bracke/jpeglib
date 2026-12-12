@@ -722,11 +722,11 @@ package body Jpeglib_Testing.Test_Foundation is
      (T : in out AUnit.Test_Cases.Test_Case'Class);
    procedure Public_Decoder_Rejects_Too_Few_Arithmetic_Coefficient_Blocks
      (T : in out AUnit.Test_Cases.Test_Case'Class);
-   procedure Public_Decoder_Rejects_Arithmetic_Missing_DAC (T : in out AUnit.Test_Cases.Test_Case'Class);
-   procedure Public_Decoder_Rejects_Arithmetic_Missing_DAC_After_Header
+   procedure Public_Decoder_Defaults_Arithmetic_Missing_DAC (T : in out AUnit.Test_Cases.Test_Case'Class);
+   procedure Public_Decoder_Defaults_Arithmetic_Missing_DAC_After_Header
      (T : in out AUnit.Test_Cases.Test_Case'Class);
-   procedure Public_Decoder_Rejects_Arithmetic_Partial_DAC (T : in out AUnit.Test_Cases.Test_Case'Class);
-   procedure Public_Decoder_Rejects_Arithmetic_Partial_DAC_After_Header
+   procedure Public_Decoder_Defaults_Arithmetic_Partial_DAC (T : in out AUnit.Test_Cases.Test_Case'Class);
+   procedure Public_Decoder_Defaults_Arithmetic_Partial_DAC_After_Header
      (T : in out AUnit.Test_Cases.Test_Case'Class);
    procedure Public_Decoder_Decodes_Progressive_Coefficients (T : in out AUnit.Test_Cases.Test_Case'Class);
    procedure Public_Decoder_Decodes_Arithmetic_Progressive_Coefficients
@@ -865,11 +865,11 @@ package body Jpeglib_Testing.Test_Foundation is
      (T : in out AUnit.Test_Cases.Test_Case'Class);
    procedure Public_Decoder_Decodes_Arithmetic_Separate_Color_Raw_Components
      (T : in out AUnit.Test_Cases.Test_Case'Class);
-   procedure Public_Decoder_Rejects_Arithmetic_Raw_Missing_DAC (T : in out AUnit.Test_Cases.Test_Case'Class);
-   procedure Public_Decoder_Rejects_Arithmetic_Raw_Missing_DAC_After_Header
+   procedure Public_Decoder_Defaults_Arithmetic_Raw_Missing_DAC (T : in out AUnit.Test_Cases.Test_Case'Class);
+   procedure Public_Decoder_Defaults_Arithmetic_Raw_Missing_DAC_After_Header
      (T : in out AUnit.Test_Cases.Test_Case'Class);
-   procedure Public_Decoder_Rejects_Arithmetic_Raw_Partial_DAC (T : in out AUnit.Test_Cases.Test_Case'Class);
-   procedure Public_Decoder_Rejects_Arithmetic_Raw_Partial_DAC_After_Header
+   procedure Public_Decoder_Defaults_Arithmetic_Raw_Partial_DAC (T : in out AUnit.Test_Cases.Test_Case'Class);
+   procedure Public_Decoder_Defaults_Arithmetic_Raw_Partial_DAC_After_Header
      (T : in out AUnit.Test_Cases.Test_Case'Class);
    procedure Public_Decoder_Rejects_Arithmetic_Raw_Missing_DQT (T : in out AUnit.Test_Cases.Test_Case'Class);
    procedure Public_Decoder_Rejects_Arithmetic_Raw_Missing_DQT_After_Header
@@ -918,11 +918,11 @@ package body Jpeglib_Testing.Test_Foundation is
      (T : in out AUnit.Test_Cases.Test_Case'Class);
    procedure Public_Decoder_Decodes_Arithmetic_Separate_Color_Image
      (T : in out AUnit.Test_Cases.Test_Case'Class);
-   procedure Public_Decoder_Rejects_Arithmetic_Image_Missing_DAC (T : in out AUnit.Test_Cases.Test_Case'Class);
-   procedure Public_Decoder_Rejects_Arithmetic_Image_Missing_DAC_After_Header
+   procedure Public_Decoder_Defaults_Arithmetic_Image_Missing_DAC (T : in out AUnit.Test_Cases.Test_Case'Class);
+   procedure Public_Decoder_Defaults_Arithmetic_Image_Missing_DAC_After_Header
      (T : in out AUnit.Test_Cases.Test_Case'Class);
-   procedure Public_Decoder_Rejects_Arithmetic_Image_Partial_DAC (T : in out AUnit.Test_Cases.Test_Case'Class);
-   procedure Public_Decoder_Rejects_Arithmetic_Image_Partial_DAC_After_Header
+   procedure Public_Decoder_Defaults_Arithmetic_Image_Partial_DAC (T : in out AUnit.Test_Cases.Test_Case'Class);
+   procedure Public_Decoder_Defaults_Arithmetic_Image_Partial_DAC_After_Header
      (T : in out AUnit.Test_Cases.Test_Case'Class);
    procedure Public_Decoder_Rejects_Arithmetic_Image_Missing_DQT (T : in out AUnit.Test_Cases.Test_Case'Class);
    procedure Public_Decoder_Rejects_Arithmetic_Image_Missing_DQT_After_Header
@@ -1096,19 +1096,19 @@ package body Jpeglib_Testing.Test_Foundation is
          "foundation.decoder.public_coefficients_arithmetic_small_output");
       Register_Routine
         (T,
-         Public_Decoder_Rejects_Arithmetic_Missing_DAC'Access,
+         Public_Decoder_Defaults_Arithmetic_Missing_DAC'Access,
          "foundation.decoder.public_coefficients_arithmetic_missing_dac");
       Register_Routine
         (T,
-         Public_Decoder_Rejects_Arithmetic_Missing_DAC_After_Header'Access,
+         Public_Decoder_Defaults_Arithmetic_Missing_DAC_After_Header'Access,
          "foundation.decoder.public_coefficients_arithmetic_missing_dac_after_header");
       Register_Routine
         (T,
-         Public_Decoder_Rejects_Arithmetic_Partial_DAC'Access,
+         Public_Decoder_Defaults_Arithmetic_Partial_DAC'Access,
          "foundation.decoder.public_coefficients_arithmetic_partial_dac");
       Register_Routine
         (T,
-         Public_Decoder_Rejects_Arithmetic_Partial_DAC_After_Header'Access,
+         Public_Decoder_Defaults_Arithmetic_Partial_DAC_After_Header'Access,
          "foundation.decoder.public_coefficients_arithmetic_partial_dac_after_header");
       Register_Routine
         (T,
@@ -1404,19 +1404,19 @@ package body Jpeglib_Testing.Test_Foundation is
          "foundation.decoder.raw_components_arithmetic_separate_color");
       Register_Routine
         (T,
-         Public_Decoder_Rejects_Arithmetic_Raw_Missing_DAC'Access,
+         Public_Decoder_Defaults_Arithmetic_Raw_Missing_DAC'Access,
          "foundation.decoder.raw_components_arithmetic_missing_dac");
       Register_Routine
         (T,
-         Public_Decoder_Rejects_Arithmetic_Raw_Missing_DAC_After_Header'Access,
+         Public_Decoder_Defaults_Arithmetic_Raw_Missing_DAC_After_Header'Access,
          "foundation.decoder.raw_components_arithmetic_missing_dac_after_header");
       Register_Routine
         (T,
-         Public_Decoder_Rejects_Arithmetic_Raw_Partial_DAC'Access,
+         Public_Decoder_Defaults_Arithmetic_Raw_Partial_DAC'Access,
          "foundation.decoder.raw_components_arithmetic_partial_dac");
       Register_Routine
         (T,
-         Public_Decoder_Rejects_Arithmetic_Raw_Partial_DAC_After_Header'Access,
+         Public_Decoder_Defaults_Arithmetic_Raw_Partial_DAC_After_Header'Access,
          "foundation.decoder.raw_components_arithmetic_partial_dac_after_header");
       Register_Routine
         (T,
@@ -1520,19 +1520,19 @@ package body Jpeglib_Testing.Test_Foundation is
          "foundation.decoder.decode_arithmetic_separate_color");
       Register_Routine
         (T,
-         Public_Decoder_Rejects_Arithmetic_Image_Missing_DAC'Access,
+         Public_Decoder_Defaults_Arithmetic_Image_Missing_DAC'Access,
          "foundation.decoder.decode_arithmetic_missing_dac");
       Register_Routine
         (T,
-         Public_Decoder_Rejects_Arithmetic_Image_Missing_DAC_After_Header'Access,
+         Public_Decoder_Defaults_Arithmetic_Image_Missing_DAC_After_Header'Access,
          "foundation.decoder.decode_arithmetic_missing_dac_after_header");
       Register_Routine
         (T,
-         Public_Decoder_Rejects_Arithmetic_Image_Partial_DAC'Access,
+         Public_Decoder_Defaults_Arithmetic_Image_Partial_DAC'Access,
          "foundation.decoder.decode_arithmetic_partial_dac");
       Register_Routine
         (T,
-         Public_Decoder_Rejects_Arithmetic_Image_Partial_DAC_After_Header'Access,
+         Public_Decoder_Defaults_Arithmetic_Image_Partial_DAC_After_Header'Access,
          "foundation.decoder.decode_arithmetic_partial_dac_after_header");
       Register_Routine
         (T,
@@ -2252,7 +2252,7 @@ package body Jpeglib_Testing.Test_Foundation is
         [16#FF#, 16#D8#,
          16#FF#, 16#CC#,
          0, 6,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#10#, 0,
          16#FF#, 16#C9#,
          0, 11,
@@ -2298,7 +2298,7 @@ package body Jpeglib_Testing.Test_Foundation is
         [16#FF#, 16#D8#,
          16#FF#, 16#CC#,
          0, 6,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#10#, 0,
          16#FF#, 16#C9#,
          0, 11,
@@ -2350,7 +2350,7 @@ package body Jpeglib_Testing.Test_Foundation is
         [16#FF#, 16#D8#,
          16#FF#, 16#CC#,
          0, 6,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#10#, 0,
          16#FF#, 16#DD#,
          0, 4,
@@ -2408,7 +2408,7 @@ package body Jpeglib_Testing.Test_Foundation is
         [16#FF#, 16#D8#,
          16#FF#, 16#CC#,
          0, 6,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#10#, 0,
          16#FF#, 16#C9#,
          0, 17,
@@ -2475,7 +2475,7 @@ package body Jpeglib_Testing.Test_Foundation is
         [16#FF#, 16#D8#,
          16#FF#, 16#CC#,
          0, 6,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#10#, 0,
          16#FF#, 16#C9#,
          0, 11,
@@ -2507,7 +2507,7 @@ package body Jpeglib_Testing.Test_Foundation is
       Assert (Blocks_Decoded = 0, "public arithmetic undersized coefficient storage reported decoded blocks");
    end Public_Decoder_Rejects_Too_Few_Arithmetic_Coefficient_Blocks;
 
-   procedure Public_Decoder_Rejects_Arithmetic_Missing_DAC (T : in out AUnit.Test_Cases.Test_Case'Class) is
+   procedure Public_Decoder_Defaults_Arithmetic_Missing_DAC (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
       use type Jpeglib.Decoding.Decoder_State;
       Storage : aliased constant Jpeglib.Streams.Byte_Array :=
@@ -2532,18 +2532,14 @@ package body Jpeglib_Testing.Test_Foundation is
       Jpeglib.Streams.Open (Source, Storage'Unchecked_Access);
       Jpeglib.Decoding.Initialize (Decoder, Source'Access);
       Outcome := Jpeglib.Decoding.Decode_Coefficients (Decoder, Blocks, Blocks_Decoded);
-      Assert (not Jpeglib.Results.Succeeded (Outcome), "public arithmetic stream missing DAC was accepted");
+      Assert (Jpeglib.Results.Succeeded (Outcome), "public arithmetic stream missing DAC was refused");
       Assert
-        (Outcome.First_Error.Code = Jpeglib.Errors.Table_Invalid_Definition,
-         "public arithmetic stream missing DAC used wrong error");
-      Assert
-        (Jpeglib.Decoding.State (Decoder) = Jpeglib.Decoding.Failed,
-         "public arithmetic stream missing DAC did not fail decoder");
-      Assert (Blocks_Decoded = 0, "public arithmetic stream missing DAC reported decoded blocks");
-      Assert (Blocks (1) (0) = 77, "public arithmetic stream missing DAC wrote output blocks");
-   end Public_Decoder_Rejects_Arithmetic_Missing_DAC;
+        (Jpeglib.Decoding.State (Decoder) = Jpeglib.Decoding.Completed,
+         "public arithmetic stream missing DAC did not complete");
+      Assert (Blocks_Decoded = 1, "public arithmetic stream missing DAC decoded the wrong block count");
+   end Public_Decoder_Defaults_Arithmetic_Missing_DAC;
 
-   procedure Public_Decoder_Rejects_Arithmetic_Missing_DAC_After_Header
+   procedure Public_Decoder_Defaults_Arithmetic_Missing_DAC_After_Header
      (T : in out AUnit.Test_Cases.Test_Case'Class)
    is
       pragma Unreferenced (T);
@@ -2578,22 +2574,18 @@ package body Jpeglib_Testing.Test_Foundation is
       Assert (Header.Coefficient_Blocks = 1, "missing-DAC arithmetic coefficient count mismatch");
 
       Outcome := Jpeglib.Decoding.Decode_Coefficients (Decoder, Blocks, Blocks_Decoded);
-      Assert (not Jpeglib.Results.Succeeded (Outcome), "post-header arithmetic stream missing DAC was accepted");
+      Assert (Jpeglib.Results.Succeeded (Outcome), "post-header arithmetic stream missing DAC was refused");
       Assert
-        (Outcome.First_Error.Code = Jpeglib.Errors.Table_Invalid_Definition,
-         "post-header arithmetic stream missing DAC used wrong error");
-      Assert
-        (Jpeglib.Decoding.State (Decoder) = Jpeglib.Decoding.Failed,
-         "post-header arithmetic stream missing DAC did not fail decoder");
-      Assert (Blocks_Decoded = 0, "post-header arithmetic stream missing DAC reported decoded blocks");
-      Assert (Blocks (1) (0) = 77, "post-header arithmetic stream missing DAC wrote output blocks");
-   end Public_Decoder_Rejects_Arithmetic_Missing_DAC_After_Header;
+        (Jpeglib.Decoding.State (Decoder) = Jpeglib.Decoding.Completed,
+         "post-header arithmetic stream missing DAC did not complete");
+      Assert (Blocks_Decoded = 1, "post-header arithmetic stream missing DAC decoded the wrong block count");
+   end Public_Decoder_Defaults_Arithmetic_Missing_DAC_After_Header;
 
-   procedure Public_Decoder_Rejects_Arithmetic_Partial_DAC (T : in out AUnit.Test_Cases.Test_Case'Class) is
+   procedure Public_Decoder_Defaults_Arithmetic_Partial_DAC (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
       use type Jpeglib.Decoding.Decoder_State;
 
-      procedure Rejects (DAC_Table : Jpeglib.Streams.Byte_Array; Label : String) is
+      procedure Accepts (DAC_Table : Jpeglib.Streams.Byte_Array; Label : String) is
          Storage : aliased constant Jpeglib.Streams.Byte_Array :=
            [16#FF#, 16#D8#,
             16#FF#, 16#CC#,
@@ -2602,7 +2594,7 @@ package body Jpeglib_Testing.Test_Foundation is
             DAC_Table (DAC_Table'First + 1),
             16#FF#, 16#C9#,
             0, 11,
-            8, 0, 0, 0, 8, 1,
+            8, 0, 8, 0, 8, 1,
             1, 16#11#, 0,
             16#FF#, 16#DA#,
             0, 8,
@@ -2620,28 +2612,24 @@ package body Jpeglib_Testing.Test_Foundation is
          Jpeglib.Streams.Open (Source, Storage'Unchecked_Access);
          Jpeglib.Decoding.Initialize (Decoder, Source'Access);
          Outcome := Jpeglib.Decoding.Decode_Coefficients (Decoder, Blocks, Blocks_Decoded);
-         Assert (not Jpeglib.Results.Succeeded (Outcome), Label & " partial DAC was accepted");
+         Assert (Jpeglib.Results.Succeeded (Outcome), Label & " partial DAC was refused");
          Assert
-           (Outcome.First_Error.Code = Jpeglib.Errors.Table_Invalid_Definition,
-            Label & " partial DAC used wrong error");
-         Assert
-           (Jpeglib.Decoding.State (Decoder) = Jpeglib.Decoding.Failed,
-            Label & " partial DAC did not fail decoder");
-         Assert (Blocks_Decoded = 0, Label & " partial DAC reported decoded blocks");
-         Assert (Blocks (1) (0) = 77, Label & " partial DAC wrote output blocks");
-      end Rejects;
+           (Jpeglib.Decoding.State (Decoder) = Jpeglib.Decoding.Completed,
+            Label & " partial DAC did not complete");
+         Assert (Blocks_Decoded = 1, Label & " partial DAC decoded the wrong block count");
+      end Accepts;
    begin
-      Rejects ([16#00#, 16#5A#], "DC-only arithmetic");
-      Rejects ([16#10#, 0], "AC-only arithmetic");
-   end Public_Decoder_Rejects_Arithmetic_Partial_DAC;
+      Accepts ([16#00#, 16#A5#], "DC-only arithmetic");
+      Accepts ([16#10#, 0], "AC-only arithmetic");
+   end Public_Decoder_Defaults_Arithmetic_Partial_DAC;
 
-   procedure Public_Decoder_Rejects_Arithmetic_Partial_DAC_After_Header
+   procedure Public_Decoder_Defaults_Arithmetic_Partial_DAC_After_Header
      (T : in out AUnit.Test_Cases.Test_Case'Class)
    is
       pragma Unreferenced (T);
       use type Jpeglib.Decoding.Decoder_State;
 
-      procedure Rejects (DAC_Table : Jpeglib.Streams.Byte_Array; Label : String) is
+      procedure Accepts (DAC_Table : Jpeglib.Streams.Byte_Array; Label : String) is
          Storage : aliased constant Jpeglib.Streams.Byte_Array :=
            [16#FF#, 16#D8#,
             16#FF#, 16#CC#,
@@ -2676,20 +2664,16 @@ package body Jpeglib_Testing.Test_Foundation is
          Assert (Header.Coefficient_Blocks = 1, Label & " partial-DAC coefficient count mismatch");
 
          Outcome := Jpeglib.Decoding.Decode_Coefficients (Decoder, Blocks, Blocks_Decoded);
-         Assert (not Jpeglib.Results.Succeeded (Outcome), Label & " post-header partial DAC was accepted");
+         Assert (Jpeglib.Results.Succeeded (Outcome), Label & " post-header partial DAC was refused");
          Assert
-           (Outcome.First_Error.Code = Jpeglib.Errors.Table_Invalid_Definition,
-            Label & " post-header partial DAC used wrong error");
-         Assert
-           (Jpeglib.Decoding.State (Decoder) = Jpeglib.Decoding.Failed,
-            Label & " post-header partial DAC did not fail decoder");
-         Assert (Blocks_Decoded = 0, Label & " post-header partial DAC reported decoded blocks");
-         Assert (Blocks (1) (0) = 77, Label & " post-header partial DAC wrote output blocks");
-      end Rejects;
+           (Jpeglib.Decoding.State (Decoder) = Jpeglib.Decoding.Completed,
+            Label & " post-header partial DAC did not complete");
+         Assert (Blocks_Decoded = 1, Label & " post-header partial DAC decoded the wrong block count");
+      end Accepts;
    begin
-      Rejects ([16#00#, 16#5A#], "DC-only arithmetic");
-      Rejects ([16#10#, 0], "AC-only arithmetic");
-   end Public_Decoder_Rejects_Arithmetic_Partial_DAC_After_Header;
+      Accepts ([16#00#, 16#A5#], "DC-only arithmetic");
+      Accepts ([16#10#, 0], "AC-only arithmetic");
+   end Public_Decoder_Defaults_Arithmetic_Partial_DAC_After_Header;
 
    procedure Public_Decoder_Decodes_Progressive_Coefficients (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
@@ -2734,7 +2718,7 @@ package body Jpeglib_Testing.Test_Foundation is
          57, 58, 59, 60, 61, 62, 63, 64,
          16#FF#, 16#CC#,
          0, 4,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#FF#, 16#CA#,
          0, 11,
          8, 0, 8, 0, 8, 1,
@@ -2791,7 +2775,7 @@ package body Jpeglib_Testing.Test_Foundation is
          57, 58, 59, 60, 61, 62, 63, 64,
          16#FF#, 16#CC#,
          0, 4,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#FF#, 16#CA#,
          0, 11,
          8, 0, 8, 0, 8, 1,
@@ -2845,7 +2829,7 @@ package body Jpeglib_Testing.Test_Foundation is
          57, 58, 59, 60, 61, 62, 63, 64,
          16#FF#, 16#CC#,
          0, 6,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#10#, 16#00#,
          16#FF#, 16#CA#,
          0, 11,
@@ -2861,7 +2845,7 @@ package body Jpeglib_Testing.Test_Foundation is
          1,
          1, 16#00#,
          1, 63, 0,
-         16#D3#,
+         48,
          16#FF#, 16#D9#];
       Source : aliased Jpeglib.Streams.Memory_Source;
       Decoder : Jpeglib.Decoding.Decoder;
@@ -2902,7 +2886,7 @@ package body Jpeglib_Testing.Test_Foundation is
          57, 58, 59, 60, 61, 62, 63, 64,
          16#FF#, 16#CC#,
          0, 6,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#10#, 16#00#,
          16#FF#, 16#CA#,
          0, 11,
@@ -2918,16 +2902,17 @@ package body Jpeglib_Testing.Test_Foundation is
          1,
          1, 16#00#,
          1, 63, 1,
-         16#D3#,
+         48,
          16#FF#, 16#DA#,
          0, 8,
          1,
          1, 16#00#,
          1, 63, 16#10#,
+         160,
          16#FF#, 16#D9#];
       Source : aliased Jpeglib.Streams.Memory_Source;
       Decoder : Jpeglib.Decoding.Decoder;
-      Blocks : Jpeglib.Coefficients.DCT_Block_Array (1 .. 1) := [others => [others => 77]];
+      Blocks : Jpeglib.Coefficients.DCT_Block_Array (1 .. 1) := [others => [others => 0]];
       Blocks_Decoded : Jpeglib.Block_Count := 0;
       Outcome : Jpeglib.Results.Result;
    begin
@@ -2946,7 +2931,7 @@ package body Jpeglib_Testing.Test_Foundation is
          if Natural (Index) = 8 then
             null;
          else
-            Assert (Blocks (1) (Index) = 77, "public arithmetic progressive AC refine coefficient was modified");
+            Assert (Blocks (1) (Index) = 0, "public arithmetic progressive AC refine coefficient was modified");
          end if;
       end loop;
    end Public_Decoder_Decodes_Arithmetic_Progressive_AC_Refine_Coefficients;
@@ -2969,7 +2954,7 @@ package body Jpeglib_Testing.Test_Foundation is
          57, 58, 59, 60, 61, 62, 63, 64,
          16#FF#, 16#CC#,
          0, 6,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#10#, 16#00#,
          16#FF#, 16#CA#,
          0, 17,
@@ -2990,7 +2975,7 @@ package body Jpeglib_Testing.Test_Foundation is
          1,
          1, 16#00#,
          1, 63, 0,
-         16#D3#,
+         48,
          16#FF#, 16#D9#];
       Source : aliased Jpeglib.Streams.Memory_Source;
       Decoder : Jpeglib.Decoding.Decoder;
@@ -4798,7 +4783,7 @@ package body Jpeglib_Testing.Test_Foundation is
          57, 58, 59, 60, 61, 62, 63, 64,
          16#FF#, 16#CC#,
          0, 4,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#FF#, 16#CA#,
          0, 11,
          8, 0, 8, 0, 8, 1,
@@ -4858,7 +4843,7 @@ package body Jpeglib_Testing.Test_Foundation is
          57, 58, 59, 60, 61, 62, 63, 64,
          16#FF#, 16#CC#,
          0, 4,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#FF#, 16#CA#,
          0, 11,
          8, 0, 8, 0, 8, 1,
@@ -4917,7 +4902,7 @@ package body Jpeglib_Testing.Test_Foundation is
          57, 58, 59, 60, 61, 62, 63, 64,
          16#FF#, 16#CC#,
          0, 6,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#10#, 16#00#,
          16#FF#, 16#CA#,
          0, 11,
@@ -4933,6 +4918,7 @@ package body Jpeglib_Testing.Test_Foundation is
          1,
          1, 16#00#,
          1, 63, 6,
+         192,
          16#FF#, 16#D9#];
       Source : aliased Jpeglib.Streams.Memory_Source;
       Decoder : Jpeglib.Decoding.Decoder;
@@ -4977,7 +4963,7 @@ package body Jpeglib_Testing.Test_Foundation is
          57, 58, 59, 60, 61, 62, 63, 64,
          16#FF#, 16#CC#,
          0, 6,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#10#, 16#00#,
          16#FF#, 16#CA#,
          0, 11,
@@ -4993,11 +4979,13 @@ package body Jpeglib_Testing.Test_Foundation is
          1,
          1, 16#00#,
          1, 63, 1,
+         192,
          16#FF#, 16#DA#,
          0, 8,
          1,
          1, 16#00#,
          1, 63, 16#10#,
+         192,
          16#FF#, 16#D9#];
       Source : aliased Jpeglib.Streams.Memory_Source;
       Decoder : Jpeglib.Decoding.Decoder;
@@ -5042,7 +5030,7 @@ package body Jpeglib_Testing.Test_Foundation is
          57, 58, 59, 60, 61, 62, 63, 64,
          16#FF#, 16#CC#,
          0, 6,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#10#, 16#00#,
          16#FF#, 16#CA#,
          0, 17,
@@ -5063,7 +5051,7 @@ package body Jpeglib_Testing.Test_Foundation is
          1,
          1, 16#00#,
          1, 63, 6,
-         16#D3#,
+         48,
          16#FF#, 16#D9#];
       Source : aliased Jpeglib.Streams.Memory_Source;
       Decoder : Jpeglib.Decoding.Decoder;
@@ -5138,7 +5126,7 @@ package body Jpeglib_Testing.Test_Foundation is
          57, 58, 59, 60, 61, 62, 63, 64,
          16#FF#, 16#CC#,
          0, 4,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#FF#, 16#CA#,
          0, 14,
          8, 0, 8, 0, 8, 2,
@@ -5487,7 +5475,7 @@ package body Jpeglib_Testing.Test_Foundation is
            (Jpeglib.Internal.Writers.Write_Segment
               (Destination,
                Jpeglib.Internal.Markers.DAC,
-               [16#00#, 16#5A#, 16#10#, 0]),
+               [16#00#, 16#A5#, 16#10#, 0]),
             "five-component arithmetic DCT DAC");
          Require
            (Jpeglib.Internal.Writers.Write_Segment
@@ -5525,7 +5513,7 @@ package body Jpeglib_Testing.Test_Foundation is
                     Fixed_Bin,
                     Contexts (Component),
                     Predictors (Component),
-                    DC_Conditioning => 16#5A#,
+                    DC_Conditioning => 16#A5#,
                     AC_Conditioning => 0,
                     Block => Block);
                Require
@@ -5703,7 +5691,7 @@ package body Jpeglib_Testing.Test_Foundation is
             "five-component arithmetic differential DCT DQT");
          Require
            (Jpeglib.Internal.Writers.Write_Segment
-              (Destination, Jpeglib.Internal.Markers.DAC, [16#00#, 16#5A#, 16#10#, 0]),
+              (Destination, Jpeglib.Internal.Markers.DAC, [16#00#, 16#A5#, 16#10#, 0]),
             "five-component arithmetic differential DCT DAC");
          Require
            (Jpeglib.Internal.Writers.Write_Segment
@@ -5741,7 +5729,7 @@ package body Jpeglib_Testing.Test_Foundation is
                     Fixed_Bin,
                     Contexts (Component),
                     Predictors (Component),
-                    DC_Conditioning => 16#5A#,
+                    DC_Conditioning => 16#A5#,
                     AC_Conditioning => 0,
                     Block => Block);
                Require
@@ -5967,7 +5955,7 @@ package body Jpeglib_Testing.Test_Foundation is
             "five-component arithmetic progressive DCT DQT");
          Require
            (Jpeglib.Internal.Writers.Write_Segment
-              (Destination, Jpeglib.Internal.Markers.DAC, [16#00#, 16#5A#]),
+              (Destination, Jpeglib.Internal.Markers.DAC, [16#00#, 16#A5#]),
             "five-component arithmetic progressive DCT DAC");
          Require
            (Jpeglib.Internal.Writers.Write_Segment
@@ -6002,7 +5990,7 @@ package body Jpeglib_Testing.Test_Foundation is
                    (Encoder,
                     DC_Bins,
                     Contexts (Component),
-                    Conditioning => 16#5A#,
+                    Conditioning => 16#A5#,
                     Difference => 0 - Predictors (Component));
                Require
                  (Outcome,
@@ -6361,7 +6349,7 @@ package body Jpeglib_Testing.Test_Foundation is
            (Jpeglib.Internal.Writers.Write_Segment
               (Destination,
                Jpeglib.Internal.Markers.DAC,
-               [16#00#, 16#5A#, 16#10#, 0]),
+               [16#00#, 16#A5#, 16#10#, 0]),
             "max-component arithmetic DCT DAC");
 
          Frame_Payload (1 .. 6) := [8, 0, 8, 0, 8, 255];
@@ -6401,7 +6389,7 @@ package body Jpeglib_Testing.Test_Foundation is
                     Fixed_Bin,
                     Contexts (Component),
                     Predictors (Component),
-                    DC_Conditioning => 16#5A#,
+                    DC_Conditioning => 16#A5#,
                     AC_Conditioning => 0,
                     Block => Block);
                Require
@@ -6627,7 +6615,7 @@ package body Jpeglib_Testing.Test_Foundation is
             "max-component arithmetic progressive DCT DQT");
          Require
            (Jpeglib.Internal.Writers.Write_Segment
-              (Destination, Jpeglib.Internal.Markers.DAC, [16#00#, 16#5A#]),
+              (Destination, Jpeglib.Internal.Markers.DAC, [16#00#, 16#A5#]),
             "max-component arithmetic progressive DCT DAC");
          Require
            (Jpeglib.Internal.Writers.Write_Segment (Destination, Marker, Frame_Payload),
@@ -6646,7 +6634,7 @@ package body Jpeglib_Testing.Test_Foundation is
                    (Encoder,
                     DC_Bins,
                     Contexts (Component),
-                    Conditioning => 16#5A#,
+                    Conditioning => 16#A5#,
                     Difference => 0 - Predictors (Component));
                Require
                  (Outcome,
@@ -6921,7 +6909,7 @@ package body Jpeglib_Testing.Test_Foundation is
             "max-component hierarchical arithmetic DCT DQT");
          Require
            (Jpeglib.Internal.Writers.Write_Segment
-              (Destination, Jpeglib.Internal.Markers.DAC, [16#00#, 16#5A#, 16#10#, 0]),
+              (Destination, Jpeglib.Internal.Markers.DAC, [16#00#, 16#A5#, 16#10#, 0]),
             "max-component hierarchical arithmetic DCT DAC");
          Require
            (Jpeglib.Internal.Writers.Write_Segment
@@ -6944,7 +6932,7 @@ package body Jpeglib_Testing.Test_Foundation is
                     Fixed_Bin,
                     Contexts (Component),
                     Predictors (Component),
-                    DC_Conditioning => 16#5A#,
+                    DC_Conditioning => 16#A5#,
                     AC_Conditioning => 0,
                     Block => Block);
                Require
@@ -7250,7 +7238,7 @@ package body Jpeglib_Testing.Test_Foundation is
             "max-component arithmetic lossless SOI");
          Require
            (Jpeglib.Internal.Writers.Write_Segment
-              (Destination, Jpeglib.Internal.Markers.DAC, [16#00#, 16#5A#]),
+              (Destination, Jpeglib.Internal.Markers.DAC, [16#00#, 16#A5#]),
             "max-component arithmetic lossless DAC");
 
          Frame_Payload (1 .. 6) := [8, 0, 1, 0, 1, 255];
@@ -7287,7 +7275,7 @@ package body Jpeglib_Testing.Test_Foundation is
                    (Encoder,
                     DC_Bins (Component),
                     Contexts (Component),
-                    Conditioning => 16#5A#,
+                    Conditioning => 16#A5#,
                     Difference => 0);
                Require
                  (Outcome,
@@ -7496,7 +7484,7 @@ package body Jpeglib_Testing.Test_Foundation is
             "max-component arithmetic differential lossless SOI");
          Require
            (Jpeglib.Internal.Writers.Write_Segment
-              (Destination, Jpeglib.Internal.Markers.DAC, [16#00#, 16#5A#]),
+              (Destination, Jpeglib.Internal.Markers.DAC, [16#00#, 16#A5#]),
             "max-component arithmetic differential lossless DAC");
          Require
            (Jpeglib.Internal.Writers.Write_Segment
@@ -7516,7 +7504,7 @@ package body Jpeglib_Testing.Test_Foundation is
                    (Encoder,
                     DC_Bins (Component),
                     Contexts (Component),
-                    Conditioning => 16#5A#,
+                    Conditioning => 16#A5#,
                     Difference => 0);
                Require
                  (Outcome,
@@ -7880,7 +7868,7 @@ package body Jpeglib_Testing.Test_Foundation is
         [16#FF#, 16#D8#,
          16#FF#, 16#CC#,
          0, 4,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#FF#, 16#CB#,
          0, 23,
          8, 0, 1, 0, 1, 5,
@@ -8005,7 +7993,7 @@ package body Jpeglib_Testing.Test_Foundation is
            [16#FF#, 16#D8#,
             16#FF#, 16#CC#,
             0, 4,
-            16#00#, 16#5A#,
+            16#00#, 16#A5#,
             16#FF#, 16#CB#,
             0, 23,
             8, 0, 1, 0, 1, 5,
@@ -8300,7 +8288,7 @@ package body Jpeglib_Testing.Test_Foundation is
         [16#FF#, 16#D8#,
          16#FF#, 16#CC#,
          0, 4,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#FF#, 16#CF#,
          0, 23,
          8, 0, 1, 0, 1, 5,
@@ -8324,7 +8312,7 @@ package body Jpeglib_Testing.Test_Foundation is
         [16#FF#, 16#D8#,
          16#FF#, 16#CC#,
          0, 4,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#FF#, 16#CF#,
          0, 23,
          8, 0, 1, 0, 1, 5,
@@ -8554,7 +8542,7 @@ package body Jpeglib_Testing.Test_Foundation is
          0, 0,
          16#FF#, 16#CC#,
          0, 4,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#FF#, 16#CB#,
          0, 23,
          8, 0, 1, 0, 1, 5,
@@ -8810,7 +8798,7 @@ package body Jpeglib_Testing.Test_Foundation is
                    (Encoder,
                     DC_Bins (Component),
                     Contexts (Component),
-                    Conditioning => 16#5A#,
+                    Conditioning => 16#A5#,
                     Difference => 0);
                Require
                  (Outcome,
@@ -8832,7 +8820,7 @@ package body Jpeglib_Testing.Test_Foundation is
             "max-component hierarchical arithmetic DHP");
          Require
            (Jpeglib.Internal.Writers.Write_Segment
-              (Destination, Jpeglib.Internal.Markers.DAC, [16#00#, 16#5A#]),
+              (Destination, Jpeglib.Internal.Markers.DAC, [16#00#, 16#A5#]),
             "max-component hierarchical arithmetic DAC");
          Require
            (Jpeglib.Internal.Writers.Write_Segment
@@ -10933,7 +10921,7 @@ package body Jpeglib_Testing.Test_Foundation is
         [16#FF#, 16#D8#,
          16#FF#, 16#CC#,
          0, 4,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#FF#, 16#CB#,
          0, 11,
          8, 0, 1, 0, 1, 1,
@@ -11067,7 +11055,7 @@ package body Jpeglib_Testing.Test_Foundation is
         [16#FF#, 16#D8#,
          16#FF#, 16#CC#,
          0, 4,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#FF#, 16#CB#,
          0, 11,
          12, 0, 1, 0, 1, 1,
@@ -11116,7 +11104,7 @@ package body Jpeglib_Testing.Test_Foundation is
         [16#FF#, 16#D8#,
          16#FF#, 16#CC#,
          0, 4,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#FF#, 16#CB#,
          0, 14,
          8, 0, 1, 0, 1, 2,
@@ -11134,7 +11122,7 @@ package body Jpeglib_Testing.Test_Foundation is
         [16#FF#, 16#D8#,
          16#FF#, 16#CC#,
          0, 4,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#FF#, 16#CB#,
          0, 14,
          8, 0, 1, 0, 1, 2,
@@ -11182,7 +11170,7 @@ package body Jpeglib_Testing.Test_Foundation is
                    (Encoder,
                     Bins,
                     Context,
-                    Conditioning => 16#5A#,
+                    Conditioning => 16#A5#,
                     Difference => 0);
                Require
                  (Generator_Outcome,
@@ -11204,7 +11192,7 @@ package body Jpeglib_Testing.Test_Foundation is
               (Destination,
                Jpeglib.Internal.Arithmetic.DC,
                Index => 0,
-               Conditioning => 16#5A#),
+               Conditioning => 16#A5#),
             "sampled separate two-component arithmetic lossless DAC");
          Require
            (Jpeglib.Internal.Writers.Write_Segment
@@ -11269,7 +11257,7 @@ package body Jpeglib_Testing.Test_Foundation is
                    (Encoder,
                     Bins,
                     Context,
-                    Conditioning => 16#5A#,
+                    Conditioning => 16#A5#,
                     Difference => 0);
                Require
                  (Generator_Outcome,
@@ -11291,7 +11279,7 @@ package body Jpeglib_Testing.Test_Foundation is
               (Destination,
                Jpeglib.Internal.Arithmetic.DC,
                Index => 0,
-               Conditioning => 16#5A#),
+               Conditioning => 16#A5#),
             "sampled separate YCbCr arithmetic lossless DAC");
          Require
            (Jpeglib.Internal.Writers.Write_Segment
@@ -11748,7 +11736,7 @@ package body Jpeglib_Testing.Test_Foundation is
            [16#FF#, 16#D8#,
             16#FF#, 16#CC#,
             0, 4,
-            16#00#, 16#5A#,
+            16#00#, 16#A5#,
             16#FF#, 16#CB#,
             0, 14,
             12, 0, 1, 0, 1, 2,
@@ -11862,7 +11850,7 @@ package body Jpeglib_Testing.Test_Foundation is
         [16#FF#, 16#D8#,
          16#FF#, 16#CC#,
          0, 4,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#FF#, 16#CB#,
          0, 17,
          8, 0, 1, 0, 1, 3,
@@ -11882,7 +11870,7 @@ package body Jpeglib_Testing.Test_Foundation is
         [16#FF#, 16#D8#,
          16#FF#, 16#CC#,
          0, 4,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#FF#, 16#CB#,
          0, 17,
          8, 0, 1, 0, 1, 3,
@@ -12030,7 +12018,7 @@ package body Jpeglib_Testing.Test_Foundation is
            [16#FF#, 16#D8#,
             16#FF#, 16#CC#,
             0, 4,
-            16#00#, 16#5A#,
+            16#00#, 16#A5#,
             16#FF#, 16#CB#,
             0, 17,
             12, 0, 1, 0, 1, 3,
@@ -12117,7 +12105,7 @@ package body Jpeglib_Testing.Test_Foundation is
         [16#FF#, 16#D8#,
          16#FF#, 16#CC#,
          0, 4,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#FF#, 16#CB#,
          0, 17,
          8, 0, 1, 0, 1, 3,
@@ -12137,7 +12125,7 @@ package body Jpeglib_Testing.Test_Foundation is
         [16#FF#, 16#D8#,
          16#FF#, 16#CC#,
          0, 4,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#FF#, 16#CB#,
          0, 17,
          8, 0, 1, 0, 1, 3,
@@ -12270,7 +12258,7 @@ package body Jpeglib_Testing.Test_Foundation is
            [16#FF#, 16#D8#,
             16#FF#, 16#CC#,
             0, 4,
-            16#00#, 16#5A#,
+            16#00#, 16#A5#,
             16#FF#, 16#CB#,
             0, 17,
             12, 0, 1, 0, 1, 3,
@@ -12356,7 +12344,7 @@ package body Jpeglib_Testing.Test_Foundation is
         [16#FF#, 16#D8#,
          16#FF#, 16#CC#,
          0, 4,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#FF#, 16#CB#,
          0, 20,
          8, 0, 1, 0, 1, 4,
@@ -12378,7 +12366,7 @@ package body Jpeglib_Testing.Test_Foundation is
         [16#FF#, 16#D8#,
          16#FF#, 16#CC#,
          0, 4,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#FF#, 16#CB#,
          0, 20,
          8, 0, 1, 0, 1, 4,
@@ -12436,7 +12424,7 @@ package body Jpeglib_Testing.Test_Foundation is
                    (Encoder,
                     Bins,
                     Context,
-                    Conditioning => 16#5A#,
+                    Conditioning => 16#A5#,
                     Difference => 0);
                Require
                  (Generator_Outcome,
@@ -12458,7 +12446,7 @@ package body Jpeglib_Testing.Test_Foundation is
               (Destination,
                Jpeglib.Internal.Arithmetic.DC,
                Index => 0,
-               Conditioning => 16#5A#),
+               Conditioning => 16#A5#),
             "sampled separate CMYK arithmetic lossless DAC");
          Require
            (Jpeglib.Internal.Writers.Write_Segment
@@ -12696,7 +12684,7 @@ package body Jpeglib_Testing.Test_Foundation is
            [16#FF#, 16#D8#,
             16#FF#, 16#CC#,
             0, 4,
-            16#00#, 16#5A#,
+            16#00#, 16#A5#,
             16#FF#, 16#CB#,
             0, 20,
             12, 0, 1, 0, 1, 4,
@@ -12796,7 +12784,7 @@ package body Jpeglib_Testing.Test_Foundation is
          16#41#, 16#64#, 16#6F#, 16#62#, 16#65#, 0, 100, 0, 0, 0, 0, 2,
          16#FF#, 16#CC#,
          0, 4,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#FF#, 16#CB#,
          0, 20,
          8, 0, 1, 0, 1, 4,
@@ -12820,7 +12808,7 @@ package body Jpeglib_Testing.Test_Foundation is
          16#41#, 16#64#, 16#6F#, 16#62#, 16#65#, 0, 100, 0, 0, 0, 0, 2,
          16#FF#, 16#CC#,
          0, 4,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#FF#, 16#CB#,
          0, 20,
          8, 0, 1, 0, 1, 4,
@@ -12878,7 +12866,7 @@ package body Jpeglib_Testing.Test_Foundation is
                    (Encoder,
                     Bins,
                     Context,
-                    Conditioning => 16#5A#,
+                    Conditioning => 16#A5#,
                     Difference => 0);
                Require
                  (Generator_Outcome,
@@ -12906,7 +12894,7 @@ package body Jpeglib_Testing.Test_Foundation is
               (Destination,
                Jpeglib.Internal.Arithmetic.DC,
                Index => 0,
-               Conditioning => 16#5A#),
+               Conditioning => 16#A5#),
             "sampled separate YCCK arithmetic lossless DAC");
          Require
            (Jpeglib.Internal.Writers.Write_Segment
@@ -12989,7 +12977,7 @@ package body Jpeglib_Testing.Test_Foundation is
               (Destination,
                Jpeglib.Internal.Arithmetic.DC,
                Index => 0,
-               Conditioning => 16#5A#),
+               Conditioning => 16#A5#),
             "sampled interleaved YCCK arithmetic lossless DAC");
          Require
            (Jpeglib.Internal.Writers.Write_Segment
@@ -13033,7 +13021,7 @@ package body Jpeglib_Testing.Test_Foundation is
                    (Encoder,
                     C_Bins,
                     C_Context,
-                    Conditioning => 16#5A#,
+                    Conditioning => 16#A5#,
                     Difference => 0);
                Require
                  (Generator_Outcome,
@@ -13046,7 +13034,7 @@ package body Jpeglib_Testing.Test_Foundation is
                 (Encoder,
                  M_Bins,
                  M_Context,
-                 Conditioning => 16#5A#,
+                 Conditioning => 16#A5#,
                  Difference => 0);
             Require (Generator_Outcome, "sampled interleaved YCCK arithmetic lossless M sample");
             Generator_Outcome :=
@@ -13054,7 +13042,7 @@ package body Jpeglib_Testing.Test_Foundation is
                 (Encoder,
                  Y_Bins,
                  Y_Context,
-                 Conditioning => 16#5A#,
+                 Conditioning => 16#A5#,
                  Difference => 0);
             Require (Generator_Outcome, "sampled interleaved YCCK arithmetic lossless Y sample");
             Generator_Outcome :=
@@ -13062,7 +13050,7 @@ package body Jpeglib_Testing.Test_Foundation is
                 (Encoder,
                  K_Bins,
                  K_Context,
-                 Conditioning => 16#5A#,
+                 Conditioning => 16#A5#,
                  Difference => 0);
             Require (Generator_Outcome, "sampled interleaved YCCK arithmetic lossless K sample");
             Generator_Outcome := Jpeglib.Internal.Arithmetic.Finish (Encoder);
@@ -13338,7 +13326,7 @@ package body Jpeglib_Testing.Test_Foundation is
             16#41#, 16#64#, 16#6F#, 16#62#, 16#65#, 0, 100, 0, 0, 0, 0, 2,
             16#FF#, 16#CC#,
             0, 4,
-            16#00#, 16#5A#,
+            16#00#, 16#A5#,
             16#FF#, 16#CB#,
             0, 20,
             12, 0, 1, 0, 1, 4,
@@ -13444,7 +13432,7 @@ package body Jpeglib_Testing.Test_Foundation is
          57, 58, 59, 60, 61, 62, 63, 64,
          16#FF#, 16#CC#,
          0, 6,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#10#, 0,
          16#FF#, 16#C9#,
          0, 11,
@@ -13513,7 +13501,7 @@ package body Jpeglib_Testing.Test_Foundation is
          57, 58, 59, 60, 61, 62, 63, 64,
          16#FF#, 16#CC#,
          0, 6,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#10#, 0,
          16#FF#, 16#C9#,
          0, 14,
@@ -13642,7 +13630,7 @@ package body Jpeglib_Testing.Test_Foundation is
          57, 58, 59, 60, 61, 62, 63, 64,
          16#FF#, 16#CC#,
          0, 6,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#10#, 0,
          16#FF#, 16#C9#,
          0, 11,
@@ -13716,7 +13704,7 @@ package body Jpeglib_Testing.Test_Foundation is
          1, 1, 1, 1, 1, 1, 1, 1,
          16#FF#, 16#CC#,
          0, 6,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#10#, 0,
          16#FF#, 16#DD#,
          0, 4,
@@ -13791,7 +13779,7 @@ package body Jpeglib_Testing.Test_Foundation is
          1, 1, 1, 1, 1, 1, 1, 1,
          16#FF#, 16#CC#,
          0, 6,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#10#, 0,
          16#FF#, 16#C9#,
          0, 17,
@@ -13881,7 +13869,7 @@ package body Jpeglib_Testing.Test_Foundation is
       end loop;
    end Public_Decoder_Decodes_Arithmetic_Separate_Color_Raw_Components;
 
-   procedure Public_Decoder_Rejects_Arithmetic_Raw_Missing_DAC (T : in out AUnit.Test_Cases.Test_Case'Class) is
+   procedure Public_Decoder_Defaults_Arithmetic_Raw_Missing_DAC (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
       use type Jpeglib.Decoding.Decoder_State;
       Storage : aliased constant Jpeglib.Streams.Byte_Array :=
@@ -13922,17 +13910,13 @@ package body Jpeglib_Testing.Test_Foundation is
       Jpeglib.Streams.Open (Source, Storage'Unchecked_Access);
       Jpeglib.Decoding.Initialize (Decoder, Source'Access);
       Outcome := Jpeglib.Decoding.Decode_Raw_Components (Decoder, Raw);
-      Assert (not Jpeglib.Results.Succeeded (Outcome), "arithmetic raw stream missing DAC was accepted");
+      Assert (Jpeglib.Results.Succeeded (Outcome), "arithmetic raw stream missing DAC was refused");
       Assert
-        (Outcome.First_Error.Code = Jpeglib.Errors.Table_Invalid_Definition,
-         "arithmetic raw stream missing DAC used wrong error");
-      Assert
-        (Jpeglib.Decoding.State (Decoder) = Jpeglib.Decoding.Failed,
-         "arithmetic raw stream missing DAC did not fail decoder");
-      Assert (Raw_Storage (Raw_Storage'First) = 77, "arithmetic raw stream missing DAC wrote output");
-   end Public_Decoder_Rejects_Arithmetic_Raw_Missing_DAC;
+        (Jpeglib.Decoding.State (Decoder) = Jpeglib.Decoding.Completed,
+         "arithmetic raw stream missing DAC did not complete");
+   end Public_Decoder_Defaults_Arithmetic_Raw_Missing_DAC;
 
-   procedure Public_Decoder_Rejects_Arithmetic_Raw_Missing_DAC_After_Header
+   procedure Public_Decoder_Defaults_Arithmetic_Raw_Missing_DAC_After_Header
      (T : in out AUnit.Test_Cases.Test_Case'Class)
    is
       pragma Unreferenced (T);
@@ -13982,21 +13966,17 @@ package body Jpeglib_Testing.Test_Foundation is
       Assert (Header.Color_Model = Jpeglib.Grayscale, "missing-DAC arithmetic raw color model mismatch");
 
       Outcome := Jpeglib.Decoding.Decode_Raw_Components (Decoder, Raw);
-      Assert (not Jpeglib.Results.Succeeded (Outcome), "post-header arithmetic raw stream missing DAC was accepted");
+      Assert (Jpeglib.Results.Succeeded (Outcome), "post-header arithmetic raw stream missing DAC was refused");
       Assert
-        (Outcome.First_Error.Code = Jpeglib.Errors.Table_Invalid_Definition,
-         "post-header arithmetic raw stream missing DAC used wrong error");
-      Assert
-        (Jpeglib.Decoding.State (Decoder) = Jpeglib.Decoding.Failed,
-         "post-header arithmetic raw stream missing DAC did not fail decoder");
-      Assert (Raw_Storage (Raw_Storage'First) = 77, "post-header arithmetic raw stream missing DAC wrote output");
-   end Public_Decoder_Rejects_Arithmetic_Raw_Missing_DAC_After_Header;
+        (Jpeglib.Decoding.State (Decoder) = Jpeglib.Decoding.Completed,
+         "post-header arithmetic raw stream missing DAC did not complete");
+   end Public_Decoder_Defaults_Arithmetic_Raw_Missing_DAC_After_Header;
 
-   procedure Public_Decoder_Rejects_Arithmetic_Raw_Partial_DAC (T : in out AUnit.Test_Cases.Test_Case'Class) is
+   procedure Public_Decoder_Defaults_Arithmetic_Raw_Partial_DAC (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
       use type Jpeglib.Decoding.Decoder_State;
 
-      procedure Rejects (DAC_Table : Jpeglib.Streams.Byte_Array; Label : String) is
+      procedure Accepts (DAC_Table : Jpeglib.Streams.Byte_Array; Label : String) is
          Storage : aliased constant Jpeglib.Streams.Byte_Array :=
            [16#FF#, 16#D8#,
             16#FF#, 16#DB#,
@@ -14039,27 +14019,23 @@ package body Jpeglib_Testing.Test_Foundation is
          Jpeglib.Streams.Open (Source, Storage'Unchecked_Access);
          Jpeglib.Decoding.Initialize (Decoder, Source'Access);
          Outcome := Jpeglib.Decoding.Decode_Raw_Components (Decoder, Raw);
-         Assert (not Jpeglib.Results.Succeeded (Outcome), Label & " raw partial DAC was accepted");
+         Assert (Jpeglib.Results.Succeeded (Outcome), Label & " raw partial DAC was refused");
          Assert
-           (Outcome.First_Error.Code = Jpeglib.Errors.Table_Invalid_Definition,
-            Label & " raw partial DAC used wrong error");
-         Assert
-           (Jpeglib.Decoding.State (Decoder) = Jpeglib.Decoding.Failed,
-            Label & " raw partial DAC did not fail decoder");
-         Assert (Raw_Storage (Raw_Storage'First) = 77, Label & " raw partial DAC wrote output");
-      end Rejects;
+           (Jpeglib.Decoding.State (Decoder) = Jpeglib.Decoding.Completed,
+            Label & " raw partial DAC did not complete");
+      end Accepts;
    begin
-      Rejects ([16#00#, 16#5A#], "DC-only arithmetic");
-      Rejects ([16#10#, 0], "AC-only arithmetic");
-   end Public_Decoder_Rejects_Arithmetic_Raw_Partial_DAC;
+      Accepts ([16#00#, 16#A5#], "DC-only arithmetic");
+      Accepts ([16#10#, 0], "AC-only arithmetic");
+   end Public_Decoder_Defaults_Arithmetic_Raw_Partial_DAC;
 
-   procedure Public_Decoder_Rejects_Arithmetic_Raw_Partial_DAC_After_Header
+   procedure Public_Decoder_Defaults_Arithmetic_Raw_Partial_DAC_After_Header
      (T : in out AUnit.Test_Cases.Test_Case'Class)
    is
       pragma Unreferenced (T);
       use type Jpeglib.Decoding.Decoder_State;
 
-      procedure Rejects (DAC_Table : Jpeglib.Streams.Byte_Array; Label : String) is
+      procedure Accepts (DAC_Table : Jpeglib.Streams.Byte_Array; Label : String) is
          Storage : aliased constant Jpeglib.Streams.Byte_Array :=
            [16#FF#, 16#D8#,
             16#FF#, 16#DB#,
@@ -14109,19 +14085,15 @@ package body Jpeglib_Testing.Test_Foundation is
          Assert (Header.Color_Model = Jpeglib.Grayscale, Label & " raw partial-DAC color model mismatch");
 
          Outcome := Jpeglib.Decoding.Decode_Raw_Components (Decoder, Raw);
-         Assert (not Jpeglib.Results.Succeeded (Outcome), Label & " post-header raw partial DAC was accepted");
+         Assert (Jpeglib.Results.Succeeded (Outcome), Label & " post-header raw partial DAC was refused");
          Assert
-           (Outcome.First_Error.Code = Jpeglib.Errors.Table_Invalid_Definition,
-            Label & " post-header raw partial DAC used wrong error");
-         Assert
-           (Jpeglib.Decoding.State (Decoder) = Jpeglib.Decoding.Failed,
-            Label & " post-header raw partial DAC did not fail decoder");
-         Assert (Raw_Storage (Raw_Storage'First) = 77, Label & " post-header raw partial DAC wrote output");
-      end Rejects;
+           (Jpeglib.Decoding.State (Decoder) = Jpeglib.Decoding.Completed,
+            Label & " post-header raw partial DAC did not complete");
+      end Accepts;
    begin
-      Rejects ([16#00#, 16#5A#], "DC-only arithmetic");
-      Rejects ([16#10#, 0], "AC-only arithmetic");
-   end Public_Decoder_Rejects_Arithmetic_Raw_Partial_DAC_After_Header;
+      Accepts ([16#00#, 16#A5#], "DC-only arithmetic");
+      Accepts ([16#10#, 0], "AC-only arithmetic");
+   end Public_Decoder_Defaults_Arithmetic_Raw_Partial_DAC_After_Header;
 
    procedure Public_Decoder_Rejects_Arithmetic_Raw_Missing_DQT (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
@@ -14130,7 +14102,7 @@ package body Jpeglib_Testing.Test_Foundation is
         [16#FF#, 16#D8#,
          16#FF#, 16#CC#,
          0, 6,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#10#, 0,
          16#FF#, 16#C9#,
          0, 11,
@@ -14177,7 +14149,7 @@ package body Jpeglib_Testing.Test_Foundation is
         [16#FF#, 16#D8#,
          16#FF#, 16#CC#,
          0, 6,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#10#, 0,
          16#FF#, 16#C9#,
          0, 11,
@@ -15599,7 +15571,7 @@ package body Jpeglib_Testing.Test_Foundation is
         [16#FF#, 16#D8#,
          16#FF#, 16#CC#,
          0, 4,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#FF#, 16#CB#,
          0, 11,
          8, 0, 1, 0, 1, 1,
@@ -15656,7 +15628,7 @@ package body Jpeglib_Testing.Test_Foundation is
         [16#FF#, 16#D8#,
          16#FF#, 16#CC#,
          0, 4,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#FF#, 16#CB#,
          0, 11,
          12, 0, 1, 0, 1, 1,
@@ -15709,7 +15681,7 @@ package body Jpeglib_Testing.Test_Foundation is
         [16#FF#, 16#D8#,
          16#FF#, 16#CC#,
          0, 4,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#FF#, 16#CB#,
          0, 17,
          8, 0, 1, 0, 1, 3,
@@ -15729,7 +15701,7 @@ package body Jpeglib_Testing.Test_Foundation is
         [16#FF#, 16#D8#,
          16#FF#, 16#CC#,
          0, 4,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#FF#, 16#CB#,
          0, 17,
          8, 0, 1, 0, 1, 3,
@@ -15817,7 +15789,7 @@ package body Jpeglib_Testing.Test_Foundation is
            [16#FF#, 16#D8#,
             16#FF#, 16#CC#,
             0, 4,
-            16#00#, 16#5A#,
+            16#00#, 16#A5#,
             16#FF#, 16#CB#,
             0, 17,
             12, 0, 1, 0, 1, 3,
@@ -15876,7 +15848,7 @@ package body Jpeglib_Testing.Test_Foundation is
         [16#FF#, 16#D8#,
          16#FF#, 16#CC#,
          0, 4,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#FF#, 16#CB#,
          0, 17,
          8, 0, 1, 0, 1, 3,
@@ -15896,7 +15868,7 @@ package body Jpeglib_Testing.Test_Foundation is
         [16#FF#, 16#D8#,
          16#FF#, 16#CC#,
          0, 4,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#FF#, 16#CB#,
          0, 17,
          8, 0, 1, 0, 1, 3,
@@ -15981,7 +15953,7 @@ package body Jpeglib_Testing.Test_Foundation is
            [16#FF#, 16#D8#,
             16#FF#, 16#CC#,
             0, 4,
-            16#00#, 16#5A#,
+            16#00#, 16#A5#,
             16#FF#, 16#CB#,
             0, 17,
             12, 0, 1, 0, 1, 3,
@@ -16039,7 +16011,7 @@ package body Jpeglib_Testing.Test_Foundation is
         [16#FF#, 16#D8#,
          16#FF#, 16#CC#,
          0, 4,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#FF#, 16#CB#,
          0, 20,
          8, 0, 1, 0, 1, 4,
@@ -16061,7 +16033,7 @@ package body Jpeglib_Testing.Test_Foundation is
         [16#FF#, 16#D8#,
          16#FF#, 16#CC#,
          0, 4,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#FF#, 16#CB#,
          0, 20,
          8, 0, 1, 0, 1, 4,
@@ -16145,7 +16117,7 @@ package body Jpeglib_Testing.Test_Foundation is
            [16#FF#, 16#D8#,
             16#FF#, 16#CC#,
             0, 4,
-            16#00#, 16#5A#,
+            16#00#, 16#A5#,
             16#FF#, 16#CB#,
             0, 20,
             12, 0, 1, 0, 1, 4,
@@ -16208,7 +16180,7 @@ package body Jpeglib_Testing.Test_Foundation is
          16#41#, 16#64#, 16#6F#, 16#62#, 16#65#, 0, 100, 0, 0, 0, 0, 2,
          16#FF#, 16#CC#,
          0, 4,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#FF#, 16#CB#,
          0, 20,
          8, 0, 1, 0, 1, 4,
@@ -16232,7 +16204,7 @@ package body Jpeglib_Testing.Test_Foundation is
          16#41#, 16#64#, 16#6F#, 16#62#, 16#65#, 0, 100, 0, 0, 0, 0, 2,
          16#FF#, 16#CC#,
          0, 4,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#FF#, 16#CB#,
          0, 20,
          8, 0, 1, 0, 1, 4,
@@ -16324,7 +16296,7 @@ package body Jpeglib_Testing.Test_Foundation is
             16#41#, 16#64#, 16#6F#, 16#62#, 16#65#, 0, 100, 0, 0, 0, 0, 2,
             16#FF#, 16#CC#,
             0, 4,
-            16#00#, 16#5A#,
+            16#00#, 16#A5#,
             16#FF#, 16#CB#,
             0, 20,
             12, 0, 1, 0, 1, 4,
@@ -16393,7 +16365,7 @@ package body Jpeglib_Testing.Test_Foundation is
          57, 58, 59, 60, 61, 62, 63, 64,
          16#FF#, 16#CC#,
          0, 6,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#10#, 0,
          16#FF#, 16#C9#,
          0, 11,
@@ -16467,7 +16439,7 @@ package body Jpeglib_Testing.Test_Foundation is
          57, 58, 59, 60, 61, 62, 63, 64,
          16#FF#, 16#CC#,
          0, 6,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#10#, 0,
          16#FF#, 16#C9#,
          0, 11,
@@ -16545,7 +16517,7 @@ package body Jpeglib_Testing.Test_Foundation is
          1, 1, 1, 1, 1, 1, 1, 1,
          16#FF#, 16#CC#,
          0, 6,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#10#, 0,
          16#FF#, 16#DD#,
          0, 4,
@@ -16627,7 +16599,7 @@ package body Jpeglib_Testing.Test_Foundation is
          1, 1, 1, 1, 1, 1, 1, 1,
          16#FF#, 16#CC#,
          0, 6,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#10#, 0,
          16#FF#, 16#C9#,
          0, 17,
@@ -16713,7 +16685,7 @@ package body Jpeglib_Testing.Test_Foundation is
       Assert (Output = Expected_Output, "separate arithmetic color image pixel mismatch");
    end Public_Decoder_Decodes_Arithmetic_Separate_Color_Image;
 
-   procedure Public_Decoder_Rejects_Arithmetic_Image_Missing_DAC (T : in out AUnit.Test_Cases.Test_Case'Class) is
+   procedure Public_Decoder_Defaults_Arithmetic_Image_Missing_DAC (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
       use type Jpeglib.Decoding.Decoder_State;
       Storage : aliased constant Jpeglib.Streams.Byte_Array :=
@@ -16758,17 +16730,13 @@ package body Jpeglib_Testing.Test_Foundation is
          Source'Access,
          (Output_Format => Jpeglib.Images.Gray_8, others => <>));
       Outcome := Jpeglib.Decoding.Decode_Image (Decoder, View);
-      Assert (not Jpeglib.Results.Succeeded (Outcome), "arithmetic image stream missing DAC was accepted");
+      Assert (Jpeglib.Results.Succeeded (Outcome), "arithmetic image stream missing DAC was refused");
       Assert
-        (Outcome.First_Error.Code = Jpeglib.Errors.Table_Invalid_Definition,
-         "arithmetic image stream missing DAC used wrong error");
-      Assert
-        (Jpeglib.Decoding.State (Decoder) = Jpeglib.Decoding.Failed,
-         "arithmetic image stream missing DAC did not fail decoder");
-      Assert (Output (Output'First) = 77, "arithmetic image stream missing DAC wrote output");
-   end Public_Decoder_Rejects_Arithmetic_Image_Missing_DAC;
+        (Jpeglib.Decoding.State (Decoder) = Jpeglib.Decoding.Completed,
+         "arithmetic image stream missing DAC did not complete");
+   end Public_Decoder_Defaults_Arithmetic_Image_Missing_DAC;
 
-   procedure Public_Decoder_Rejects_Arithmetic_Image_Missing_DAC_After_Header
+   procedure Public_Decoder_Defaults_Arithmetic_Image_Missing_DAC_After_Header
      (T : in out AUnit.Test_Cases.Test_Case'Class)
    is
       pragma Unreferenced (T);
@@ -16822,21 +16790,17 @@ package body Jpeglib_Testing.Test_Foundation is
       Assert (Header.Color_Model = Jpeglib.Grayscale, "missing-DAC arithmetic image color model mismatch");
 
       Outcome := Jpeglib.Decoding.Decode_Image (Decoder, View);
-      Assert (not Jpeglib.Results.Succeeded (Outcome), "post-header arithmetic image stream missing DAC was accepted");
+      Assert (Jpeglib.Results.Succeeded (Outcome), "post-header arithmetic image stream missing DAC was refused");
       Assert
-        (Outcome.First_Error.Code = Jpeglib.Errors.Table_Invalid_Definition,
-         "post-header arithmetic image stream missing DAC used wrong error");
-      Assert
-        (Jpeglib.Decoding.State (Decoder) = Jpeglib.Decoding.Failed,
-         "post-header arithmetic image stream missing DAC did not fail decoder");
-      Assert (Output (Output'First) = 77, "post-header arithmetic image stream missing DAC wrote output");
-   end Public_Decoder_Rejects_Arithmetic_Image_Missing_DAC_After_Header;
+        (Jpeglib.Decoding.State (Decoder) = Jpeglib.Decoding.Completed,
+         "post-header arithmetic image stream missing DAC did not complete");
+   end Public_Decoder_Defaults_Arithmetic_Image_Missing_DAC_After_Header;
 
-   procedure Public_Decoder_Rejects_Arithmetic_Image_Partial_DAC (T : in out AUnit.Test_Cases.Test_Case'Class) is
+   procedure Public_Decoder_Defaults_Arithmetic_Image_Partial_DAC (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
       use type Jpeglib.Decoding.Decoder_State;
 
-      procedure Rejects (DAC_Table : Jpeglib.Streams.Byte_Array; Label : String) is
+      procedure Accepts (DAC_Table : Jpeglib.Streams.Byte_Array; Label : String) is
          Storage : aliased constant Jpeglib.Streams.Byte_Array :=
            [16#FF#, 16#D8#,
             16#FF#, 16#DB#,
@@ -16883,27 +16847,23 @@ package body Jpeglib_Testing.Test_Foundation is
             Source'Access,
             (Output_Format => Jpeglib.Images.Gray_8, others => <>));
          Outcome := Jpeglib.Decoding.Decode_Image (Decoder, View);
-         Assert (not Jpeglib.Results.Succeeded (Outcome), Label & " image partial DAC was accepted");
+         Assert (Jpeglib.Results.Succeeded (Outcome), Label & " image partial DAC was refused");
          Assert
-           (Outcome.First_Error.Code = Jpeglib.Errors.Table_Invalid_Definition,
-            Label & " image partial DAC used wrong error");
-         Assert
-           (Jpeglib.Decoding.State (Decoder) = Jpeglib.Decoding.Failed,
-            Label & " image partial DAC did not fail decoder");
-         Assert (Output (Output'First) = 77, Label & " image partial DAC wrote output");
-      end Rejects;
+           (Jpeglib.Decoding.State (Decoder) = Jpeglib.Decoding.Completed,
+            Label & " image partial DAC did not complete");
+      end Accepts;
    begin
-      Rejects ([16#00#, 16#5A#], "DC-only arithmetic");
-      Rejects ([16#10#, 0], "AC-only arithmetic");
-   end Public_Decoder_Rejects_Arithmetic_Image_Partial_DAC;
+      Accepts ([16#00#, 16#A5#], "DC-only arithmetic");
+      Accepts ([16#10#, 0], "AC-only arithmetic");
+   end Public_Decoder_Defaults_Arithmetic_Image_Partial_DAC;
 
-   procedure Public_Decoder_Rejects_Arithmetic_Image_Partial_DAC_After_Header
+   procedure Public_Decoder_Defaults_Arithmetic_Image_Partial_DAC_After_Header
      (T : in out AUnit.Test_Cases.Test_Case'Class)
    is
       pragma Unreferenced (T);
       use type Jpeglib.Decoding.Decoder_State;
 
-      procedure Rejects (DAC_Table : Jpeglib.Streams.Byte_Array; Label : String) is
+      procedure Accepts (DAC_Table : Jpeglib.Streams.Byte_Array; Label : String) is
          Storage : aliased constant Jpeglib.Streams.Byte_Array :=
            [16#FF#, 16#D8#,
             16#FF#, 16#DB#,
@@ -16957,19 +16917,15 @@ package body Jpeglib_Testing.Test_Foundation is
          Assert (Header.Color_Model = Jpeglib.Grayscale, Label & " image partial-DAC color model mismatch");
 
          Outcome := Jpeglib.Decoding.Decode_Image (Decoder, View);
-         Assert (not Jpeglib.Results.Succeeded (Outcome), Label & " post-header image partial DAC was accepted");
+         Assert (Jpeglib.Results.Succeeded (Outcome), Label & " post-header image partial DAC was refused");
          Assert
-           (Outcome.First_Error.Code = Jpeglib.Errors.Table_Invalid_Definition,
-            Label & " post-header image partial DAC used wrong error");
-         Assert
-           (Jpeglib.Decoding.State (Decoder) = Jpeglib.Decoding.Failed,
-            Label & " post-header image partial DAC did not fail decoder");
-         Assert (Output (Output'First) = 77, Label & " post-header image partial DAC wrote output");
-      end Rejects;
+           (Jpeglib.Decoding.State (Decoder) = Jpeglib.Decoding.Completed,
+            Label & " post-header image partial DAC did not complete");
+      end Accepts;
    begin
-      Rejects ([16#00#, 16#5A#], "DC-only arithmetic");
-      Rejects ([16#10#, 0], "AC-only arithmetic");
-   end Public_Decoder_Rejects_Arithmetic_Image_Partial_DAC_After_Header;
+      Accepts ([16#00#, 16#A5#], "DC-only arithmetic");
+      Accepts ([16#10#, 0], "AC-only arithmetic");
+   end Public_Decoder_Defaults_Arithmetic_Image_Partial_DAC_After_Header;
 
    procedure Public_Decoder_Rejects_Arithmetic_Image_Missing_DQT (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
@@ -16978,7 +16934,7 @@ package body Jpeglib_Testing.Test_Foundation is
         [16#FF#, 16#D8#,
          16#FF#, 16#CC#,
          0, 6,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#10#, 0,
          16#FF#, 16#C9#,
          0, 11,
@@ -17029,7 +16985,7 @@ package body Jpeglib_Testing.Test_Foundation is
         [16#FF#, 16#D8#,
          16#FF#, 16#CC#,
          0, 6,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#10#, 0,
          16#FF#, 16#C9#,
          0, 11,
@@ -17534,7 +17490,7 @@ package body Jpeglib_Testing.Test_Foundation is
            [16#FF#, 16#D8#,
             16#FF#, 16#CC#,
             0, 4,
-            16#00#, 16#5A#,
+            16#00#, 16#A5#,
             16#FF#, 16#CB#,
             0, 17,
             8, 0, 1, 0, 1, 3,
@@ -17554,7 +17510,7 @@ package body Jpeglib_Testing.Test_Foundation is
            [16#FF#, 16#D8#,
             16#FF#, 16#CC#,
             0, 4,
-            16#00#, 16#5A#,
+            16#00#, 16#A5#,
             16#FF#, 16#CB#,
             0, 17,
             8, 0, 1, 0, 1, 3,
@@ -17576,7 +17532,7 @@ package body Jpeglib_Testing.Test_Foundation is
             16#41#, 16#64#, 16#6F#, 16#62#, 16#65#, 0, 100, 0, 0, 0, 0, 2,
             16#FF#, 16#CC#,
             0, 4,
-            16#00#, 16#5A#,
+            16#00#, 16#A5#,
             16#FF#, 16#CB#,
             0, 20,
             8, 0, 1, 0, 1, 4,
@@ -17672,7 +17628,7 @@ package body Jpeglib_Testing.Test_Foundation is
            [16#FF#, 16#D8#,
             16#FF#, 16#CC#,
             0, 4,
-            16#00#, 16#5A#,
+            16#00#, 16#A5#,
             16#FF#, 16#CF#,
             0, 11,
             8, 0, 1, 0, 1, 1,
@@ -17720,7 +17676,7 @@ package body Jpeglib_Testing.Test_Foundation is
             0, 0,
             16#FF#, 16#CC#,
             0, 4,
-            16#00#, 16#5A#,
+            16#00#, 16#A5#,
             16#FF#, 16#CB#,
             0, 11,
             8, 0, 1, 0, 1, 1,
@@ -18446,7 +18402,7 @@ package body Jpeglib_Testing.Test_Foundation is
                  (Destination,
                   Jpeglib.Internal.Arithmetic.DC,
                   Index => 0,
-                  Conditioning => 16#5A#),
+                  Conditioning => 16#A5#),
                "unknown arithmetic differential-lossless DAC");
             if Components = 2 then
                Require
@@ -18516,7 +18472,7 @@ package body Jpeglib_Testing.Test_Foundation is
                    (Encoder,
                     Bins (Component),
                     Contexts (Component),
-                    Conditioning => 16#5A#,
+                    Conditioning => 16#A5#,
                     Difference => 0);
                Require
                  (Outcome,
@@ -19356,7 +19312,7 @@ package body Jpeglib_Testing.Test_Foundation is
            [16#FF#, 16#D8#,
             16#FF#, 16#CC#,
             0, 6,
-            16#00#, 16#5A#,
+            16#00#, 16#A5#,
             16#10#, 0,
             16#FF#, 16#C9#,
             0, 11,
@@ -19446,7 +19402,7 @@ package body Jpeglib_Testing.Test_Foundation is
            [16#FF#, 16#D8#,
             16#FF#, 16#CC#,
             0, 6,
-            16#00#, 16#5A#,
+            16#00#, 16#A5#,
             16#10#, 0,
             16#FF#, 16#CD#,
             0, 11,
@@ -19534,7 +19490,7 @@ package body Jpeglib_Testing.Test_Foundation is
            [16#FF#, 16#D8#,
             16#FF#, 16#CC#,
             0, 4,
-            16#00#, 16#5A#,
+            16#00#, 16#A5#,
             16#FF#, 16#CE#,
             0, 11,
             8, 0, 8, 0, 8, 1,
@@ -19675,7 +19631,7 @@ package body Jpeglib_Testing.Test_Foundation is
            [16#FF#, 16#D8#,
             16#FF#, 16#CC#,
             0, 6,
-            16#00#, 16#5A#,
+            16#00#, 16#A5#,
             16#10#, 0,
             16#FF#, 16#C9#,
             0, 11,
@@ -19771,7 +19727,7 @@ package body Jpeglib_Testing.Test_Foundation is
            [16#FF#, 16#D8#,
             16#FF#, 16#CC#,
             0, 6,
-            16#00#, 16#5A#,
+            16#00#, 16#A5#,
             16#10#, 0,
             16#FF#, 16#CD#,
             0, 11,
@@ -19871,7 +19827,7 @@ package body Jpeglib_Testing.Test_Foundation is
            [16#FF#, 16#D8#,
             16#FF#, 16#CC#,
             0, 4,
-            16#00#, 16#5A#,
+            16#00#, 16#A5#,
             16#FF#, 16#CE#,
             0, 11,
             8, 0, 8, 0, 8, 1,
@@ -20257,7 +20213,7 @@ package body Jpeglib_Testing.Test_Foundation is
                "DNL arithmetic differential-lossless SOI");
             Require
               (Jpeglib.Internal.Writers.Write_Segment
-                 (Destination, Jpeglib.Internal.Markers.DAC, [16#00#, 16#5A#]),
+                 (Destination, Jpeglib.Internal.Markers.DAC, [16#00#, 16#A5#]),
                "DNL arithmetic differential-lossless DAC");
             Require
               (Jpeglib.Internal.Writers.Write_Segment
@@ -20275,7 +20231,7 @@ package body Jpeglib_Testing.Test_Foundation is
             for Sample in 1 .. 8 * 8 loop
                Outcome :=
                  Jpeglib.Internal.Arithmetic.Encode_DC_Difference
-                   (Encoder, Bins, Context, 16#5A#, 0);
+                   (Encoder, Bins, Context, 16#A5#, 0);
                Require (Outcome, "DNL arithmetic differential-lossless sample");
             end loop;
             Require
@@ -20576,7 +20532,7 @@ package body Jpeglib_Testing.Test_Foundation is
                57, 58, 59, 60, 61, 62, 63, 64,
                16#FF#, 16#CC#,
                0, 4,
-               16#00#, 16#5A#,
+               16#00#, 16#A5#,
                16#FF#, Jpeglib.Byte (Marker),
                0, 11,
                8, 0, 8, 0, 8, 1,
@@ -20601,7 +20557,7 @@ package body Jpeglib_Testing.Test_Foundation is
                57, 58, 59, 60, 61, 62, 63, 64,
                16#FF#, 16#CC#,
                0, 6,
-               16#00#, 16#5A#,
+               16#00#, 16#A5#,
                16#10#, 0,
                16#FF#, Jpeglib.Byte (Marker),
                0, 11,
@@ -20896,7 +20852,7 @@ package body Jpeglib_Testing.Test_Foundation is
             1, 1, 1, 1, 1, 1, 1, 1,
             16#FF#, 16#CC#,
             0, 6,
-            16#00#, 16#5A#,
+            16#00#, 16#A5#,
             16#10#, 0,
             16#FF#, Jpeglib.Byte (Marker),
             0, 17,
@@ -21150,7 +21106,7 @@ package body Jpeglib_Testing.Test_Foundation is
             57, 58, 59, 60, 61, 62, 63, 64,
             16#FF#, 16#CC#,
             0, 6,
-            16#00#, 16#5A#,
+            16#00#, 16#A5#,
             16#10#, 16#00#,
             16#FF#, Jpeglib.Byte (Marker),
             0, 17,
@@ -21171,7 +21127,7 @@ package body Jpeglib_Testing.Test_Foundation is
             1,
             1, 16#00#,
             1, 63, 6,
-            16#D3#,
+            48,
             16#FF#, 16#D9#];
          Coefficient_Source : aliased Jpeglib.Streams.Memory_Source;
          Coefficient_Header_Source : aliased Jpeglib.Streams.Memory_Source;
@@ -21420,7 +21376,7 @@ package body Jpeglib_Testing.Test_Foundation is
             1, 1, 1, 1, 1, 1, 1, 1,
             16#FF#, 16#CC#,
             0, 6,
-            16#00#, 16#5A#,
+            16#00#, 16#A5#,
             16#10#, 0,
             16#FF#, Jpeglib.Byte (Marker),
             0, 17,
@@ -21677,7 +21633,7 @@ package body Jpeglib_Testing.Test_Foundation is
             57, 58, 59, 60, 61, 62, 63, 64,
             16#FF#, 16#CC#,
             0, 6,
-            16#00#, 16#5A#,
+            16#00#, 16#A5#,
             16#10#, 16#00#,
             16#FF#, Jpeglib.Byte (Marker),
             0, 17,
@@ -21698,7 +21654,7 @@ package body Jpeglib_Testing.Test_Foundation is
             1,
             Character'Pos ('R'), 16#00#,
             1, 63, 6,
-            16#D3#,
+            48,
             16#FF#, 16#D9#];
          Coefficient_Source : aliased Jpeglib.Streams.Memory_Source;
          Coefficient_Header_Source : aliased Jpeglib.Streams.Memory_Source;
@@ -21951,7 +21907,7 @@ package body Jpeglib_Testing.Test_Foundation is
                1, 1, 1, 1, 1, 1, 1, 1,
                16#FF#, 16#CC#,
                0, 6,
-               16#00#, 16#5A#,
+               16#00#, 16#A5#,
                16#10#, 0,
                16#FF#, Jpeglib.Byte (Marker),
                0, 20,
@@ -21999,7 +21955,7 @@ package body Jpeglib_Testing.Test_Foundation is
                1, 1, 1, 1, 1, 1, 1, 1,
                16#FF#, 16#CC#,
                0, 6,
-               16#00#, 16#5A#,
+               16#00#, 16#A5#,
                16#10#, 0,
                16#FF#, Jpeglib.Byte (Marker),
                0, 20,
@@ -22235,7 +22191,7 @@ package body Jpeglib_Testing.Test_Foundation is
                57, 58, 59, 60, 61, 62, 63, 64,
                16#FF#, 16#CC#,
                0, 6,
-               16#00#, 16#5A#,
+               16#00#, 16#A5#,
                16#10#, 16#00#,
                16#FF#, Jpeglib.Byte (Marker),
                0, 20,
@@ -22258,7 +22214,7 @@ package body Jpeglib_Testing.Test_Foundation is
                1,
                Character'Pos ('C'), 16#00#,
                1, 63, 6,
-               16#D3#,
+               48,
                16#FF#, 16#D9#]
             else
               [16#FF#, 16#D8#,
@@ -22274,7 +22230,7 @@ package body Jpeglib_Testing.Test_Foundation is
                57, 58, 59, 60, 61, 62, 63, 64,
                16#FF#, 16#CC#,
                0, 6,
-               16#00#, 16#5A#,
+               16#00#, 16#A5#,
                16#10#, 16#00#,
                16#FF#, Jpeglib.Byte (Marker),
                0, 20,
@@ -22297,7 +22253,7 @@ package body Jpeglib_Testing.Test_Foundation is
                1,
                Character'Pos ('C'), 16#00#,
                1, 63, 6,
-               16#D3#,
+               48,
                16#FF#, 16#D9#]);
          Coefficient_Source : aliased Jpeglib.Streams.Memory_Source;
          Coefficient_Header_Source : aliased Jpeglib.Streams.Memory_Source;
@@ -23888,7 +23844,7 @@ package body Jpeglib_Testing.Test_Foundation is
               [16#FF#, 16#D8#,
                16#FF#, 16#CC#,
                0, 4,
-               16#00#, 16#5A#,
+               16#00#, 16#A5#,
                16#FF#, Jpeglib.Byte (Marker),
                0, 11,
                8, 0, 1, 0, 1, 1,
@@ -23988,7 +23944,7 @@ package body Jpeglib_Testing.Test_Foundation is
               [16#FF#, 16#D8#,
                16#FF#, 16#CC#,
                0, 4,
-               16#00#, 16#5A#,
+               16#00#, 16#A5#,
                16#FF#, Jpeglib.Byte (Marker),
                0, 11,
                12, 0, 1, 0, 1, 1,
@@ -24167,7 +24123,7 @@ package body Jpeglib_Testing.Test_Foundation is
                  [16#FF#, 16#D8#,
                   16#FF#, 16#CC#,
                   0, 4,
-                  16#00#, 16#5A#,
+                  16#00#, 16#A5#,
                   16#FF#, Jpeglib.Byte (Marker),
                   0, 14,
                   8, 0, 1, 0, 1, 2,
@@ -24312,7 +24268,7 @@ package body Jpeglib_Testing.Test_Foundation is
                  [16#FF#, 16#D8#,
                   16#FF#, 16#CC#,
                   0, 4,
-                  16#00#, 16#5A#,
+                  16#00#, 16#A5#,
                   16#FF#, Jpeglib.Byte (Marker),
                   0, 17,
                   8, 0, 1, 0, 1, 3,
@@ -24484,7 +24440,7 @@ package body Jpeglib_Testing.Test_Foundation is
                      16#41#, 16#64#, 16#6F#, 16#62#, 16#65#, 0, 100, 0, 0, 0, 0, 2,
                      16#FF#, 16#CC#,
                      0, 4,
-                     16#00#, 16#5A#,
+                     16#00#, 16#A5#,
                      16#FF#, Jpeglib.Byte (Marker),
                      0, 20,
                      8, 0, 1, 0, 1, 4,
@@ -24511,7 +24467,7 @@ package body Jpeglib_Testing.Test_Foundation is
                     [16#FF#, 16#D8#,
                      16#FF#, 16#CC#,
                      0, 4,
-                     16#00#, 16#5A#,
+                     16#00#, 16#A5#,
                      16#FF#, Jpeglib.Byte (Marker),
                      0, 20,
                      8, 0, 1, 0, 1, 4,
@@ -25135,7 +25091,7 @@ package body Jpeglib_Testing.Test_Foundation is
          begin
             Require
               (Jpeglib.Internal.Arithmetic.Encode_DC_Difference
-                 (Encoder, Bins, Context, 16#5A#, Difference),
+                 (Encoder, Bins, Context, 16#A5#, Difference),
                Label & " arithmetic DC difference");
             Require
               (Jpeglib.Internal.Arithmetic.Finish (Encoder),
@@ -25154,7 +25110,7 @@ package body Jpeglib_Testing.Test_Foundation is
             "hierarchical arithmetic progressive DQT");
          Require
            (Jpeglib.Internal.Writers.Write_Segment
-              (Destination, Jpeglib.Internal.Markers.DAC, [16#00#, 16#5A#]),
+              (Destination, Jpeglib.Internal.Markers.DAC, [16#00#, 16#A5#]),
             "hierarchical arithmetic progressive DAC");
          Require
            (Jpeglib.Internal.Writers.Write_Segment
@@ -25862,7 +25818,7 @@ package body Jpeglib_Testing.Test_Foundation is
                      Fixed_Bin,
                      Contexts (Component),
                      Predictors (Component),
-                     DC_Conditioning => 16#5A#,
+                     DC_Conditioning => 16#A5#,
                      AC_Conditioning => 0,
                      Block => Block),
                   Label & " arithmetic component" & Jpeglib.Component_Index'Image (Component));
@@ -25889,7 +25845,7 @@ package body Jpeglib_Testing.Test_Foundation is
            (Jpeglib.Internal.Writers.Write_Segment
               (Destination,
                Jpeglib.Internal.Markers.DAC,
-               [16#00#, 16#5A#, 16#10#, 0]),
+               [16#00#, 16#A5#, 16#10#, 0]),
             "hierarchical arithmetic DCT DAC");
          Require
            (Jpeglib.Internal.Writers.Write_Segment
@@ -26399,7 +26355,7 @@ package body Jpeglib_Testing.Test_Foundation is
          0, 0,
          16#FF#, 16#CC#,
          0, 4,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#FF#, 16#CB#,
          0, 11,
          8, 0, 1, 0, 1, 1,
@@ -26447,7 +26403,7 @@ package body Jpeglib_Testing.Test_Foundation is
                 (Encoder,
                  Bins,
                  Context,
-                 Conditioning => 16#5A#,
+                 Conditioning => 16#A5#,
                  Difference => Difference);
             Require (Outcome, Label & " arithmetic difference encode");
 
@@ -26468,7 +26424,7 @@ package body Jpeglib_Testing.Test_Foundation is
               (Destination,
                Jpeglib.Internal.Arithmetic.DC,
                Index => 0,
-               Conditioning => 16#5A#),
+               Conditioning => 16#A5#),
             "arithmetic nonzero hierarchical DAC");
          Require
            (Jpeglib.Internal.Writers.Write_SOF11_Grayscale (Destination, Width => 1, Height => 1),
@@ -26533,7 +26489,7 @@ package body Jpeglib_Testing.Test_Foundation is
                    (Encoder,
                     Bins (Component),
                     Contexts (Component),
-                    Conditioning => 16#5A#,
+                    Conditioning => 16#A5#,
                     Difference => Differences (Component));
                Require
                  (Outcome,
@@ -26558,7 +26514,7 @@ package body Jpeglib_Testing.Test_Foundation is
               (Destination,
                Jpeglib.Internal.Arithmetic.DC,
                Index => 0,
-               Conditioning => 16#5A#),
+               Conditioning => 16#A5#),
             "two-component arithmetic nonzero hierarchical DAC");
          Require
            (Jpeglib.Internal.Writers.Write_SOF11_Gray_Alpha (Destination, Width => 1, Height => 1),
@@ -26627,7 +26583,7 @@ package body Jpeglib_Testing.Test_Foundation is
                    (Encoder,
                     Bins (Component),
                     Contexts (Component),
-                    Conditioning => 16#5A#,
+                    Conditioning => 16#A5#,
                     Difference => Differences (Component));
                Require
                  (Outcome,
@@ -26652,7 +26608,7 @@ package body Jpeglib_Testing.Test_Foundation is
               (Destination,
                Jpeglib.Internal.Arithmetic.DC,
                Index => 0,
-               Conditioning => 16#5A#),
+               Conditioning => 16#A5#),
             "three-component arithmetic nonzero hierarchical DAC");
          Require
            (Jpeglib.Internal.Writers.Write_SOF11_RGB (Destination, Width => 1, Height => 1),
@@ -26724,7 +26680,7 @@ package body Jpeglib_Testing.Test_Foundation is
                    (Encoder,
                     Bins (Component),
                     Contexts (Component),
-                    Conditioning => 16#5A#,
+                    Conditioning => 16#A5#,
                     Difference => Differences (Component));
                Require
                  (Outcome,
@@ -26749,7 +26705,7 @@ package body Jpeglib_Testing.Test_Foundation is
               (Destination,
                Jpeglib.Internal.Arithmetic.DC,
                Index => 0,
-               Conditioning => 16#5A#),
+               Conditioning => 16#A5#),
             "four-component arithmetic nonzero hierarchical DAC");
          Require
            (Jpeglib.Internal.Writers.Write_Segment
@@ -26855,7 +26811,7 @@ package body Jpeglib_Testing.Test_Foundation is
                    (Encoder,
                     Bins (Component),
                     Contexts (Component),
-                    Conditioning => 16#5A#,
+                    Conditioning => 16#A5#,
                     Difference => Differences (Index));
                Require
                  (Outcome,
@@ -26880,7 +26836,7 @@ package body Jpeglib_Testing.Test_Foundation is
               (Destination,
                Jpeglib.Internal.Arithmetic.DC,
                Index => 0,
-               Conditioning => 16#5A#),
+               Conditioning => 16#A5#),
             "sampled separate arithmetic hierarchical DAC");
          Require
            (Jpeglib.Internal.Writers.Write_Segment
@@ -28615,7 +28571,7 @@ package body Jpeglib_Testing.Test_Foundation is
         [16#FF#, 16#D8#,
          16#FF#, 16#CC#,
          0, 4,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#FF#, 16#C9#,
          0, 11,
          8, 0, 8, 0, 8, 1,
@@ -28643,7 +28599,7 @@ package body Jpeglib_Testing.Test_Foundation is
         (Jpeglib.Internal.Arithmetic.Has_Table (Header.Arithmetic_State, Jpeglib.Internal.Arithmetic.DC, 0),
          "header did not retain parsed DAC table");
       Assert
-        (Jpeglib.Internal.Arithmetic.Value (Header.Arithmetic_State, Jpeglib.Internal.Arithmetic.DC, 0) = 16#5A#,
+        (Jpeglib.Internal.Arithmetic.Value (Header.Arithmetic_State, Jpeglib.Internal.Arithmetic.DC, 0) = 16#A5#,
          "header retained wrong DAC value");
 
       Jpeglib.Streams.Open (Public_Source, Storage'Unchecked_Access);
@@ -28661,7 +28617,7 @@ package body Jpeglib_Testing.Test_Foundation is
         [16#FF#, 16#D8#,
          16#FF#, 16#CC#,
          0, 6,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#10#, 0,
          16#FF#, 16#C9#,
          0, 11,
@@ -28743,7 +28699,7 @@ package body Jpeglib_Testing.Test_Foundation is
          57, 58, 59, 60, 61, 62, 63, 64,
          16#FF#, 16#CC#,
          0, 4,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#FF#, 16#CA#,
          0, 11,
          8, 0, 8, 0, 8, 1,
@@ -28807,7 +28763,7 @@ package body Jpeglib_Testing.Test_Foundation is
          57, 58, 59, 60, 61, 62, 63, 64,
          16#FF#, 16#CC#,
          0, 4,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#FF#, 16#CA#,
          0, 11,
          8, 0, 8, 0, 8, 1,
@@ -28870,7 +28826,7 @@ package body Jpeglib_Testing.Test_Foundation is
          57, 58, 59, 60, 61, 62, 63, 64,
          16#FF#, 16#CC#,
          0, 6,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#10#, 16#00#,
          16#FF#, 16#CA#,
          0, 11,
@@ -28934,7 +28890,7 @@ package body Jpeglib_Testing.Test_Foundation is
          57, 58, 59, 60, 61, 62, 63, 64,
          16#FF#, 16#CC#,
          0, 6,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#10#, 16#00#,
          16#FF#, 16#CA#,
          0, 11,
@@ -28950,11 +28906,13 @@ package body Jpeglib_Testing.Test_Foundation is
          1,
          1, 16#00#,
          1, 63, 1,
+         192,
          16#FF#, 16#DA#,
          0, 8,
          1,
          1, 16#00#,
          1, 63, 16#10#,
+         192,
          16#FF#, 16#D9#];
       Source : aliased Jpeglib.Streams.Memory_Source;
       Decoder : Jpeglib.Decoding.Decoder;
@@ -29003,7 +28961,7 @@ package body Jpeglib_Testing.Test_Foundation is
          57, 58, 59, 60, 61, 62, 63, 64,
          16#FF#, 16#CC#,
          0, 6,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#10#, 16#00#,
          16#FF#, 16#CA#,
          0, 17,
@@ -29024,7 +28982,7 @@ package body Jpeglib_Testing.Test_Foundation is
          1,
          1, 16#00#,
          1, 63, 6,
-         16#D3#,
+         48,
          16#FF#, 16#D9#];
       Source : aliased Jpeglib.Streams.Memory_Source;
       Decoder : Jpeglib.Decoding.Decoder;
@@ -29224,7 +29182,7 @@ package body Jpeglib_Testing.Test_Foundation is
          57, 58, 59, 60, 61, 62, 63, 64,
          16#FF#, 16#CC#,
          0, 4,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#FF#, 16#CA#,
          0, 17,
          8, 0, 8, 0, 8, 3,
@@ -29254,7 +29212,7 @@ package body Jpeglib_Testing.Test_Foundation is
          57, 58, 59, 60, 61, 62, 63, 64,
          16#FF#, 16#CC#,
          0, 4,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#FF#, 16#CA#,
          0, 20,
          8, 0, 8, 0, 8, 4,
@@ -29288,7 +29246,7 @@ package body Jpeglib_Testing.Test_Foundation is
          57, 58, 59, 60, 61, 62, 63, 64,
          16#FF#, 16#CC#,
          0, 4,
-         16#00#, 16#5A#,
+         16#00#, 16#A5#,
          16#FF#, 16#CA#,
          0, 20,
          8, 0, 8, 0, 8, 4,

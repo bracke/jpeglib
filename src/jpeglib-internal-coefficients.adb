@@ -1997,10 +1997,6 @@ package body Jpeglib.Internal.Coefficients is
       Blocks : in out Block_Array;
       Next_Block : in out Natural;
       Predictors : in out Predictor_Array;
-      DC_Bins : in out Arithmetic.Probability_Bin_Array;
-      AC_Bins : in out Arithmetic.Probability_Bin_Array;
-      Fixed_Bin : in out Arithmetic.Probability_Bin;
-      DC_Contexts : in out Arithmetic.DC_Context_Array;
       Restart : Restart_Interval := 0) return Scan_Result
    is
       use type Bit_Streams.Read_Status;
@@ -2012,7 +2008,6 @@ package body Jpeglib.Internal.Coefficients is
       Result : Scan_Result;
       Decoder : Arithmetic.Decoder (Entropy);
       Outcome : Results.Result;
-      Scan_Component : Scans.Scan_Component;
       Frame_Component : Frames.Frame_Component;
       Restart_State : Restarts.Restart_State;
       Block : Jpeglib.Coefficients.DCT_Block;
@@ -2024,6 +2019,21 @@ package body Jpeglib.Internal.Coefficients is
       Frame_Components : Frame_Component_Array;
       DC_Conditioning : Conditioning_Array := [others => 0];
       AC_Conditioning : Conditioning_Array := [others => 0];
+      DC_Stats : Arithmetic.DC_Bin_Tables;
+      AC_Stats : Arithmetic.AC_Bin_Tables;
+      Fixed_Bin : Arithmetic.Probability_Bin := Arithmetic.Fixed_Probability_Bin;
+      DC_Contexts : Arithmetic.DC_Context_Array := [others => 0];
+
+      --  Start the statistics of the scan's tables afresh, as libjpeg does
+      --  at the start of a scan and at every restart.
+      procedure Reset_Statistics is
+      begin
+         for Scan_Index in Component_Index range 1 .. Component_Total loop
+            DC_Stats (Scan_Components (Scan_Index).DC_Table) := [others => Arithmetic.Initial_Probability_Bin];
+            AC_Stats (Scan_Components (Scan_Index).AC_Table) := [others => Arithmetic.Initial_Probability_Bin];
+         end loop;
+         DC_Contexts := [others => 0];
+      end Reset_Statistics;
 
       function Accept_Restart_When_Due (More_MCUs : Boolean) return Results.Result is
          Marker : Bit_Streams.Entropy_Read_Result;
@@ -2047,10 +2057,7 @@ package body Jpeglib.Internal.Coefficients is
          if Results.Succeeded (Outcome) then
             Arithmetic.Reset (Decoder);
             Predictors := [others => 0];
-            DC_Bins := [others => Arithmetic.Initial_Probability_Bin];
-            AC_Bins := [others => Arithmetic.Initial_Probability_Bin];
-            DC_Contexts := [others => 0];
-            Fixed_Bin := Arithmetic.Initial_Probability_Bin;
+            Reset_Statistics;
          end if;
 
          return Outcome;
@@ -2087,8 +2094,8 @@ package body Jpeglib.Internal.Coefficients is
          Arithmetic_Predictor := Arithmetic.DC_Difference (Predictors (Component));
          Arithmetic.Decode_Sequential_Block_Into
            (Decoder,
-            DC_Bins,
-            AC_Bins,
+            DC_Stats (Scan_Components (Scan_Index).DC_Table),
+            AC_Stats (Scan_Components (Scan_Index).AC_Table),
             Fixed_Bin,
             DC_Contexts (Component),
             Arithmetic_Predictor,
@@ -2120,23 +2127,14 @@ package body Jpeglib.Internal.Coefficients is
 
       Component_Total := Component_Index (Scans.Components (Scan));
       for Scan_Index in Component_Index range 1 .. Component_Total loop
-         Scan_Component := Scans.Component (Scan, Scan_Index);
-         if not Arithmetic.Has_Table (Tables, Arithmetic.DC, Scan_Component.DC_Table)
-           or else not Arithmetic.Has_Table (Tables, Arithmetic.AC, Scan_Component.AC_Table)
-         then
-            Result.Outcome := Missing_Arithmetic_Table;
-            return Result;
-         end if;
-      end loop;
-
-      for Scan_Index in Component_Index range 1 .. Component_Total loop
          Scan_Components (Scan_Index) := Scans.Component (Scan, Scan_Index);
          Frame_Components (Scan_Index) := Frames.Component (Frame, Scan_Components (Scan_Index).Frame_Component);
          DC_Conditioning (Scan_Index) :=
-           Arithmetic.Value (Tables, Arithmetic.DC, Scan_Components (Scan_Index).DC_Table);
+           Arithmetic.Conditioning (Tables, Arithmetic.DC, Scan_Components (Scan_Index).DC_Table);
          AC_Conditioning (Scan_Index) :=
-           Arithmetic.Value (Tables, Arithmetic.AC, Scan_Components (Scan_Index).AC_Table);
+           Arithmetic.Conditioning (Tables, Arithmetic.AC, Scan_Components (Scan_Index).AC_Table);
       end loop;
+      Reset_Statistics;
 
       Restarts.Configure (Restart_State, Restart);
       --  Every read of the scan, the restart markers included, goes through
@@ -2145,21 +2143,23 @@ package body Jpeglib.Internal.Coefficients is
 
       if Component_Total = 1 then
          Frame_Component := Frame_Components (1);
+         --  A scan of one component covers the blocks the component's
+         --  samples reach, not the padding of the MCUs (T.81 A.2.2), and
+         --  stores them in rows of the component's blocks, as the Huffman
+         --  path does.
          declare
-            Padded_Block_Rows : constant Natural :=
-              Natural (Frames.MCU_Rows (Frame)) * Natural (Frame_Component.Vertical_Sampling);
-            Padded_Block_Columns : constant Natural :=
-              Natural (Frames.MCU_Columns (Frame)) * Natural (Frame_Component.Horizontal_Sampling);
+            Block_Rows : constant Natural := Natural (Frame_Component.Block_Rows);
+            Block_Columns : constant Natural := Natural (Frame_Component.Block_Columns);
          begin
-         for Row in 1 .. Padded_Block_Rows loop
-            for Column in 1 .. Padded_Block_Columns loop
+         for Row in 1 .. Block_Rows loop
+            for Column in 1 .. Block_Columns loop
                if not Decode_Block (1) then
                   return Result;
                end if;
 
                More_Blocks :=
-                 Row /= Padded_Block_Rows
-                 or else Column /= Padded_Block_Columns;
+                 Row /= Block_Rows
+                 or else Column /= Block_Columns;
                if not Advance (More_Blocks) then
                   Result.Outcome := Outcome;
                   return Result;
@@ -2200,11 +2200,7 @@ package body Jpeglib.Internal.Coefficients is
       Tables : Arithmetic.Arithmetic_State;
       Entropy : not null access Bit_Streams.Entropy_Reader;
       Blocks : in out Block_Array;
-      Decoded_Coefficients : in out Arithmetic.Decoded_Coefficient_Map;
       Predictors : in out Predictor_Array;
-      DC_Bins : in out Arithmetic.Probability_Bin_Array;
-      AC_Bins : in out Arithmetic.Probability_Bin_Array;
-      DC_Contexts : in out Arithmetic.DC_Context_Array;
       Restart : Restart_Interval := 0) return Scan_Result
    is
       use type Arithmetic.DC_Difference;
@@ -2224,13 +2220,36 @@ package body Jpeglib.Internal.Coefficients is
       Block_Number : Natural;
       Block_Start : Natural;
       Restart_State : Restarts.Restart_State;
-      DC_Refinement_Bin : Arithmetic.Probability_Bin := Arithmetic.Initial_Probability_Bin;
-      Fixed_Bin : Arithmetic.Probability_Bin := Arithmetic.Initial_Probability_Bin;
+      Fixed_Bin : Arithmetic.Probability_Bin := Arithmetic.Fixed_Probability_Bin;
+      DC_Stats : Arithmetic.DC_Bin_Tables;
+      AC_Stats : Arithmetic.AC_Bin_Tables;
+      DC_Contexts : Arithmetic.DC_Context_Array := [others => 0];
       Refining : Boolean;
       Ss : Coefficient_Index;
       Se : Coefficient_Index;
       Al : Natural;
       DC_Scale : Long_Long_Integer;
+
+      --  Start the statistics of the scan's tables afresh, as libjpeg does
+      --  at the start of a scan and at every restart: the DC statistics,
+      --  contexts and predictors in a DC first scan, the AC statistics in
+      --  an AC scan.
+      procedure Reset_Statistics is
+         Item : Scans.Scan_Component;
+      begin
+         for Scan_Index in Component_Index range 1 .. Component_Index (Scans.Components (Scan)) loop
+            Item := Scans.Component (Scan, Scan_Index);
+            if Scans.Spectral_Start (Scan) = 0 then
+               if not Refining then
+                  DC_Stats (Item.DC_Table) := [others => Arithmetic.Initial_Probability_Bin];
+                  DC_Contexts (Item.Frame_Component) := 0;
+                  Predictors (Item.Frame_Component) := 0;
+               end if;
+            else
+               AC_Stats (Item.AC_Table) := [others => Arithmetic.Initial_Probability_Bin];
+            end if;
+         end loop;
+      end Reset_Statistics;
 
       function Accept_Restart_When_Due (More_Blocks : Boolean) return Results.Result is
          Marker : Bit_Streams.Entropy_Read_Result;
@@ -2252,13 +2271,8 @@ package body Jpeglib.Internal.Coefficients is
 
          Outcome := Restarts.Accept_Restart (Restart_State, Marker.Marker, Marker.Source);
          if Results.Succeeded (Outcome) then
-            Predictors := [others => 0];
             Arithmetic.Reset (Decoder);
-            DC_Bins := [others => Arithmetic.Initial_Probability_Bin];
-            AC_Bins := [others => Arithmetic.Initial_Probability_Bin];
-            DC_Refinement_Bin := Arithmetic.Initial_Probability_Bin;
-            Fixed_Bin := Arithmetic.Initial_Probability_Bin;
-            DC_Contexts := [others => 0];
+            Reset_Statistics;
          end if;
 
          return Outcome;
@@ -2293,17 +2307,14 @@ package body Jpeglib.Internal.Coefficients is
          if Block_Number > Blocks'Last then
             Outcome := Invalid (Detail => Long_Long_Integer (Block_Number));
             return False;
-         elsif not Arithmetic.Has_Table (Tables, Arithmetic.DC, Scan_Component.DC_Table) then
-            Outcome := Missing_Arithmetic_Table;
-            return False;
          end if;
 
          Arithmetic_Predictor := Arithmetic.DC_Difference (Predictors (Scan_Component.Frame_Component));
          Arithmetic.Decode_DC_Difference_Into
            (Decoder,
-            DC_Bins,
+            DC_Stats (Scan_Component.DC_Table),
             DC_Contexts (Scan_Component.Frame_Component),
-            Arithmetic.Value (Tables, Arithmetic.DC, Scan_Component.DC_Table),
+            Arithmetic.Conditioning (Tables, Arithmetic.DC, Scan_Component.DC_Table),
             Difference,
             Status);
          if Status /= Bit_Streams.Read_Ok then
@@ -2332,7 +2343,7 @@ package body Jpeglib.Internal.Coefficients is
             return False;
          end if;
 
-         Arithmetic.Decode_Decision (Decoder, DC_Refinement_Bin, Decision, Status);
+         Arithmetic.Decode_Decision (Decoder, Fixed_Bin, Decision, Status);
          if Status /= Bit_Streams.Read_Ok then
             Outcome := Arithmetic.Failure (Decoder);
             return False;
@@ -2371,35 +2382,27 @@ package body Jpeglib.Internal.Coefficients is
          if Block_Number > Blocks'Last then
             Outcome := Invalid (Detail => Long_Long_Integer (Block_Number));
             return False;
-         elsif not Arithmetic.Has_Table (Tables, Arithmetic.AC, Scan_Component.AC_Table) then
-            Outcome := Missing_Arithmetic_Table;
-            return False;
          end if;
 
          if Refining then
             Arithmetic.Decode_Progressive_AC_Refine_Into
               (Decoder,
-               AC_Bins,
+               AC_Stats (Scan_Component.AC_Table),
                Fixed_Bin,
-               Arithmetic.Value (Tables, Arithmetic.AC, Scan_Component.AC_Table),
                Ss,
                Se,
                Al,
-               Decoded_Coefficients,
-               Positive (Block_Number),
                Blocks (Block_Number),
                Status);
          else
             Arithmetic.Decode_Progressive_AC_First_Into
               (Decoder,
-               AC_Bins,
+               AC_Stats (Scan_Component.AC_Table),
                Fixed_Bin,
-               Arithmetic.Value (Tables, Arithmetic.AC, Scan_Component.AC_Table),
+               Arithmetic.Conditioning (Tables, Arithmetic.AC, Scan_Component.AC_Table),
                Ss,
                Se,
                Al,
-               Decoded_Coefficients,
-               Positive (Block_Number),
                Blocks (Block_Number),
                Status);
          end if;
@@ -2435,20 +2438,25 @@ package body Jpeglib.Internal.Coefficients is
       --  Every read of the scan, the restart markers included, goes through
       --  Entropy, and the scan ending is read through it too.
       Arithmetic.Set_Read_Ahead (Decoder, True);
+      Reset_Statistics;
 
       if Scans.Spectral_Start (Scan) /= 0 then
          Ss := Coefficient_Index (Scans.Spectral_Start (Scan));
          Se := Coefficient_Index (Scans.Spectral_End (Scan));
          Scan_Component := Scans.Component (Scan, 1);
          Block_Start := Padded_Component_Block_Start (Frame, Scan_Component.Frame_Component, Blocks);
+         --  A scan of one component covers the blocks the component's
+         --  samples reach, not the padding of the MCUs (T.81 A.2.2): they
+         --  sit in the component's padded rows.
          declare
-            Padded_Block_Rows : constant Natural :=
-              Natural (Frames.Padded_Block_Rows (Frame, Scan_Component.Frame_Component));
+            Item : constant Frames.Frame_Component := Frames.Component (Frame, Scan_Component.Frame_Component);
+            Block_Rows : constant Natural := Natural (Item.Block_Rows);
+            Block_Columns : constant Natural := Natural (Item.Block_Columns);
             Padded_Block_Columns : constant Natural :=
               Natural (Frames.Padded_Block_Columns (Frame, Scan_Component.Frame_Component));
          begin
-         for Row in 0 .. Padded_Block_Rows - 1 loop
-            for Column in 0 .. Padded_Block_Columns - 1 loop
+         for Row in 0 .. Block_Rows - 1 loop
+            for Column in 0 .. Block_Columns - 1 loop
                Block_Number := Block_Start + Row * Padded_Block_Columns + Column;
                if not Decode_AC_Block (Scan_Component, Block_Number) then
                   Result.Outcome := Outcome;
@@ -2457,8 +2465,8 @@ package body Jpeglib.Internal.Coefficients is
 
                Result.Blocks_Decoded := Result.Blocks_Decoded + 1;
                if not Advance
-                   (Row /= Padded_Block_Rows - 1
-                    or else Column /= Padded_Block_Columns - 1)
+                   (Row /= Block_Rows - 1
+                    or else Column /= Block_Columns - 1)
                then
                   Result.Outcome := Outcome;
                   return Result;
@@ -2469,14 +2477,18 @@ package body Jpeglib.Internal.Coefficients is
       elsif Scans.Components (Scan) = 1 then
          Scan_Component := Scans.Component (Scan, 1);
          Block_Start := Padded_Component_Block_Start (Frame, Scan_Component.Frame_Component, Blocks);
+         --  A scan of one component covers the blocks the component's
+         --  samples reach, not the padding of the MCUs (T.81 A.2.2): they
+         --  sit in the component's padded rows.
          declare
-            Padded_Block_Rows : constant Natural :=
-              Natural (Frames.Padded_Block_Rows (Frame, Scan_Component.Frame_Component));
+            Item : constant Frames.Frame_Component := Frames.Component (Frame, Scan_Component.Frame_Component);
+            Block_Rows : constant Natural := Natural (Item.Block_Rows);
+            Block_Columns : constant Natural := Natural (Item.Block_Columns);
             Padded_Block_Columns : constant Natural :=
               Natural (Frames.Padded_Block_Columns (Frame, Scan_Component.Frame_Component));
          begin
-         for Row in 0 .. Padded_Block_Rows - 1 loop
-            for Column in 0 .. Padded_Block_Columns - 1 loop
+         for Row in 0 .. Block_Rows - 1 loop
+            for Column in 0 .. Block_Columns - 1 loop
                Block_Number := Block_Start + Row * Padded_Block_Columns + Column;
                if not Decode_DC_Block (Scan_Component, Block_Number) then
                   Result.Outcome := Outcome;
@@ -2485,8 +2497,8 @@ package body Jpeglib.Internal.Coefficients is
 
                Result.Blocks_Decoded := Result.Blocks_Decoded + 1;
                if not Advance
-                   (Row /= Padded_Block_Rows - 1
-                    or else Column /= Padded_Block_Columns - 1)
+                   (Row /= Block_Rows - 1
+                    or else Column /= Block_Columns - 1)
                then
                   Result.Outcome := Outcome;
                   return Result;

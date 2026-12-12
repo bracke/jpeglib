@@ -14,7 +14,6 @@ package Jpeglib.Internal.Arithmetic is
    type Arithmetic_State is private;
    type Probability_Bin is private;
    type Probability_Bin_Array is array (Natural range <>) of Probability_Bin;
-   type Decoded_Coefficient_Map is array (Positive range <>, Coefficient_Index range <>) of Boolean;
    type Decoder (Entropy : not null access Bit_Streams.Entropy_Reader) is limited private;
    type Encoder (Output : not null access Streams.Destination'Class) is limited private;
    type DC_Difference is new Interfaces.Integer_32;
@@ -71,6 +70,21 @@ package Jpeglib.Internal.Arithmetic is
    --  Initial probability bin.
    --  @return Operation result.
    function Initial_Probability_Bin return Probability_Bin;
+
+   --  The fixed bin of T.81 (state 113, probability one half, never
+   --  adapted) that the signs of AC coefficients, newly significant
+   --  coefficients and DC correction bits are coded with, as libjpeg's
+   --  fixed_bin.
+   --  @return The bin.
+   function Fixed_Probability_Bin return Probability_Bin;
+
+   --  The statistics bins of one conditioning table: DC tables use bins
+   --  0 .. 48 and AC tables 0 .. 245 of a 256-bin array, as libjpeg's
+   --  dc_stats and ac_stats.
+   subtype DC_Bin_Array is Probability_Bin_Array (0 .. 63);
+   subtype AC_Bin_Array is Probability_Bin_Array (0 .. 255);
+   type DC_Bin_Tables is array (Table_Index) of DC_Bin_Array;
+   type AC_Bin_Tables is array (Table_Index) of AC_Bin_Array;
    --  Mps sense.
    --  @param Bin See package contract for this parameter.
    --  @return Operation result.
@@ -100,6 +114,17 @@ package Jpeglib.Internal.Arithmetic is
       Class : Conditioning_Class;
       Index : Table_Index) return Conditioning_Value
      with Pre => Has_Table (State, Class, Index);
+
+   --  The conditioning value of a table: the one a DAC segment defined, or
+   --  the default of T.81 B.2.4.3 (L = 0 and U = 1 for DC, Kx = 5 for AC).
+   --  @param State The tables defined.
+   --  @param Class DC or AC.
+   --  @param Index The table.
+   --  @return The conditioning value.
+   function Conditioning
+     (State : Arithmetic_State;
+      Class : Conditioning_Class;
+      Index : Table_Index) return Conditioning_Value;
 
    --  Dc lower bound.
    --  @param Definition See package contract for this parameter.
@@ -298,35 +323,29 @@ package Jpeglib.Internal.Arithmetic is
       Block : Jpeglib.Coefficients.DCT_Block;
       Successive_Low : Natural) return Results.Result;
 
-   --  Encode progressive ac refine.
+   --  Encode a block of a refining AC scan, as libjpeg's
+   --  encode_mcu_AC_refine: Block holds the coefficients unscaled, those
+   --  significant before this scan (nonzero at Successive_Low + 1) take a
+   --  correction bit, the newly significant ones their sign.
    --  @param Object See package contract for this parameter.
    --  @param Bins See package contract for this parameter.
    --  @param Fixed_Bin See package contract for this parameter.
-   --  @param AC_Conditioning See package contract for this parameter.
    --  @param Spectral_Start See package contract for this parameter.
    --  @param Spectral_End See package contract for this parameter.
    --  @param Successive_Low See package contract for this parameter.
-   --  @param Decoded_Coefficients See package contract for this parameter.
-   --  @param Block_Number See package contract for this parameter.
    --  @param Block See package contract for this parameter.
    --  @return Operation result.
    function Encode_Progressive_AC_Refine
      (Object : in out Encoder;
       Bins : in out Probability_Bin_Array;
       Fixed_Bin : in out Probability_Bin;
-      AC_Conditioning : Conditioning_Value;
       Spectral_Start : Coefficient_Index;
       Spectral_End : Coefficient_Index;
       Successive_Low : Natural;
-      Decoded_Coefficients : in out Decoded_Coefficient_Map;
-      Block_Number : Positive;
       Block : Jpeglib.Coefficients.DCT_Block) return Results.Result
      with Pre => Bins'First <= 0 and then Bins'Last >= 245
                  and then Spectral_Start in 1 .. 63
-                 and then Spectral_End in Spectral_Start .. 63
-                 and then Block_Number in Decoded_Coefficients'Range (1)
-                 and then Decoded_Coefficients'First (2) <= Spectral_Start
-                 and then Decoded_Coefficients'Last (2) >= Spectral_End;
+                 and then Spectral_End in Spectral_Start .. 63;
 
    --  Decode ac eob.
    --  @param Object See package contract for this parameter.
@@ -345,8 +364,6 @@ package Jpeglib.Internal.Arithmetic is
    --  @param Spectral_Start See package contract for this parameter.
    --  @param Spectral_End See package contract for this parameter.
    --  @param Successive_Low See package contract for this parameter.
-   --  @param Decoded_Coefficients See package contract for this parameter.
-   --  @param Block_Number See package contract for this parameter.
    --  @param Block See package contract for this parameter.
    --  @return Operation result.
    function Decode_Progressive_AC_First
@@ -357,19 +374,14 @@ package Jpeglib.Internal.Arithmetic is
       Spectral_Start : Coefficient_Index;
       Spectral_End : Coefficient_Index;
       Successive_Low : Natural;
-      Decoded_Coefficients : in out Decoded_Coefficient_Map;
-      Block_Number : Positive;
       Block : in out Jpeglib.Coefficients.DCT_Block) return Results.Result
      with Pre => Bins'First <= 0 and then Bins'Last >= 245
                  and then Spectral_Start in 1 .. 63
-                 and then Spectral_End in Spectral_Start .. 63
-                 and then Block_Number in Decoded_Coefficients'Range (1)
-                 and then Decoded_Coefficients'First (2) <= Spectral_Start
-                 and then Decoded_Coefficients'Last (2) >= Spectral_End;
+                 and then Spectral_End in Spectral_Start .. 63;
 
    --  Decode a block of a first AC scan, as Decode_Progressive_AC_First
-   --  does, without a result record. It writes Block and
-   --  Decoded_Coefficients as the function does, up to a failure.
+   --  does, without a result record. It writes Block as the function does,
+   --  up to a failure.
    --  @param Object The decoder.
    --  @param Bins The AC statistics bins.
    --  @param Fixed_Bin The bin the signs are decoded with.
@@ -377,8 +389,6 @@ package Jpeglib.Internal.Arithmetic is
    --  @param Spectral_Start The first coefficient of the band, in zigzag order.
    --  @param Spectral_End The last coefficient of the band, in zigzag order.
    --  @param Successive_Low The point transform.
-   --  @param Decoded_Coefficients The coefficients decoded so far.
-   --  @param Block_Number The block's row in Decoded_Coefficients.
    --  @param Block The block.
    --  @param Status Read_Ok, or Read_Failed with Failure set.
    procedure Decode_Progressive_AC_First_Into
@@ -389,79 +399,58 @@ package Jpeglib.Internal.Arithmetic is
       Spectral_Start : Coefficient_Index;
       Spectral_End : Coefficient_Index;
       Successive_Low : Natural;
-      Decoded_Coefficients : in out Decoded_Coefficient_Map;
-      Block_Number : Positive;
       Block : in out Jpeglib.Coefficients.DCT_Block;
       Status : out Bit_Streams.Read_Status)
      with Pre => Bins'First <= 0 and then Bins'Last >= 245
                  and then Spectral_Start in 1 .. 63
-                 and then Spectral_End in Spectral_Start .. 63
-                 and then Block_Number in Decoded_Coefficients'Range (1)
-                 and then Decoded_Coefficients'First (2) <= Spectral_Start
-                 and then Decoded_Coefficients'Last (2) >= Spectral_End;
+                 and then Spectral_End in Spectral_Start .. 63;
 
-   --  Decode progressive ac refine.
+   --  Decode a block of a refining AC scan, as libjpeg's
+   --  decode_mcu_AC_refine: coefficients already nonzero take a correction
+   --  bit, newly significant ones become plus or minus 2 ** Successive_Low.
    --  @param Object See package contract for this parameter.
    --  @param Bins See package contract for this parameter.
    --  @param Fixed_Bin See package contract for this parameter.
-   --  @param AC_Conditioning See package contract for this parameter.
    --  @param Spectral_Start See package contract for this parameter.
    --  @param Spectral_End See package contract for this parameter.
    --  @param Successive_Low See package contract for this parameter.
-   --  @param Decoded_Coefficients See package contract for this parameter.
-   --  @param Block_Number See package contract for this parameter.
    --  @param Block See package contract for this parameter.
    --  @return Operation result.
    function Decode_Progressive_AC_Refine
      (Object : in out Decoder;
       Bins : in out Probability_Bin_Array;
       Fixed_Bin : in out Probability_Bin;
-      AC_Conditioning : Conditioning_Value;
       Spectral_Start : Coefficient_Index;
       Spectral_End : Coefficient_Index;
       Successive_Low : Natural;
-      Decoded_Coefficients : in out Decoded_Coefficient_Map;
-      Block_Number : Positive;
       Block : in out Jpeglib.Coefficients.DCT_Block) return Results.Result
-     with Pre => Bins'First <= 0 and then Bins'Last >= 0
+     with Pre => Bins'First <= 0 and then Bins'Last >= 188
                  and then Spectral_Start in 1 .. 63
-                 and then Spectral_End in Spectral_Start .. 63
-                 and then Block_Number in Decoded_Coefficients'Range (1)
-                 and then Decoded_Coefficients'First (2) <= Spectral_Start
-                 and then Decoded_Coefficients'Last (2) >= Spectral_End;
+                 and then Spectral_End in Spectral_Start .. 63;
 
    --  Decode a block of a refining AC scan, as Decode_Progressive_AC_Refine
-   --  does, without a result record. It writes Block and
-   --  Decoded_Coefficients as the function does, up to a failure.
+   --  does, without a result record. It writes Block as the function does,
+   --  up to a failure.
    --  @param Object The decoder.
    --  @param Bins The AC statistics bins.
-   --  @param Fixed_Bin The bin the signs and correction bits are decoded with.
-   --  @param AC_Conditioning The AC conditioning value of the table.
+   --  @param Fixed_Bin The bin the signs of newly significant coefficients are decoded with.
    --  @param Spectral_Start The first coefficient of the band, in zigzag order.
    --  @param Spectral_End The last coefficient of the band, in zigzag order.
    --  @param Successive_Low The point transform.
-   --  @param Decoded_Coefficients The coefficients decoded so far.
-   --  @param Block_Number The block's row in Decoded_Coefficients.
    --  @param Block The block.
    --  @param Status Read_Ok, or Read_Failed with Failure set.
    procedure Decode_Progressive_AC_Refine_Into
      (Object : in out Decoder;
       Bins : in out Probability_Bin_Array;
       Fixed_Bin : in out Probability_Bin;
-      AC_Conditioning : Conditioning_Value;
       Spectral_Start : Coefficient_Index;
       Spectral_End : Coefficient_Index;
       Successive_Low : Natural;
-      Decoded_Coefficients : in out Decoded_Coefficient_Map;
-      Block_Number : Positive;
       Block : in out Jpeglib.Coefficients.DCT_Block;
       Status : out Bit_Streams.Read_Status)
-     with Pre => Bins'First <= 0 and then Bins'Last >= 0
+     with Pre => Bins'First <= 0 and then Bins'Last >= 188
                  and then Spectral_Start in 1 .. 63
-                 and then Spectral_End in Spectral_Start .. 63
-                 and then Block_Number in Decoded_Coefficients'Range (1)
-                 and then Decoded_Coefficients'First (2) <= Spectral_Start
-                 and then Decoded_Coefficients'Last (2) >= Spectral_End;
+                 and then Spectral_End in Spectral_Start .. 63;
 
    --  Decode dc eob block.
    --  @param Object See package contract for this parameter.

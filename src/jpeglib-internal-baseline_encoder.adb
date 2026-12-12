@@ -25,6 +25,29 @@ package body Jpeglib.Internal.Baseline_Encoder is
    use Jpeglib.Internal.Encoder_Progressive_Scans;
    use Jpeglib.Internal.Encoder_Planes;
 
+   --  Move the blocks a scan of one component covers, those the
+   --  component's Width by Height samples reach (T.81 A.2.2), to the front
+   --  of Blocks, a raster of Padded_Columns blocks a row, and set Last to
+   --  the last of them. The MCU padding past them is not coded.
+   procedure Keep_Scan_Blocks
+     (Blocks : in out Jpeglib.Coefficients.DCT_Block_Array;
+      Padded_Columns : Positive;
+      Width : Natural;
+      Height : Natural;
+      Last : out Natural)
+   is
+      Columns : constant Natural := Ceiling_Divide (Width, 8);
+      Rows : constant Natural := Ceiling_Divide (Height, 8);
+   begin
+      Last := Blocks'First - 1;
+      for Row in 0 .. Rows - 1 loop
+         for Column in 0 .. Columns - 1 loop
+            Last := Last + 1;
+            Blocks (Last) := Blocks (Blocks'First + Row * Padded_Columns + Column);
+         end loop;
+      end loop;
+   end Keep_Scan_Blocks;
+
    function Encode_Grayscale_Coefficients
      (Output : in out Streams.Destination'Class;
       Width : Image_Width;
@@ -1528,7 +1551,7 @@ package body Jpeglib.Internal.Baseline_Encoder is
           (Output,
            Arithmetic.DC,
            Index => 0,
-           Conditioning => 16#5A#);
+           Conditioning => 16#A5#);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
@@ -1624,7 +1647,7 @@ package body Jpeglib.Internal.Baseline_Encoder is
           (Output,
            Arithmetic.DC,
            Index => 0,
-           Conditioning => 16#5A#);
+           Conditioning => 16#A5#);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
@@ -1720,7 +1743,7 @@ package body Jpeglib.Internal.Baseline_Encoder is
           (Output,
            Arithmetic.DC,
            Index => 0,
-           Conditioning => 16#5A#);
+           Conditioning => 16#A5#);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
@@ -1824,7 +1847,7 @@ package body Jpeglib.Internal.Baseline_Encoder is
           (Output,
            Arithmetic.DC,
            Index => 0,
-           Conditioning => 16#5A#);
+           Conditioning => 16#A5#);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
@@ -2387,8 +2410,6 @@ package body Jpeglib.Internal.Baseline_Encoder is
          Y_Blocks : Jpeglib.Coefficients.DCT_Block_Array renames Y_Blocks_Room.Data.all;
          K_Blocks_Room : Jpeglib.Internal.Block_Heap.Holder (Positive (Block_Total));
          K_Blocks : Jpeglib.Coefficients.DCT_Block_Array renames K_Blocks_Room.Data.all;
-         Shared_AC_Bins : Arithmetic.Probability_Bin_Array (0 .. 255) :=
-           [others => Arithmetic.Initial_Probability_Bin];
          Plane_Result : Image_Blocks.Plane_Result;
          Block_Result : Image_Blocks.Image_Block_Result;
       begin
@@ -2466,7 +2487,6 @@ package body Jpeglib.Internal.Baseline_Encoder is
            Encode_Arithmetic_Progressive_Fast_Preview_Blocks
              (Output, C_Blocks, Restart, Refine, Grayscale => False,
               Component => Component_Identifier (Character'Pos ('C')),
-              Shared_AC_Bins => Shared_AC_Bins,
               Refinement_Bitplanes => 2);
          if not Results.Succeeded (Outcome) then
             return Outcome;
@@ -2475,7 +2495,6 @@ package body Jpeglib.Internal.Baseline_Encoder is
            Encode_Arithmetic_Progressive_Fast_Preview_Blocks
              (Output, M_Blocks, Restart, Refine, Grayscale => False,
               Component => Component_Identifier (Character'Pos ('M')),
-              Shared_AC_Bins => Shared_AC_Bins,
               Refinement_Bitplanes => 2);
          if not Results.Succeeded (Outcome) then
             return Outcome;
@@ -2484,7 +2503,6 @@ package body Jpeglib.Internal.Baseline_Encoder is
            Encode_Arithmetic_Progressive_Fast_Preview_Blocks
              (Output, Y_Blocks, Restart, Refine, Grayscale => False,
               Component => Component_Identifier (Character'Pos ('Y')),
-              Shared_AC_Bins => Shared_AC_Bins,
               Refinement_Bitplanes => 2);
          if not Results.Succeeded (Outcome) then
             return Outcome;
@@ -2493,7 +2511,6 @@ package body Jpeglib.Internal.Baseline_Encoder is
            Encode_Arithmetic_Progressive_Fast_Preview_Blocks
              (Output, K_Blocks, Restart, Refine, Grayscale => False,
               Component => Component_Identifier (Character'Pos ('K')),
-              Shared_AC_Bins => Shared_AC_Bins,
               Refinement_Bitplanes => 2);
          if not Results.Succeeded (Outcome) then
             return Outcome;
@@ -2579,6 +2596,7 @@ package body Jpeglib.Internal.Baseline_Encoder is
          Cb_Blocks : Jpeglib.Coefficients.DCT_Block_Array renames Cb_Blocks_Room.Data.all;
          Cr_Blocks_Room : Jpeglib.Internal.Block_Heap.Holder (Positive (Chroma_Block_Total));
          Cr_Blocks : Jpeglib.Coefficients.DCT_Block_Array renames Cr_Blocks_Room.Data.all;
+         Y_Last : Natural;
          Plane_Result : Image_Blocks.Plane_Result;
          Block_Result : Image_Blocks.Image_Block_Result;
       begin
@@ -2694,9 +2712,10 @@ package body Jpeglib.Internal.Baseline_Encoder is
             return Outcome;
          end if;
 
+         Keep_Scan_Blocks (Y_Blocks, Y_Block_Columns, Width_N, Height_N, Y_Last);
          Outcome :=
            Encode_Arithmetic_Component_Blocks
-             (Output, 1, Y_Blocks, Restart, DC_Table => 0, AC_Table => 0);
+             (Output, 1, Y_Blocks (Y_Blocks'First .. Y_Last), Restart, DC_Table => 0, AC_Table => 0);
          if not Results.Succeeded (Outcome) then
             return Outcome;
          end if;
@@ -2729,7 +2748,7 @@ package body Jpeglib.Internal.Baseline_Encoder is
             end if;
 
             declare
-               Y_Residual_Blocks : constant Jpeglib.Coefficients.DCT_Block_Array (Y_Blocks'Range) :=
+               Y_Residual_Blocks : constant Jpeglib.Coefficients.DCT_Block_Array (Y_Blocks'First .. Y_Last) :=
                  [others => [others => 0]];
                Cb_Residual_Blocks : constant Jpeglib.Coefficients.DCT_Block_Array (Cb_Blocks'Range) :=
                  [others => [others => 0]];
@@ -2838,8 +2857,7 @@ package body Jpeglib.Internal.Baseline_Encoder is
          Cb_Blocks : Jpeglib.Coefficients.DCT_Block_Array renames Cb_Blocks_Room.Data.all;
          Cr_Blocks_Room : Jpeglib.Internal.Block_Heap.Holder (Positive (Chroma_Block_Total));
          Cr_Blocks : Jpeglib.Coefficients.DCT_Block_Array renames Cr_Blocks_Room.Data.all;
-         Shared_AC_Bins : Arithmetic.Probability_Bin_Array (0 .. 255) :=
-           [others => Arithmetic.Initial_Probability_Bin];
+         Y_Last : Natural;
          Plane_Result : Image_Blocks.Plane_Result;
          Block_Result : Image_Blocks.Image_Block_Result;
       begin
@@ -2950,17 +2968,17 @@ package body Jpeglib.Internal.Baseline_Encoder is
             return Outcome;
          end if;
 
+         Keep_Scan_Blocks (Y_Blocks, Y_Block_Columns, Width_N, Height_N, Y_Last);
          Outcome :=
            Encode_Arithmetic_Progressive_Fast_Preview_Blocks
              (Output,
-              Y_Blocks,
+              Y_Blocks (Y_Blocks'First .. Y_Last),
               Restart,
               Refine,
               Grayscale => False,
               Component => 1,
               DC_Table => 0,
               AC_Table => 0,
-              Shared_AC_Bins => Shared_AC_Bins,
               Refinement_Bitplanes => 2);
          if not Results.Succeeded (Outcome) then
             return Outcome;
@@ -2976,7 +2994,6 @@ package body Jpeglib.Internal.Baseline_Encoder is
               Component => 2,
               DC_Table => 1,
               AC_Table => 1,
-              Shared_AC_Bins => Shared_AC_Bins,
               Refinement_Bitplanes => 2);
          if not Results.Succeeded (Outcome) then
             return Outcome;
@@ -2992,7 +3009,6 @@ package body Jpeglib.Internal.Baseline_Encoder is
               Component => 3,
               DC_Table => 1,
               AC_Table => 1,
-              Shared_AC_Bins => Shared_AC_Bins,
               Refinement_Bitplanes => 2);
          if not Results.Succeeded (Outcome) then
             return Outcome;
@@ -3307,8 +3323,6 @@ package body Jpeglib.Internal.Baseline_Encoder is
       declare
          Blocks_Room : Jpeglib.Internal.Block_Heap.Holder (Positive (Needed));
          Blocks : Jpeglib.Coefficients.DCT_Block_Array renames Blocks_Room.Data.all;
-         Shared_AC_Bins : Arithmetic.Probability_Bin_Array (0 .. 255) :=
-           [others => Arithmetic.Initial_Probability_Bin];
          Image_Result : constant Image_Blocks.Image_Block_Result :=
            Image_Blocks.Encode_Gray_Blocks
              (Input, Luma_Quantization, Blocks, Mode => Image_Blocks.Full_Forward);
@@ -3330,7 +3344,6 @@ package body Jpeglib.Internal.Baseline_Encoder is
               Blocks,
               Restart,
               Refine,
-              Shared_AC_Bins => Shared_AC_Bins,
               Refinement_Bitplanes => 2);
          if not Results.Succeeded (Outcome) then
             return Outcome;

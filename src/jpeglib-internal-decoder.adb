@@ -1219,12 +1219,6 @@ package body Jpeglib.Internal.Decoder is
       Required_Blocks : Block_Count;
       Next_Block : Natural := Blocks'First;
       Predictors : Coefficients.Predictor_Array := [others => 0];
-      DC_Bins : Arithmetic.Probability_Bin_Array (0 .. 63) :=
-        [others => Arithmetic.Initial_Probability_Bin];
-      AC_Bins : Arithmetic.Probability_Bin_Array (0 .. 255) :=
-        [others => Arithmetic.Initial_Probability_Bin];
-      Fixed_Bin : Arithmetic.Probability_Bin := Arithmetic.Initial_Probability_Bin;
-      DC_Contexts : Arithmetic.DC_Context_Array := [others => 0];
 
       Component_Seen : array (Component_Index) of Boolean := [others => False];
 
@@ -1411,10 +1405,6 @@ package body Jpeglib.Internal.Decoder is
          end if;
 
          Predictors := [others => 0];
-         DC_Bins := [others => Arithmetic.Initial_Probability_Bin];
-         AC_Bins := [others => Arithmetic.Initial_Probability_Bin];
-         Fixed_Bin := Arithmetic.Initial_Probability_Bin;
-         DC_Contexts := [others => 0];
          Scan :=
            Coefficients.Decode_Arithmetic_Sequential_Scan
              (Current_Header.Frame,
@@ -1424,10 +1414,6 @@ package body Jpeglib.Internal.Decoder is
               Blocks,
               Next_Block,
               Predictors,
-              DC_Bins,
-              AC_Bins,
-              Fixed_Bin,
-              DC_Contexts,
               Current_Header.Restart);
          if not Results.Succeeded (Scan.Outcome) then
             Result.Outcome := Scan.Outcome;
@@ -1508,19 +1494,6 @@ package body Jpeglib.Internal.Decoder is
       Required_Blocks : Block_Count;
       State : Progressive.Scan_State;
       Predictors : Coefficients.Predictor_Array := [others => 0];
-      DC_Bins : Arithmetic.Probability_Bin_Array (0 .. 63) :=
-        [others => Arithmetic.Initial_Probability_Bin];
-      AC_Bins : Arithmetic.Probability_Bin_Array (0 .. 245) :=
-        [others => Arithmetic.Initial_Probability_Bin];
-      DC_Contexts : Arithmetic.DC_Context_Array := [others => 0];
-      --  Only arithmetic scans keep track of the coefficients decoded; for
-      --  Huffman scans the map is empty. It lives on the stack, where a map
-      --  for every block of a 12-megapixel picture (1.5 million blocks, 96 MB)
-      --  overflowed it.
-      Decoded_Coefficients : Arithmetic.Decoded_Coefficient_Map
-        (Blocks'First .. (if Header.Entropy = Jpeglib.Arithmetic then Blocks'Last else Blocks'First - 1),
-         Coefficient_Index) :=
-        [others => [others => False]];
 
       function Read_Following_Scan (First_Marker : Markers.Marker_Result) return Results.Result is
          Marker : Markers.Marker_Result := First_Marker;
@@ -1673,13 +1646,6 @@ package body Jpeglib.Internal.Decoder is
                   return Result;
                end if;
 
-               if Scans.Spectral_Start (Current_Header.Scan) = 0
-                 and then Scans.Successive_High (Current_Header.Scan) = 0
-                 and then Scans.Components (Current_Header.Scan) = 1
-               then
-                  DC_Bins := [others => Arithmetic.Initial_Probability_Bin];
-                  DC_Contexts := [others => 0];
-               end if;
                Scan :=
                  Coefficients.Decode_Arithmetic_Progressive_Scan
                    (Current_Header.Frame,
@@ -1687,11 +1653,7 @@ package body Jpeglib.Internal.Decoder is
                     Current_Header.Arithmetic_State,
                     Entropy'Access,
                     Blocks,
-                    Decoded_Coefficients,
                     Predictors,
-                    DC_Bins,
-                    AC_Bins,
-                    DC_Contexts,
                     Current_Header.Restart);
                if Results.Succeeded (Scan.Outcome) then
                   State := Candidate_State;

@@ -2,6 +2,23 @@
 
 ## 0.1.0-dev
 
+- Arithmetic coding follows T.81 as libjpeg does, in the decoder and the
+  encoder; it was a private dialect that read libjpeg's files wrongly and
+  wrote files libjpeg refused. Signs, DC correction bits and newly
+  significant coefficients are coded with the fixed bin (state 113); a DC
+  conditioning value has its lower bound in the low nibble, and one whose
+  lower bound is above its upper bound is refused; tables no DAC segment
+  defines take the default conditioning (L = 0, U = 1, Kx = 5) instead of
+  failing; each DC and AC table keeps its own statistics, started afresh
+  with every scan; in a progressive AC first scan a 1 ends the band; AC
+  refinement scans code a correction bit for every coefficient nonzero
+  before and any number of newly significant ones (the encoder coded at
+  most one, losing the rest); and a scan of one component covers the
+  blocks its samples reach, not the MCU padding. The encoder writes DC
+  conditioning L = 5, U = 10 and Kx = 5. libjpeg-turbo's arithmetic files
+  now decode to libjpeg-turbo's samples, and libjpeg-turbo decodes the
+  encoder's files to jpeglib's. The progressive decoder no longer keeps a
+  map of the coefficients decoded.
 - A 12-megapixel progressive JPEG (4000x3000 4:2:0, as a phone or PIL
   writes it) decodes on an ordinary stack. The progressive decoder kept a
   map of the arithmetic coefficients decoded, one Boolean per coefficient

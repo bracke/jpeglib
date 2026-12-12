@@ -239,7 +239,10 @@ package Jpeglib.Internal.Coefficients is
      with Pre => DC_Bins'First <= 0 and then DC_Bins'Last >= 48
                  and then AC_Bins'First <= 0 and then AC_Bins'Last >= 0;
 
-   --  Decode arithmetic sequential scan.
+   --  Decode an arithmetic-coded sequential scan, as libjpeg's decode_mcu:
+   --  each DC and AC table keeps its own statistics, which start afresh
+   --  with the scan and at every restart, and tables no DAC segment defined
+   --  take the default conditioning.
    --  @param Frame See package contract for this parameter.
    --  @param Scan See package contract for this parameter.
    --  @param Tables See package contract for this parameter.
@@ -247,10 +250,6 @@ package Jpeglib.Internal.Coefficients is
    --  @param Blocks See package contract for this parameter.
    --  @param Next_Block See package contract for this parameter.
    --  @param Predictors See package contract for this parameter.
-   --  @param DC_Bins See package contract for this parameter.
-   --  @param AC_Bins See package contract for this parameter.
-   --  @param Fixed_Bin See package contract for this parameter.
-   --  @param DC_Contexts See package contract for this parameter.
    --  @param Restart See package contract for this parameter.
    --  @return Operation result.
    function Decode_Arithmetic_Sequential_Scan
@@ -261,25 +260,19 @@ package Jpeglib.Internal.Coefficients is
       Blocks : in out Block_Array;
       Next_Block : in out Natural;
       Predictors : in out Predictor_Array;
-      DC_Bins : in out Arithmetic.Probability_Bin_Array;
-      AC_Bins : in out Arithmetic.Probability_Bin_Array;
-      Fixed_Bin : in out Arithmetic.Probability_Bin;
-      DC_Contexts : in out Arithmetic.DC_Context_Array;
-      Restart : Restart_Interval := 0) return Scan_Result
-     with Pre => DC_Bins'First <= 0 and then DC_Bins'Last >= 48
-                 and then AC_Bins'First <= 0 and then AC_Bins'Last >= 245;
+      Restart : Restart_Interval := 0) return Scan_Result;
 
-   --  Decode arithmetic progressive scan.
+   --  Decode an arithmetic-coded progressive scan, as libjpeg's
+   --  decode_mcu_DC_first, _DC_refine, _AC_first and _AC_refine: the
+   --  statistics of the scan's tables start afresh with the scan and at
+   --  every restart, a DC first scan starts its predictors at zero, and
+   --  tables no DAC segment defined take the default conditioning.
    --  @param Frame See package contract for this parameter.
    --  @param Scan See package contract for this parameter.
    --  @param Tables See package contract for this parameter.
    --  @param Entropy See package contract for this parameter.
    --  @param Blocks See package contract for this parameter.
-   --  @param Decoded_Coefficients See package contract for this parameter.
    --  @param Predictors See package contract for this parameter.
-   --  @param DC_Bins See package contract for this parameter.
-   --  @param AC_Bins See package contract for this parameter.
-   --  @param DC_Contexts See package contract for this parameter.
    --  @param Restart See package contract for this parameter.
    --  @return Operation result.
    function Decode_Arithmetic_Progressive_Scan
@@ -288,14 +281,8 @@ package Jpeglib.Internal.Coefficients is
       Tables : Arithmetic.Arithmetic_State;
       Entropy : not null access Bit_Streams.Entropy_Reader;
       Blocks : in out Block_Array;
-      Decoded_Coefficients : in out Arithmetic.Decoded_Coefficient_Map;
       Predictors : in out Predictor_Array;
-      DC_Bins : in out Arithmetic.Probability_Bin_Array;
-      AC_Bins : in out Arithmetic.Probability_Bin_Array;
-      DC_Contexts : in out Arithmetic.DC_Context_Array;
-     Restart : Restart_Interval := 0) return Scan_Result
-     with Pre => DC_Bins'First <= 0 and then DC_Bins'Last >= 48
-                 and then AC_Bins'First <= 0 and then AC_Bins'Last >= 245;
+      Restart : Restart_Interval := 0) return Scan_Result;
 
    --  Decode progressive scan.
    --  @param Frame See package contract for this parameter.
