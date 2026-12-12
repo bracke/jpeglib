@@ -2,6 +2,11 @@
 
 ## 0.1.0-dev
 
+- Decoding from a memory source is cheaper: `Errors.Make` copies its
+  identifier from a static table instead of building it through the
+  secondary stack, and the entropy reader takes every data byte up to the
+  next FF from a `Memory_Source` with one look (`Streams.Peek`, new) and
+  one `Skip`, instead of one `Read` per byte.
 - Subsampled components are upsampled with libjpeg's fancy upsampling by
   default: the triangle filter of `jdsample.c` for h2v1, h2v2 and h1v2
   components, where each sample used to be repeated. Pictures with hard

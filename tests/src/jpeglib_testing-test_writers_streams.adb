@@ -58,6 +58,7 @@ package body Jpeglib_Testing.Test_Writers_Streams is
    procedure Segment_Reader_Stays_Bounded (T : in out AUnit.Test_Cases.Test_Case'Class);
    procedure Segment_Skip_Handles_Short_Progress (T : in out AUnit.Test_Cases.Test_Case'Class);
    procedure Fixed_Buffer_Destination_Reports_Partial_Write (T : in out AUnit.Test_Cases.Test_Case'Class);
+   procedure Memory_Source_Peeks_Without_Consuming (T : in out AUnit.Test_Cases.Test_Case'Class);
 
    type Zero_Progress_Source is limited new Jpeglib.Streams.Source with record
       Current_Offset : Jpeglib.Source_Offset := 0;
@@ -118,6 +119,10 @@ package body Jpeglib_Testing.Test_Writers_Streams is
         (T,
          Fixed_Buffer_Destination_Reports_Partial_Write'Access,
          "foundation.streams.fixed_destination_partial_write");
+      Register_Routine
+        (T,
+         Memory_Source_Peeks_Without_Consuming'Access,
+         "foundation.streams.memory_source_peek");
    end Register_Tests;
 
    procedure Writer_Emits_Markers_And_Segments (T : in out AUnit.Test_Cases.Test_Case'Class) is
@@ -654,6 +659,31 @@ package body Jpeglib_Testing.Test_Writers_Streams is
          Assert (Source.Skip_Calls = 6, "short-skip call count mismatch");
       end;
    end Segment_Skip_Handles_Short_Progress;
+
+   procedure Memory_Source_Peeks_Without_Consuming (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      Storage : aliased constant Jpeglib.Streams.Byte_Array := [1 => 16#11#, 2 => 16#22#, 3 => 16#33#];
+      Source : Jpeglib.Streams.Memory_Source;
+      Ahead : Jpeglib.Streams.Byte_Array (1 .. 2);
+      Rest : Jpeglib.Streams.Byte_Array (1 .. 4);
+      Count : Natural;
+      Read_Result : Jpeglib.Streams.Source_Result;
+   begin
+      Jpeglib.Streams.Open (Source, Storage'Unchecked_Access);
+      Jpeglib.Streams.Peek (Source, Ahead, Count);
+      Assert (Count = 2 and then Ahead = [16#11#, 16#22#], "peek did not copy the next bytes");
+      Assert (Jpeglib.Streams.Offset (Source) = 0, "peek consumed bytes");
+
+      Read_Result := Jpeglib.Streams.Read (Source, Ahead (1 .. 1));
+      Assert (Read_Result.Count = 1 and then Ahead (1) = 16#11#, "read after peek did not start at the peeked byte");
+      Jpeglib.Streams.Peek (Source, Rest, Count);
+      Assert (Count = 2 and then Rest (1 .. 2) = [16#22#, 16#33#], "peek past the end copied too much");
+
+      Read_Result := Jpeglib.Streams.Skip (Source, 2);
+      Assert (Read_Result.Count = 2, "skip after peek did not consume the peeked bytes");
+      Jpeglib.Streams.Peek (Source, Rest, Count);
+      Assert (Count = 0, "peek at the end copied bytes");
+   end Memory_Source_Peeks_Without_Consuming;
 
    procedure Fixed_Buffer_Destination_Reports_Partial_Write (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);

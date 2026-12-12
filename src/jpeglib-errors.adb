@@ -1,65 +1,54 @@
 package body Jpeglib.Errors is
+   --  Every identifier, end to end, and where each one lies: Make copies its
+   --  slice, with no case, no secondary stack and no function returning
+   --  an unconstrained string, since a source read makes one per byte.
+   Names : constant String :=
+     "jpeg.ok" & "jpeg.source.read_failed" & "jpeg.source.unexpected_eoi" & "jpeg.source.zero_progress" &
+     "jpeg.destination.write_failed" & "jpeg.marker.expected" & "jpeg.marker.unexpected" &
+     "jpeg.segment.invalid_length" & "jpeg.segment.boundary_exceeded" & "jpeg.table.invalid_definition" &
+     "jpeg.huffman.invalid_definition" & "jpeg.frame.invalid_definition" & "jpeg.scan.invalid_definition" &
+     "jpeg.entropy.invalid_category" & "jpeg.entropy.unexpected_marker" & "jpeg.coefficient.invalid_encoding" &
+     "jpeg.restart.invalid_state" & "jpeg.feature.unsupported" & "jpeg.state.invalid" &
+     "jpeg.security.integer_overflow" & "jpeg.limit.pixel_count_exceeded" & "jpeg.limit.metadata_bytes_exceeded" &
+     "jpeg.limit.output_bytes_exceeded" & "jpeg.operation.cancelled" & "jpeg.internal.invariant_failed";
+
+   type Name_Bounds is record
+      First : Positive;
+      Last : Positive;
+   end record;
+
+   Name_Of : constant array (Error_Code) of Name_Bounds :=
+     [No_Error => (1, 7),
+      Source_Read_Failed => (8, 30),
+      Source_Unexpected_EOI => (31, 56),
+      Source_Zero_Progress => (57, 81),
+      Destination_Write_Failed => (82, 110),
+      Marker_Expected => (111, 130),
+      Marker_Unexpected => (131, 152),
+      Segment_Invalid_Length => (153, 179),
+      Segment_Boundary_Exceeded => (180, 209),
+      Table_Invalid_Definition => (210, 238),
+      Huffman_Invalid_Definition => (239, 269),
+      Frame_Invalid_Definition => (270, 298),
+      Scan_Invalid_Definition => (299, 326),
+      Entropy_Invalid_Category => (327, 355),
+      Entropy_Unexpected_Marker => (356, 385),
+      Coefficient_Invalid_Encoding => (386, 418),
+      Restart_Invalid_State => (419, 444),
+      Unsupported_Feature => (445, 468),
+      Invalid_State => (469, 486),
+      Integer_Overflow => (487, 516),
+      Pixel_Count_Exceeded => (517, 547),
+      Metadata_Limit_Exceeded => (548, 581),
+      Output_Limit_Exceeded => (582, 613),
+      Operation_Cancelled => (614, 637),
+      Internal_Invariant_Failed => (638, 667)];
+
    function Identifier_For (Code : Error_Code) return String is
-   begin
-      case Code is
-         when No_Error =>
-            return "jpeg.ok";
-         when Source_Read_Failed =>
-            return "jpeg.source.read_failed";
-         when Source_Unexpected_EOI =>
-            return "jpeg.source.unexpected_eoi";
-         when Source_Zero_Progress =>
-            return "jpeg.source.zero_progress";
-         when Destination_Write_Failed =>
-            return "jpeg.destination.write_failed";
-         when Marker_Expected =>
-            return "jpeg.marker.expected";
-         when Marker_Unexpected =>
-            return "jpeg.marker.unexpected";
-         when Segment_Invalid_Length =>
-            return "jpeg.segment.invalid_length";
-         when Segment_Boundary_Exceeded =>
-            return "jpeg.segment.boundary_exceeded";
-         when Table_Invalid_Definition =>
-            return "jpeg.table.invalid_definition";
-         when Huffman_Invalid_Definition =>
-            return "jpeg.huffman.invalid_definition";
-         when Frame_Invalid_Definition =>
-            return "jpeg.frame.invalid_definition";
-         when Scan_Invalid_Definition =>
-            return "jpeg.scan.invalid_definition";
-         when Entropy_Invalid_Category =>
-            return "jpeg.entropy.invalid_category";
-         when Entropy_Unexpected_Marker =>
-            return "jpeg.entropy.unexpected_marker";
-         when Coefficient_Invalid_Encoding =>
-            return "jpeg.coefficient.invalid_encoding";
-         when Restart_Invalid_State =>
-            return "jpeg.restart.invalid_state";
-         when Unsupported_Feature =>
-            return "jpeg.feature.unsupported";
-         when Invalid_State =>
-            return "jpeg.state.invalid";
-         when Integer_Overflow =>
-            return "jpeg.security.integer_overflow";
-         when Pixel_Count_Exceeded =>
-            return "jpeg.limit.pixel_count_exceeded";
-         when Metadata_Limit_Exceeded =>
-            return "jpeg.limit.metadata_bytes_exceeded";
-         when Output_Limit_Exceeded =>
-            return "jpeg.limit.output_bytes_exceeded";
-         when Operation_Cancelled =>
-            return "jpeg.operation.cancelled";
-         when Internal_Invariant_Failed =>
-            return "jpeg.internal.invariant_failed";
-      end case;
-   end Identifier_For;
+     (Names (Name_Of (Code).First .. Name_Of (Code).Last));
 
    function Make (Code : Error_Code; Context : Diagnostic_Context := (others => <>)) return Error is
-   begin
-      return
-        (Code => Code,
-         Identifier => Identifiers.To_Bounded_String (Identifier_For (Code)),
-         Context => Context);
-   end Make;
+     ((Code => Code,
+       Identifier => Identifiers.To_Bounded_String (Names (Name_Of (Code).First .. Name_Of (Code).Last)),
+       Context => Context));
 end Jpeglib.Errors;

@@ -57,6 +57,12 @@ package Jpeglib.Streams is
    overriding function Read (Object : in out Memory_Source; Buffer : out Byte_Array) return Source_Result;
    overriding function Offset (Object : Memory_Source) return Source_Offset;
    overriding function Skip (Object : in out Memory_Source; Count : Byte_Count) return Source_Result;
+   --  Copy the bytes the next Read would return into the start of Buffer,
+   --  as many as fit and remain, without consuming them.
+   --  @param Object The source.
+   --  @param Buffer Where the bytes go.
+   --  @param Count How many bytes were copied; 0 at the end of the storage.
+   procedure Peek (Object : Memory_Source; Buffer : out Byte_Array; Count : out Natural);
 
    type Fixed_Buffer_Destination is limited new Destination with private;
    --  Open.

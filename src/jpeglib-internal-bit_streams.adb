@@ -1,8 +1,10 @@
+with Ada.Tags;
 with Jpeglib.Errors;
 with Jpeglib.Internal.Bytes;
 with Jpeglib.Internal.Writers;
 
 package body Jpeglib.Internal.Bit_Streams is
+   use type Ada.Tags.Tag;
    use Interfaces;
 
    function Sign_Extend (Category : Entropy_Category; Bits : Entropy_Bits) return Sign_Extend_Result is
@@ -171,6 +173,45 @@ package body Jpeglib.Internal.Bit_Streams is
       Read_Result : Streams.Source_Result;
       Item : Entropy_Read_Result;
    begin
+      --  A memory source hands over every data byte up to the next FF in
+      --  one step: a look at its storage and one Skip.
+      if not Reader.Pending
+        and then not Reader.Has_Held
+        and then Reader.Count <= 56
+        and then Reader.Input.all'Tag = Streams.Memory_Source'Tag
+      then
+         declare
+            Memory : Streams.Memory_Source renames Streams.Memory_Source (Reader.Input.all);
+            Ahead : Streams.Byte_Array (1 .. 8);
+            Available : Natural;
+            Taken : Natural := 0;
+            First_Source : constant Source_Offset := Streams.Offset (Memory);
+            Skipped : Streams.Source_Result;
+         begin
+            Streams.Peek (Memory, Ahead (1 .. (64 - Reader.Count) / 8), Available);
+            while Taken < Available and then Ahead (Taken + 1) /= 16#FF# loop
+               Push (Reader, Ahead (Taken + 1), First_Source + Source_Offset (Taken));
+               Taken := Taken + 1;
+            end loop;
+
+            if Taken > 0 then
+               Skipped := Streams.Skip (Memory, Byte_Count (Taken));
+               if Skipped.Count /= Byte_Count (Taken) then
+                  --  Not reached: the bytes were there a moment ago.
+                  Reader.Held :=
+                    (Outcome =>
+                       Results.Failure
+                         (Errors.Make (Errors.Internal_Invariant_Failed, (Source => First_Source, others => <>))),
+                     Kind => Entropy_Data,
+                     Source => First_Source,
+                     Value => 0,
+                     Marker => 0);
+                  Reader.Has_Held := True;
+               end if;
+            end if;
+         end;
+      end if;
+
       while Reader.Count <= 56 and then not Reader.Has_Held loop
          if Reader.Pending then
             Item := Read_Stream_Byte (Reader);

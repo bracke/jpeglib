@@ -49,6 +49,20 @@ package body Jpeglib.Streams is
       return (Result => Errors.Make (Errors.No_Error), Count => Byte_Count (To_Skip), End_Of_Input => To_Skip = 0);
    end Skip;
 
+   procedure Peek (Object : Memory_Source; Buffer : out Byte_Array; Count : out Natural) is
+   begin
+      Buffer := [others => 0];
+      Count := 0;
+      if Object.Storage = null then
+         return;
+      end if;
+
+      Count := Natural'Min (Buffer'Length, Object.Storage'Length - Object.Position);
+      for I in 0 .. Count - 1 loop
+         Buffer (Buffer'First + I) := Object.Storage (Object.Storage'First + Object.Position + I);
+      end loop;
+   end Peek;
+
    procedure Open (Object : in out Fixed_Buffer_Destination; Storage : not null Byte_Array_Access) is
    begin
       Object.Storage := Storage;
