@@ -2,6 +2,8 @@ with Jpeglib.Errors;
 with Jpeglib.Internal.Bytes;
 
 package body Jpeglib.Internal.Huffman is
+   use type Bit_Streams.Read_Status;
+
    function Has_Table
      (State : Huffman_State;
       Class : Huffman_Class;
@@ -498,6 +500,18 @@ package body Jpeglib.Internal.Huffman is
       end loop;
 
       Result.Table.Total := Definition.Total;
+      declare
+         Counts : Bit_Streams.Code_Counts;
+         Symbols : Bit_Streams.Code_Symbols;
+      begin
+         for Length in Code_Length loop
+            Counts (Natural (Length)) := Natural (Definition.Lengths (Length));
+         end loop;
+         for Index in Symbol_Index loop
+            Symbols (Natural (Index)) := Definition.Symbols (Index);
+         end loop;
+         Bit_Streams.Build_Lookahead (Result.Table.Fast, Counts, Symbols);
+      end;
       return Result;
    exception
       when Constraint_Error =>
@@ -508,35 +522,28 @@ package body Jpeglib.Internal.Huffman is
      (Table : Compiled_Huffman;
       Bits : in out Bit_Streams.Bit_Reader) return Decode_Result
    is
-      Code : Natural := 0;
-      Bit : Bit_Streams.Bit_Result;
+      Symbol : Byte;
+      Status : Bit_Streams.Read_Status;
    begin
-      for Length in Code_Length loop
-         Bit := Bit_Streams.Read_Bit (Bits);
-         if not Results.Succeeded (Bit.Outcome) then
-            return (Outcome => Bit.Outcome, Source => Bit.Source, Symbol => 0);
-         end if;
-
-         Code := Code * 2 + Natural (Bit.Value);
-         --  The codes of this length run from First_Code, one entry each from First_Position: one comparison
-         --  per bit, however large the table.
-         if Code >= Table.First_Code (Length) and then Code - Table.First_Code (Length) < Table.Count (Length) then
-            return
-              (Outcome => Results.Success,
-               Source => Bit.Source,
-               Symbol =>
-                 Table.Entries (Symbol_Index (Table.First_Position (Length) + Code - Table.First_Code (Length)))
-                   .Symbol);
-         end if;
-      end loop;
+      Bit_Streams.Decode_Symbol (Bits, Table.Fast, Symbol, Status);
+      if Status = Bit_Streams.Read_Ok then
+         return (Outcome => Results.Success, Source => Bit_Streams.Last_Source (Bits), Symbol => Symbol);
+      end if;
 
       return
-        (Outcome =>
-           Results.Failure
-             (Errors.Make (Errors.Huffman_Invalid_Definition, (Source => Bit.Source, others => <>))),
-         Source => Bit.Source,
+        (Outcome => Bit_Streams.Failure (Bits),
+         Source => Bit_Streams.Failure_Source (Bits),
          Symbol => 0);
    end Decode;
+
+   procedure Decode_Symbol
+     (Table : Compiled_Huffman;
+      Bits : in out Bit_Streams.Bit_Reader;
+      Symbol : out Byte;
+      Status : out Bit_Streams.Read_Status) is
+   begin
+      Bit_Streams.Decode_Symbol (Bits, Table.Fast, Symbol, Status);
+   end Decode_Symbol;
 
    function Encode
      (Table : Compiled_Huffman;

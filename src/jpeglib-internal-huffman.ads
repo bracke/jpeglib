@@ -101,6 +101,18 @@ package Jpeglib.Internal.Huffman is
    function Decode
      (Table : Compiled_Huffman;
       Bits : in out Bit_Streams.Bit_Reader) return Decode_Result;
+   --  Decode one symbol through the table's eight-bit lookahead, without a
+   --  result record: what Decode reads and reports, on the fast path.
+   --  @param Table The compiled table.
+   --  @param Bits The bit reader.
+   --  @param Symbol The symbol decoded.
+   --  @param Status Read_Ok, or Read_Failed with Bit_Streams.Failure set.
+   procedure Decode_Symbol
+     (Table : Compiled_Huffman;
+      Bits : in out Bit_Streams.Bit_Reader;
+      Symbol : out Byte;
+      Status : out Bit_Streams.Read_Status)
+   with Inline;
    --  Encode.
    --  @param Table See package contract for this parameter.
    --  @param Bits See package contract for this parameter.
@@ -138,6 +150,7 @@ private
       First_Code : Per_Length := [others => 0];
       First_Position : Per_Length := [others => 1];
       Count : Per_Length := [others => 0];
+      Fast : Bit_Streams.Lookahead_Table;
    end record;
 
    type Presence_By_Index is array (Huffman_Table_Index) of Boolean;

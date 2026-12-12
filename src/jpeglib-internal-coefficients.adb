@@ -47,6 +47,116 @@ package body Jpeglib.Internal.Coefficients is
       return Bit_Streams.Sign_Extend (Category, Raw);
    end Read_Category_Bits;
 
+   --  Why a fast-path block decode failed: a read the bit reader reports,
+   --  or a symbol the block cannot hold.
+   type Block_Failure is (No_Failure, Read_Failure, Invalid_Symbol);
+
+   --  Decode one baseline block into Block through the tables' lookahead,
+   --  building no result record. On Invalid_Symbol, Source and Detail are
+   --  what Invalid reports.
+   procedure Decode_Baseline_Block_Into
+     (Bits : in out Bit_Streams.Bit_Reader;
+      DC_Table : Huffman.Compiled_Huffman;
+      AC_Table : Huffman.Compiled_Huffman;
+      Predictor : in out DC_Predictor;
+      Block : out Jpeglib.Coefficients.DCT_Block;
+      Failure : out Block_Failure;
+      Source : out Source_Offset;
+      Detail : out Long_Long_Integer)
+   is
+      use type Bit_Streams.Read_Status;
+      Symbol : Byte;
+      Status : Bit_Streams.Read_Status;
+      Value : Bit_Streams.Entropy_Value;
+      Run : Natural;
+      Size : Natural;
+      K : Natural := 1;
+   begin
+      Block := [others => 0];
+      Failure := No_Failure;
+      Source := 0;
+      Detail := 0;
+
+      Huffman.Decode_Symbol (DC_Table, Bits, Symbol, Status);
+      if Status /= Bit_Streams.Read_Ok then
+         Failure := Read_Failure;
+         return;
+      elsif Natural (Symbol) > Natural (Bit_Streams.Entropy_Category'Last) then
+         Failure := Invalid_Symbol;
+         Source := Bit_Streams.Last_Source (Bits);
+         Detail := Long_Long_Integer (Symbol);
+         return;
+      end if;
+
+      Bit_Streams.Receive_Extend (Bits, Bit_Streams.Entropy_Category (Symbol), Value, Status);
+      if Status /= Bit_Streams.Read_Ok then
+         Failure := Read_Failure;
+         return;
+      end if;
+
+      Predictor := Predictor + DC_Predictor (Value);
+      Block (0) := Jpeglib.Coefficients.Quantized_Coefficient (Predictor);
+
+      while K <= 63 loop
+         Huffman.Decode_Symbol (AC_Table, Bits, Symbol, Status);
+         if Status /= Bit_Streams.Read_Ok then
+            Failure := Read_Failure;
+            return;
+         end if;
+
+         Run := Natural (Symbol) / 16;
+         Size := Natural (Symbol) mod 16;
+         if Size /= 0 then
+            K := K + Run;
+            if K > 63 then
+               Failure := Invalid_Symbol;
+               Source := Bit_Streams.Last_Source (Bits);
+               Detail := Long_Long_Integer (K);
+               return;
+            end if;
+
+            Bit_Streams.Receive_Extend (Bits, Bit_Streams.Entropy_Category (Size), Value, Status);
+            if Status /= Bit_Streams.Read_Ok then
+               Failure := Read_Failure;
+               return;
+            end if;
+
+            Block (Zigzag_To_Natural (Coefficient_Index (K))) := Jpeglib.Coefficients.Quantized_Coefficient (Value);
+            K := K + 1;
+         elsif Run = 15 then
+            K := K + 16;
+            if K > 64 then
+               Failure := Invalid_Symbol;
+               Source := Bit_Streams.Last_Source (Bits);
+               Detail := Long_Long_Integer (K);
+               return;
+            end if;
+         elsif Run = 0 then
+            return;
+         else
+            --  A zero size with a run other than 0 (end of block) or 15
+            --  (sixteen zeros) codes nothing.
+            Failure := Invalid_Symbol;
+            Source := Bit_Streams.Last_Source (Bits);
+            Detail := Long_Long_Integer (Symbol);
+            return;
+         end if;
+      end loop;
+   exception
+      when Constraint_Error =>
+         Failure := Invalid_Symbol;
+         Source := 0;
+         Detail := 0;
+   end Decode_Baseline_Block_Into;
+
+   --  The result a failed fast-path block decode reports.
+   function Block_Failure_Outcome
+     (Bits : Bit_Streams.Bit_Reader;
+      Failure : Block_Failure;
+      Source : Source_Offset;
+      Detail : Long_Long_Integer) return Results.Result is
+     (if Failure = Read_Failure then Bit_Streams.Failure (Bits) else Invalid (Source, Detail));
+
    function Decode_Baseline_Block
      (Bits : in out Bit_Streams.Bit_Reader;
       DC_Table : Huffman.Compiled_Huffman;
@@ -54,82 +164,16 @@ package body Jpeglib.Internal.Coefficients is
       Predictor : in out DC_Predictor) return Block_Result
    is
       Result : Block_Result;
-      DC_Symbol : Huffman.Decode_Result;
-      AC_Symbol : Huffman.Decode_Result;
-      Extended : Bit_Streams.Sign_Extend_Result;
-      Category : Natural;
-      Run : Natural;
-      Size : Natural;
-      K : Natural := 1;
-      Natural_Index : Coefficient_Index;
+      Failure : Block_Failure;
+      Source : Source_Offset;
+      Detail : Long_Long_Integer;
    begin
-      DC_Symbol := Huffman.Decode (DC_Table, Bits);
-      if not Results.Succeeded (DC_Symbol.Outcome) then
-         Result.Outcome := DC_Symbol.Outcome;
-         return Result;
+      Decode_Baseline_Block_Into (Bits, DC_Table, AC_Table, Predictor, Result.Block, Failure, Source, Detail);
+      if Failure /= No_Failure then
+         Result.Outcome := Block_Failure_Outcome (Bits, Failure, Source, Detail);
       end if;
-
-      Category := Natural (DC_Symbol.Symbol);
-      if Category > Natural (Bit_Streams.Entropy_Category'Last) then
-         Result.Outcome := Invalid (DC_Symbol.Source, Long_Long_Integer (Category));
-         return Result;
-      end if;
-
-      Extended := Read_Category_Bits (Bits, Bit_Streams.Entropy_Category (Category));
-      if not Results.Succeeded (Extended.Outcome) then
-         Result.Outcome := Extended.Outcome;
-         return Result;
-      end if;
-
-      Predictor := Predictor + DC_Predictor (Extended.Value);
-      Result.Block (0) := Jpeglib.Coefficients.Quantized_Coefficient (Predictor);
-
-      while K <= 63 loop
-         AC_Symbol := Huffman.Decode (AC_Table, Bits);
-         if not Results.Succeeded (AC_Symbol.Outcome) then
-            Result.Outcome := AC_Symbol.Outcome;
-            return Result;
-         end if;
-
-         if AC_Symbol.Symbol = 0 then
-            return Result;
-         elsif AC_Symbol.Symbol = 16#F0# then
-            K := K + 16;
-            if K > 64 then
-               Result.Outcome := Invalid (AC_Symbol.Source, Long_Long_Integer (K));
-               return Result;
-            end if;
-         else
-            Run := Natural (AC_Symbol.Symbol) / 16;
-            Size := Natural (AC_Symbol.Symbol) mod 16;
-            if Size = 0 or else Size > Natural (Bit_Streams.Entropy_Category'Last) then
-               Result.Outcome := Invalid (AC_Symbol.Source, Long_Long_Integer (AC_Symbol.Symbol));
-               return Result;
-            end if;
-
-            K := K + Run;
-            if K > 63 then
-               Result.Outcome := Invalid (AC_Symbol.Source, Long_Long_Integer (K));
-               return Result;
-            end if;
-
-            Extended := Read_Category_Bits (Bits, Bit_Streams.Entropy_Category (Size));
-            if not Results.Succeeded (Extended.Outcome) then
-               Result.Outcome := Extended.Outcome;
-               return Result;
-            end if;
-
-            Natural_Index := Zigzag_To_Natural (Coefficient_Index (K));
-            Result.Block (Natural_Index) := Jpeglib.Coefficients.Quantized_Coefficient (Extended.Value);
-            K := K + 1;
-         end if;
-      end loop;
 
       return Result;
-   exception
-      when Constraint_Error =>
-         Result.Outcome := Invalid;
-         return Result;
    end Decode_Baseline_Block;
 
    function Approximation_Scale (Al : Successive_Approximation_Value) return Long_Long_Integer is
@@ -944,66 +988,79 @@ package body Jpeglib.Internal.Coefficients is
               (Detail => Detail, others => <>)));
    end Missing_Arithmetic_Table;
 
-   function Store_Block
-     (Blocks : in out Block_Array;
-      Next_Block : in out Natural;
-      Value : Jpeglib.Coefficients.DCT_Block) return Results.Result
-   is
-   begin
-      if Next_Block > Blocks'Last then
-         return Invalid (Detail => Long_Long_Integer (Next_Block));
-      end if;
+   --  A scan component's Huffman tables, compiled when its first block is
+   --  decoded and kept for the rest of the scan. The first four scan
+   --  components keep theirs; a wider scan, which only a caller raising
+   --  Max_Components can decode, compiles the rest block by block.
+   type Scan_Tables is record
+      Compiled : Boolean := False;
+      DC : Huffman.Compiled_Huffman;
+      AC : Huffman.Compiled_Huffman;
+   end record;
 
-      Blocks (Next_Block) := Value;
-      Next_Block := Next_Block + 1;
-      return Results.Success;
-   end Store_Block;
+   type Scan_Table_Array is array (Component_Index range 1 .. 4) of Scan_Tables;
 
    function Decode_Component_Block
      (Bits : in out Bit_Streams.Bit_Reader;
       Tables : Huffman.Huffman_State;
       Scan_Component : Scans.Scan_Component;
+      Compiled : in out Scan_Tables;
       Predictors : in out Predictor_Array;
       Blocks : in out Block_Array;
-      Next_Block : in out Natural) return Results.Result
+      Next_Block : in out Natural;
+      Cache : Boolean := True) return Boolean
    is
-      DC_Compile : Huffman.Compile_Result;
-      AC_Compile : Huffman.Compile_Result;
-      Block : Block_Result;
-      Store_Outcome : Results.Result;
+      Block : Jpeglib.Coefficients.DCT_Block;
+      Failure : Block_Failure;
+      Source : Source_Offset;
+      Detail : Long_Long_Integer;
    begin
-      if not Huffman.Has_Table (Tables, Huffman.DC, Scan_Component.DC_Table)
-        or else not Huffman.Has_Table (Tables, Huffman.AC, Scan_Component.AC_Table)
-      then
-         return Missing_Table;
+      if not Compiled.Compiled or else not Cache then
+         if not Huffman.Has_Table (Tables, Huffman.DC, Scan_Component.DC_Table)
+           or else not Huffman.Has_Table (Tables, Huffman.AC, Scan_Component.AC_Table)
+         then
+            Bit_Streams.Set_Failure (Bits, Missing_Table);
+            return False;
+         end if;
+
+         declare
+            DC_Compile : constant Huffman.Compile_Result :=
+              Huffman.Compile (Huffman.Definition (Tables, Huffman.DC, Scan_Component.DC_Table));
+         begin
+            if not Results.Succeeded (DC_Compile.Outcome) then
+               Bit_Streams.Set_Failure (Bits, DC_Compile.Outcome);
+               return False;
+            end if;
+            Compiled.DC := DC_Compile.Table;
+         end;
+
+         declare
+            AC_Compile : constant Huffman.Compile_Result :=
+              Huffman.Compile (Huffman.Definition (Tables, Huffman.AC, Scan_Component.AC_Table));
+         begin
+            if not Results.Succeeded (AC_Compile.Outcome) then
+               Bit_Streams.Set_Failure (Bits, AC_Compile.Outcome);
+               return False;
+            end if;
+            Compiled.AC := AC_Compile.Table;
+         end;
+
+         Compiled.Compiled := Cache;
       end if;
 
-      DC_Compile := Huffman.Compile (Huffman.Definition (Tables, Huffman.DC, Scan_Component.DC_Table));
-      if not Results.Succeeded (DC_Compile.Outcome) then
-         return DC_Compile.Outcome;
+      Decode_Baseline_Block_Into
+        (Bits, Compiled.DC, Compiled.AC, Predictors (Scan_Component.Frame_Component), Block, Failure, Source, Detail);
+      if Failure /= No_Failure then
+         Bit_Streams.Set_Failure (Bits, Block_Failure_Outcome (Bits, Failure, Source, Detail));
+         return False;
+      elsif Next_Block > Blocks'Last then
+         Bit_Streams.Set_Failure (Bits, Invalid (Detail => Long_Long_Integer (Next_Block)));
+         return False;
       end if;
 
-      AC_Compile := Huffman.Compile (Huffman.Definition (Tables, Huffman.AC, Scan_Component.AC_Table));
-      if not Results.Succeeded (AC_Compile.Outcome) then
-         return AC_Compile.Outcome;
-      end if;
-
-      Block :=
-        Decode_Baseline_Block
-          (Bits,
-           DC_Compile.Table,
-           AC_Compile.Table,
-           Predictors (Scan_Component.Frame_Component));
-      if not Results.Succeeded (Block.Outcome) then
-         return Block.Outcome;
-      end if;
-
-      Store_Outcome := Store_Block (Blocks, Next_Block, Block.Block);
-      if not Results.Succeeded (Store_Outcome) then
-         return Store_Outcome;
-      end if;
-
-      return Results.Success;
+      Blocks (Next_Block) := Block;
+      Next_Block := Next_Block + 1;
+      return True;
    end Decode_Component_Block;
 
    function Encode_Component_Block
@@ -1658,11 +1715,12 @@ package body Jpeglib.Internal.Coefficients is
       Scan_Component : Scans.Scan_Component;
       Frame_Component : Frames.Frame_Component;
       Restart_State : Restarts.Restart_State;
+      Compiled : Scan_Table_Array;
 
       function Accept_Restart_When_Due (More_MCUs : Boolean) return Results.Result is
          Marker : Bit_Streams.Entropy_Read_Result;
       begin
-         if Restart = 0 or else Restarts.MCUs_Until_Restart (Restart_State) /= 0 or else not More_MCUs then
+         if Restarts.MCUs_Until_Restart (Restart_State) /= 0 or else not More_MCUs then
             return Results.Success;
          end if;
 
@@ -1701,27 +1759,28 @@ package body Jpeglib.Internal.Coefficients is
          Frame_Component := Frames.Component (Frame, Scan_Component.Frame_Component);
          for Row in 1 .. Natural (Frame_Component.Block_Rows) loop
             for Column in 1 .. Natural (Frame_Component.Block_Columns) loop
-               Outcome :=
-                 Decode_Component_Block
-                   (Bits, Tables, Scan_Component, Predictors, Blocks, Next_Block);
-               if not Results.Succeeded (Outcome) then
-                  Result.Outcome := Outcome;
+               if not Decode_Component_Block
+                   (Bits, Tables, Scan_Component, Compiled (1), Predictors, Blocks, Next_Block)
+               then
+                  Result.Outcome := Bit_Streams.Failure (Bits);
                   return Result;
                end if;
 
-               Outcome := Restarts.Advance_MCU (Restart_State);
-               if not Results.Succeeded (Outcome) then
-                  Result.Outcome := Outcome;
-                  return Result;
-               end if;
+               if Restart /= 0 then
+                  Outcome := Restarts.Advance_MCU (Restart_State);
+                  if not Results.Succeeded (Outcome) then
+                     Result.Outcome := Outcome;
+                     return Result;
+                  end if;
 
-               Outcome :=
-                 Accept_Restart_When_Due
-                   (Row /= Natural (Frame_Component.Block_Rows)
-                    or else Column /= Natural (Frame_Component.Block_Columns));
-               if not Results.Succeeded (Outcome) then
-                  Result.Outcome := Outcome;
-                  return Result;
+                  Outcome :=
+                    Accept_Restart_When_Due
+                      (Row /= Natural (Frame_Component.Block_Rows)
+                       or else Column /= Natural (Frame_Component.Block_Columns));
+                  if not Results.Succeeded (Outcome) then
+                     Result.Outcome := Outcome;
+                     return Result;
+                  end if;
                end if;
             end loop;
          end loop;
@@ -1733,29 +1792,38 @@ package body Jpeglib.Internal.Coefficients is
                   Frame_Component := Frames.Component (Frame, Scan_Component.Frame_Component);
                   for V in 1 .. Natural (Frame_Component.Vertical_Sampling) loop
                      for H in 1 .. Natural (Frame_Component.Horizontal_Sampling) loop
-                        Outcome :=
-                          Decode_Component_Block
-                            (Bits, Tables, Scan_Component, Predictors, Blocks, Next_Block);
-                        if not Results.Succeeded (Outcome) then
-                           Result.Outcome := Outcome;
+                        if not Decode_Component_Block
+                            (Bits,
+                             Tables,
+                             Scan_Component,
+                             Compiled (Component_Index'Min (Scan_Index, Compiled'Last)),
+                             Predictors,
+                             Blocks,
+                             Next_Block,
+                             Cache => Scan_Index <= Compiled'Last)
+                        then
+                           Result.Outcome := Bit_Streams.Failure (Bits);
                            return Result;
                         end if;
                      end loop;
                   end loop;
                end loop;
 
-               Outcome := Restarts.Advance_MCU (Restart_State);
-               if not Results.Succeeded (Outcome) then
-                  Result.Outcome := Outcome;
-                  return Result;
-               end if;
+               if Restart /= 0 then
+                  Outcome := Restarts.Advance_MCU (Restart_State);
+                  if not Results.Succeeded (Outcome) then
+                     Result.Outcome := Outcome;
+                     return Result;
+                  end if;
 
-               Outcome :=
-                 Accept_Restart_When_Due
-                   (MCU_R /= Natural (Frames.MCU_Rows (Frame)) or else MCU_C /= Natural (Frames.MCU_Columns (Frame)));
-               if not Results.Succeeded (Outcome) then
-                  Result.Outcome := Outcome;
-                  return Result;
+                  Outcome :=
+                    Accept_Restart_When_Due
+                      (MCU_R /= Natural (Frames.MCU_Rows (Frame))
+                       or else MCU_C /= Natural (Frames.MCU_Columns (Frame)));
+                  if not Results.Succeeded (Outcome) then
+                     Result.Outcome := Outcome;
+                     return Result;
+                  end if;
                end if;
             end loop;
          end loop;

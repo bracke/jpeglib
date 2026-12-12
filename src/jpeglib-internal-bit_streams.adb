@@ -3,6 +3,8 @@ with Jpeglib.Internal.Bytes;
 with Jpeglib.Internal.Writers;
 
 package body Jpeglib.Internal.Bit_Streams is
+   use Interfaces;
+
    function Sign_Extend (Category : Entropy_Category; Bits : Entropy_Bits) return Sign_Extend_Result is
       Width : constant Natural := Natural (Category);
       Limit : Entropy_Bits;
@@ -41,31 +43,15 @@ package body Jpeglib.Internal.Bit_Streams is
       end if;
    end Sign_Extend;
 
-   function Read_Byte (Reader : in out Entropy_Reader) return Entropy_Read_Result is
-      First : Bytes.Read_Byte_Result;
+   --  The rest of a read whose first byte came back as First: a data byte,
+   --  a stuffed FF, a restart marker or a marker that ends the scan.
+   function Classify
+     (Reader : in out Entropy_Reader;
+      First : Bytes.Read_Byte_Result) return Entropy_Read_Result
+   is
       Next : Bytes.Read_Byte_Result;
       Marker_Source : Source_Offset := 0;
    begin
-      if Reader.Pending then
-         if Markers.Is_Restart (Reader.Pending_Marker) then
-            Reader.Pending := False;
-            return
-              (Outcome => Results.Success,
-               Kind => Restart_Marker,
-               Source => Reader.Pending_Source,
-               Value => 0,
-               Marker => Reader.Pending_Marker);
-         end if;
-
-         return
-           (Outcome => Results.Success,
-            Kind => Scan_Ending_Marker,
-            Source => Reader.Pending_Source,
-            Value => 0,
-            Marker => Reader.Pending_Marker);
-      end if;
-
-      First := Bytes.Read_Byte (Reader.Input.all);
       if not Results.Succeeded (First.Outcome) then
          if First.End_Of_Input then
             return
@@ -138,6 +124,102 @@ package body Jpeglib.Internal.Bit_Streams is
                Marker => Marker_Code (Next.Value));
          end if;
       end loop;
+   end Classify;
+
+   --  The next entropy byte from the source itself, past anything read
+   --  ahead.
+   function Read_Stream_Byte (Reader : in out Entropy_Reader) return Entropy_Read_Result is
+   begin
+      if Reader.Pending then
+         if Markers.Is_Restart (Reader.Pending_Marker) then
+            Reader.Pending := False;
+            return
+              (Outcome => Results.Success,
+               Kind => Restart_Marker,
+               Source => Reader.Pending_Source,
+               Value => 0,
+               Marker => Reader.Pending_Marker);
+         end if;
+
+         return
+           (Outcome => Results.Success,
+            Kind => Scan_Ending_Marker,
+            Source => Reader.Pending_Source,
+            Value => 0,
+            Marker => Reader.Pending_Marker);
+      end if;
+
+      return Classify (Reader, Bytes.Read_Byte (Reader.Input.all));
+   end Read_Stream_Byte;
+
+   procedure Push (Reader : in out Entropy_Reader; Value : Byte; Source : Source_Offset)
+   with Inline, Pre => Reader.Count <= 56
+   is
+   begin
+      Reader.Bits := Shift_Left (Reader.Bits, 8) or Unsigned_64 (Value);
+      Reader.Count := Reader.Count + 8;
+      Reader.Sources (Reader.Loaded) := Source;
+      Reader.Loaded := Reader.Loaded + 1;
+   end Push;
+
+   --  Read data bytes ahead until eight wait or a read meets something
+   --  other than a data byte, which is held. A plain data byte costs one
+   --  read of the source and builds no result record.
+   procedure Fill (Reader : in out Entropy_Reader) is
+      Buffer : Streams.Byte_Array (1 .. 1) := [others => 0];
+      Start : Source_Offset;
+      Read_Result : Streams.Source_Result;
+      Item : Entropy_Read_Result;
+   begin
+      while Reader.Count <= 56 and then not Reader.Has_Held loop
+         if Reader.Pending then
+            Item := Read_Stream_Byte (Reader);
+         else
+            Start := Streams.Offset (Reader.Input.all);
+            Read_Result := Streams.Read (Reader.Input.all, Buffer);
+            if Read_Result.Count = 1
+              and then not Errors.Is_Fatal (Read_Result.Result)
+              and then Buffer (1) /= 16#FF#
+            then
+               Push (Reader, Buffer (1), Start);
+               goto Next_Byte;
+            end if;
+
+            Item := Classify (Reader, Bytes.Classify_Read (Read_Result, Start, Buffer (1)));
+         end if;
+
+         if Item.Kind = Entropy_Data and then Results.Succeeded (Item.Outcome) then
+            Push (Reader, Item.Value, Item.Source);
+         else
+            Reader.Held := Item;
+            Reader.Has_Held := True;
+         end if;
+
+         <<Next_Byte>>
+      end loop;
+   end Fill;
+
+   function Read_Byte (Reader : in out Entropy_Reader) return Entropy_Read_Result is
+      Position : Byte_Position;
+   begin
+      --  The bits left of a byte partly read are dropped, as they were when
+      --  bits were read from the stream one byte at a time.
+      Reader.Count := Reader.Count - Reader.Count mod 8;
+      if Reader.Count >= 8 then
+         Position := Reader.Loaded - Byte_Position ((Reader.Count / 8) mod 8);
+         Reader.Count := Reader.Count - 8;
+         return
+           (Outcome => Results.Success,
+            Kind => Entropy_Data,
+            Source => Reader.Sources (Position),
+            Value => Byte (Shift_Right (Reader.Bits, Reader.Count) and 16#FF#),
+            Marker => 0);
+      elsif Reader.Has_Held then
+         Reader.Has_Held := False;
+         return Reader.Held;
+      end if;
+
+      return Read_Stream_Byte (Reader);
    end Read_Byte;
 
    function Has_Pending_Marker (Reader : Entropy_Reader) return Boolean is
@@ -173,39 +255,188 @@ package body Jpeglib.Internal.Bit_Streams is
               (Source => Item.Source, Marker => Item.Marker, others => <>)));
    end Unexpected_Marker;
 
-   function Read_Bit (Reader : in out Bit_Reader) return Bit_Result is
-      Entropy_Result : Entropy_Read_Result;
-      Shift : Natural;
-      Bit : Bit_Value;
+   --  The source offset of the byte holding the bit read last.
+   function Last_Bit_Source (Reader : Entropy_Reader) return Source_Offset is
+     (Reader.Sources (Reader.Loaded - 1 - Byte_Position ((Reader.Count / 8) mod 8)));
+
+   function Last_Source (Reader : Bit_Reader) return Source_Offset is
+     (Last_Bit_Source (Reader.Entropy.all));
+
+   function Failure (Reader : Bit_Reader) return Results.Result is
+     (Reader.Failure);
+
+   procedure Set_Failure (Reader : in out Bit_Reader; Outcome : Results.Result) is
    begin
-      if Reader.Bits_Remaining = 0 then
-         Entropy_Result := Read_Byte (Reader.Entropy.all);
-         if not Results.Succeeded (Entropy_Result.Outcome) then
-            return (Outcome => Entropy_Result.Outcome, Source => Entropy_Result.Source, Value => 0);
-         elsif Entropy_Result.Kind /= Entropy_Data then
-            return (Outcome => Unexpected_Marker (Entropy_Result), Source => Entropy_Result.Source, Value => 0);
-         end if;
+      Reader.Failure := Outcome;
+   end Set_Failure;
 
-         Reader.Buffered_Byte := Entropy_Result.Value;
-         Reader.Byte_Source := Entropy_Result.Source;
-         Reader.Bits_Remaining := 8;
-      end if;
+   function Failure_Source (Reader : Bit_Reader) return Source_Offset is
+     (Reader.Failure_Source);
 
-      Shift := Reader.Bits_Remaining - 1;
-      if (Natural (Reader.Buffered_Byte) / (2 ** Shift)) mod 2 = 0 then
-         Bit := 0;
+   --  A read needs more bits than the data before the next marker or the
+   --  end of the input holds: fail as reading the next byte for them does.
+   procedure Fail_For_Missing_Bits (Reader : in out Bit_Reader; Source : out Source_Offset) is
+      Entropy_Result : Entropy_Read_Result;
+   begin
+      Reader.Entropy.Count := 0;
+      Entropy_Result := Read_Byte (Reader.Entropy.all);
+      Source := Entropy_Result.Source;
+      Reader.Failure_Source := Source;
+      if not Results.Succeeded (Entropy_Result.Outcome) then
+         Reader.Failure := Entropy_Result.Outcome;
+      elsif Entropy_Result.Kind /= Entropy_Data then
+         Reader.Failure := Unexpected_Marker (Entropy_Result);
       else
-         Bit := 1;
+         --  Not reached: the reader holds a byte back only when it is not
+         --  data. Fail rather than lose it silently.
+         Reader.Failure :=
+           Results.Failure
+             (Errors.Make (Errors.Internal_Invariant_Failed, (Source => Entropy_Result.Source, others => <>)));
       end if;
-      Reader.Bits_Remaining := Reader.Bits_Remaining - 1;
+   end Fail_For_Missing_Bits;
 
-      return (Outcome => Results.Success, Source => Reader.Byte_Source, Value => Bit);
+   function Read_Bit (Reader : in out Bit_Reader) return Bit_Result is
+      Entropy : Entropy_Reader renames Reader.Entropy.all;
+      Source : Source_Offset;
+   begin
+      if Entropy.Count = 0 then
+         Fill (Entropy);
+         if Entropy.Count = 0 then
+            Fail_For_Missing_Bits (Reader, Source);
+            return (Outcome => Reader.Failure, Source => Source, Value => 0);
+         end if;
+      end if;
+
+      Entropy.Count := Entropy.Count - 1;
+      return
+        (Outcome => Results.Success,
+         Source => Last_Bit_Source (Entropy),
+         Value => Bit_Value (Shift_Right (Entropy.Bits, Entropy.Count) and 1));
    end Read_Bit;
 
    procedure Byte_Align (Reader : in out Bit_Reader) is
+      Entropy : Entropy_Reader renames Reader.Entropy.all;
    begin
-      Reader.Bits_Remaining := 0;
+      Entropy.Count := Entropy.Count - Entropy.Count mod 8;
    end Byte_Align;
+
+   procedure Build_Lookahead
+     (Table : out Lookahead_Table;
+      Counts : Code_Counts;
+      Symbols : Code_Symbols)
+   is
+      Code : Natural := 0;
+      Position : Natural := 0;
+      Span : Natural;
+   begin
+      Table := (others => <>);
+      for Length in Code_Counts'Range loop
+         if Counts (Length) > 0 then
+            Table.Value_Offset (Length) := Position - Code;
+            for Offset in 1 .. Counts (Length) loop
+               Table.Symbols (Position) := Symbols (Position + 1);
+               if Length <= 8 then
+                  Span := 2 ** (8 - Length);
+                  for Index in Code * Span .. Code * Span + Span - 1 loop
+                     Table.Lookup (Index) := Unsigned_16 (Length * 256 + Natural (Symbols (Position + 1)));
+                  end loop;
+               end if;
+
+               Position := Position + 1;
+               Code := Code + 1;
+            end loop;
+            Table.Max_Code (Length) := Code - 1;
+         end if;
+
+         Code := Code * 2;
+      end loop;
+      Table.Max_Code (17) := Integer'Last;
+   end Build_Lookahead;
+
+   procedure Decode_Symbol
+     (Reader : in out Bit_Reader;
+      Table : Lookahead_Table;
+      Symbol : out Byte;
+      Status : out Read_Status)
+   is
+      Entropy : Entropy_Reader renames Reader.Entropy.all;
+      Entry_Value : Unsigned_16;
+      Code : Integer := 0;
+      Source : Source_Offset;
+   begin
+      Symbol := 0;
+      if Entropy.Count < 16 then
+         Fill (Entropy);
+      end if;
+
+      if Entropy.Count >= 8 then
+         Entry_Value := Unsigned_16 (Shift_Right (Entropy.Bits, Entropy.Count - 8) and 16#FF#);
+         Entry_Value := Table.Lookup (Natural (Entry_Value));
+         if Entry_Value /= 0 then
+            Entropy.Count := Entropy.Count - Natural (Entry_Value / 256);
+            Symbol := Byte (Entry_Value mod 256);
+            Status := Read_Ok;
+            return;
+         end if;
+      end if;
+
+      --  A code longer than eight bits, or too few bits left to look one
+      --  up: a bit at a time, as Huffman.Decode reads.
+      for Length in 1 .. 16 loop
+         if Entropy.Count = 0 then
+            Fail_For_Missing_Bits (Reader, Source);
+            Status := Read_Failed;
+            return;
+         end if;
+
+         Entropy.Count := Entropy.Count - 1;
+         Code := Code * 2 + Integer (Shift_Right (Entropy.Bits, Entropy.Count) and 1);
+         if Code <= Table.Max_Code (Length) then
+            Symbol := Table.Symbols (Table.Value_Offset (Length) + Code);
+            Status := Read_Ok;
+            return;
+         end if;
+      end loop;
+
+      Reader.Failure_Source := Last_Bit_Source (Entropy);
+      Reader.Failure :=
+        Results.Failure
+          (Errors.Make (Errors.Huffman_Invalid_Definition, (Source => Reader.Failure_Source, others => <>)));
+      Status := Read_Failed;
+   end Decode_Symbol;
+
+   procedure Receive_Extend
+     (Reader : in out Bit_Reader;
+      Size : Entropy_Category;
+      Value : out Entropy_Value;
+      Status : out Read_Status)
+   is
+      Entropy : Entropy_Reader renames Reader.Entropy.all;
+      Width : constant Natural := Natural (Size);
+      Raw : Natural;
+      Source : Source_Offset;
+   begin
+      Value := 0;
+      Status := Read_Ok;
+      if Width = 0 then
+         return;
+      elsif Entropy.Count < Width then
+         Fill (Entropy);
+         if Entropy.Count < Width then
+            Fail_For_Missing_Bits (Reader, Source);
+            Status := Read_Failed;
+            return;
+         end if;
+      end if;
+
+      Entropy.Count := Entropy.Count - Width;
+      Raw := Natural (Shift_Right (Entropy.Bits, Entropy.Count) and (Shift_Left (1, Width) - 1));
+      if Raw < 2 ** (Width - 1) then
+         Value := Entropy_Value (Raw + 1 - 2 ** Width);
+      else
+         Value := Entropy_Value (Raw);
+      end if;
+   end Receive_Extend;
 
    function Emit_Buffered_Byte (Writer : in out Bit_Writer) return Results.Result is
       Outcome : constant Results.Result :=

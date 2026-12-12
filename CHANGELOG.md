@@ -2,6 +2,13 @@
 
 ## 0.1.0-dev
 
+- Entropy-coded data is read ahead into a 64-bit bit buffer, up to the next
+  marker and never past it, and a Huffman code of up to eight bits is decoded
+  with one lookup in a 256-entry table built when the table is compiled.
+  A baseline scan compiles each component's tables once, not once a block,
+  and decodes its blocks without building a result record for every bit,
+  byte and block. Bytes read ahead stay readable through `Read_Byte`, so
+  restart and scan-ending markers are met where they were.
 - The inverse DCT is libjpeg's accurate integer method (`jidctint.c`, the
   "islow" default): a separable LLM transform, about 80 multiplications a
   block where the direct double sum took 4,096. Decoded samples now match

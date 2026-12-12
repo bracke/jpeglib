@@ -76,6 +76,75 @@ package Jpeglib.Internal.Bit_Streams is
    --  @param Reader See package contract for this parameter.
    procedure Byte_Align (Reader : in out Bit_Reader);
 
+   --  Whether a fast-path read below delivered its bits. On Read_Failed,
+   --  Failure says why, exactly as Read_Bit would have.
+   type Read_Status is (Read_Ok, Read_Failed);
+
+   --  A Huffman table as the fast decoder reads it: a 256-entry lookahead
+   --  table for the codes of up to eight bits, and libjpeg's per-length
+   --  largest code and symbol offset for the longer ones.
+   type Lookahead_Table is private;
+
+   type Code_Counts is array (1 .. 16) of Natural;
+   type Code_Symbols is array (1 .. 256) of Byte;
+
+   --  Build a lookahead table from a validated canonical code: Counts (L)
+   --  codes of length L, their symbols in code order in Symbols.
+   --  @param Table The table built.
+   --  @param Counts The number of codes of each length.
+   --  @param Symbols The symbols, shortest codes first.
+   procedure Build_Lookahead
+     (Table : out Lookahead_Table;
+      Counts : Code_Counts;
+      Symbols : Code_Symbols);
+
+   --  Decode one Huffman symbol, reading eight bits at a time where it can.
+   --  It consumes and reports what Huffman.Decode does bit by bit: the
+   --  code's bits, and on a code no table entry has, a
+   --  Huffman_Invalid_Definition failure after sixteen bits.
+   --  @param Reader The bit reader.
+   --  @param Table The table to decode with.
+   --  @param Symbol The symbol decoded.
+   --  @param Status Read_Ok, or Read_Failed with Failure set.
+   procedure Decode_Symbol
+     (Reader : in out Bit_Reader;
+      Table : Lookahead_Table;
+      Symbol : out Byte;
+      Status : out Read_Status);
+
+   --  Read Size bits and extend them to a signed value, as JPEG codes a
+   --  coefficient of that magnitude category: libjpeg's HUFF_EXTEND.
+   --  @param Reader The bit reader.
+   --  @param Size The category, 0 .. 16; 0 reads nothing and gives 0.
+   --  @param Value The extended value.
+   --  @param Status Read_Ok, or Read_Failed with Failure set.
+   procedure Receive_Extend
+     (Reader : in out Bit_Reader;
+      Size : Entropy_Category;
+      Value : out Entropy_Value;
+      Status : out Read_Status);
+
+   --  Record a failure found above the bit reader, for Failure to report.
+   --  @param Reader The bit reader.
+   --  @param Outcome The failure.
+   procedure Set_Failure (Reader : in out Bit_Reader; Outcome : Results.Result);
+
+   --  The outcome of the last fast-path read that returned Read_Failed.
+   --  @param Reader The bit reader.
+   --  @return The failure, as Read_Bit or Huffman.Decode reports it.
+   function Failure (Reader : Bit_Reader) return Results.Result;
+
+   --  Where the last fast-path read that returned Read_Failed failed: the
+   --  Source a Bit_Result or Huffman Decode_Result reports for it.
+   --  @param Reader The bit reader.
+   --  @return The offset.
+   function Failure_Source (Reader : Bit_Reader) return Source_Offset;
+
+   --  The source offset of the byte the last bit read came from.
+   --  @param Reader The bit reader.
+   --  @return The offset.
+   function Last_Source (Reader : Bit_Reader) return Source_Offset;
+
    type Bit_Writer (Output : not null access Streams.Destination'Class) is limited private;
 
    --  Write bits.
@@ -106,16 +175,49 @@ package Jpeglib.Internal.Bit_Streams is
      with Pre => Markers.Is_Restart (Marker);
 
 private
+   type Lookup_Entries is array (Natural range 0 .. 255) of Interfaces.Unsigned_16;
+   type Max_Codes is array (Natural range 1 .. 17) of Integer;
+   type Value_Offsets is array (Natural range 1 .. 16) of Integer;
+   type Symbol_Values is array (Natural range 0 .. 255) of Byte;
+
+   type Lookahead_Table is record
+      --  The entry for the eight bits that follow: code length * 256 +
+      --  symbol, or 0 when no code of up to eight bits starts them.
+      Lookup : Lookup_Entries := [others => 0];
+      --  The largest code of each length, -1 for a length with none; the
+      --  17th is a sentinel.
+      Max_Code : Max_Codes := [others => -1];
+      --  The symbol of code C of length L is Symbols (Value_Offset (L) + C).
+      Value_Offset : Value_Offsets := [others => 0];
+      Symbols : Symbol_Values := [others => 0];
+   end record;
+
+   type Byte_Position is mod 8;
+   type Source_Ring is array (Byte_Position) of Source_Offset;
+
+   --  The entropy reader reads ahead of the bits it hands out: up to eight
+   --  whole entropy-coded data bytes wait in Bits, the oldest in the high
+   --  bits, so a Huffman code can be looked up a byte at a time. It never
+   --  reads past a marker: the read that meets one is held in Held and
+   --  handed out, in stream order, once the data bytes before it are.
    type Entropy_Reader (Input : not null access Streams.Source'Class) is limited record
       Pending : Boolean := False;
       Pending_Source : Source_Offset := 0;
       Pending_Marker : Marker_Code := 0;
+      --  The unread bits are the low Count bits of Bits.
+      Bits : Interfaces.Unsigned_64 := 0;
+      Count : Natural range 0 .. 64 := 0;
+      --  The source offset of each byte read into Bits; the latest at
+      --  Loaded - 1.
+      Sources : Source_Ring := [others => 0];
+      Loaded : Byte_Position := 0;
+      Has_Held : Boolean := False;
+      Held : Entropy_Read_Result;
    end record;
 
    type Bit_Reader (Entropy : not null access Entropy_Reader) is limited record
-      Buffered_Byte : Byte := 0;
-      Bits_Remaining : Natural range 0 .. 8 := 0;
-      Byte_Source : Source_Offset := 0;
+      Failure : Results.Result := Results.Success;
+      Failure_Source : Source_Offset := 0;
    end record;
 
    type Bit_Writer (Output : not null access Streams.Destination'Class) is limited record
