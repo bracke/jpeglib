@@ -86,6 +86,22 @@ package body Jpeglib_Testing.Test_Foundation is
       0, 63, 0,
       16#44#,
       16#FF#, 16#D9#];
+   --  The flat grayscale streams below code two blocks whose DC values are 2
+   --  and 4, with unit quantization. libjpeg's integer inverse DCT gives a
+   --  DC-only block floor ((DC + 4) / 8) + 128: 128 for the first block and,
+   --  rounding 128.5 up, 129 for the second.
+   --  @param Column The sample's column in the 16-wide picture.
+   --  @return The sample libjpeg decodes there.
+   function Flat_Pair_Sample (Column : Natural) return Jpeglib.Byte is
+     (if Column mod 16 < 8 then 128 else 129);
+
+   --  Y = Cb = Cr = 129 in RGB, as libjpeg converts it: 129 + 1.402, 129 -
+   --  0.344 - 0.714 and 129 + 1.772, each rounded.
+   --  @param Channel 0 for red, 1 for green, 2 for blue.
+   --  @return The channel's value.
+   function Flat_YCbCr_129_RGB (Channel : Natural) return Jpeglib.Byte is
+     (case Channel is when 0 => 130, when 1 => 128, when others => 131);
+
    Full_Gray_Image_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
      [16#FF#, 16#D8#,
       16#FF#, 16#DB#,
@@ -14232,7 +14248,7 @@ package body Jpeglib_Testing.Test_Foundation is
          for Column in Natural range 0 .. 15 loop
             declare
                Base : constant Positive := Storage'First + Row * 16 * 3 + Column * 3;
-               Expected : constant Jpeglib.Byte := 128;
+               Expected : constant Jpeglib.Byte := Flat_Pair_Sample (Column);
             begin
                Assert (Storage (Base) = Expected, "decoded grayscale red byte mismatch");
                Assert (Storage (Base + 1) = Expected, "decoded grayscale green byte mismatch");
@@ -14307,8 +14323,10 @@ package body Jpeglib_Testing.Test_Foundation is
         (Jpeglib.Decoding.Header (Decoder).Mode = Jpeglib.Extended_Sequential_DCT,
          "extended sequential grayscale mode mismatch");
 
-      for Sample of Output loop
-         Assert (Sample = 128, "extended sequential grayscale sample mismatch");
+      for Index in Output'Range loop
+         Assert
+           (Output (Index) = Flat_Pair_Sample (Index - Output'First),
+            "extended sequential grayscale sample mismatch");
       end loop;
    end Public_Decoder_Decodes_Extended_Sequential_Grayscale_Image;
 
@@ -17326,7 +17344,9 @@ package body Jpeglib_Testing.Test_Foundation is
       Assert (Jpeglib.Decoding.State (Decoder) = Jpeglib.Decoding.Completed, "reduced IDCT decode did not complete");
 
       for Index in Storage'Range loop
-         Assert (Storage (Index) = 128, "reduced IDCT grayscale sample mismatch");
+         Assert
+           (Storage (Index) = Flat_Pair_Sample (2 * ((Index - Storage'First) mod 8)),
+            "reduced IDCT grayscale sample mismatch");
       end loop;
 
       declare
@@ -19079,7 +19099,11 @@ package body Jpeglib_Testing.Test_Foundation is
          Header := Jpeglib.Decoding.Header (Decoder);
          Assert (Header.Height_Defined, "DNL-resolved image header height stayed undefined");
          Assert (Header.Height = 8, "DNL-resolved image header height mismatch");
-         Assert (Image_Storage = [1 .. 16 * 8 => 128], "DNL-pending image output mismatch");
+         for Index in Image_Storage'Range loop
+            Assert
+              (Image_Storage (Index) = Flat_Pair_Sample (Index - Image_Storage'First),
+               "DNL-pending image output mismatch");
+         end loop;
       end Accepts_DNL_Pending_Height_Image_Decode;
 
       procedure Accepts_DNL_Pending_Height_Reduced_Image_Decode is
@@ -19157,7 +19181,11 @@ package body Jpeglib_Testing.Test_Foundation is
          Header := Jpeglib.Decoding.Header (Decoder);
          Assert (Header.Height_Defined, "DNL-resolved reduced image header height stayed undefined");
          Assert (Header.Height = 8, "DNL-resolved reduced image header height mismatch");
-         Assert (Image_Storage = [1 .. 8 * 4 => 128], "DNL-pending reduced image output mismatch");
+         for Index in Image_Storage'Range loop
+            Assert
+              (Image_Storage (Index) = Flat_Pair_Sample (2 * ((Index - Image_Storage'First) mod 8)),
+               "DNL-pending reduced image output mismatch");
+         end loop;
       end Accepts_DNL_Pending_Height_Reduced_Image_Decode;
 
       procedure Accepts_DNL_Pending_Height_Raw_Decode is
@@ -19226,7 +19254,11 @@ package body Jpeglib_Testing.Test_Foundation is
          Header := Jpeglib.Decoding.Header (Decoder);
          Assert (Header.Height_Defined, "DNL-resolved raw header height stayed undefined");
          Assert (Header.Height = 8, "DNL-resolved raw header height mismatch");
-         Assert (Raw_Storage = [1 .. 16 * 8 => 128], "DNL-pending raw output mismatch");
+         for Index in Raw_Storage'Range loop
+            Assert
+              (Raw_Storage (Index) = Flat_Pair_Sample (Index - Raw_Storage'First),
+               "DNL-pending raw output mismatch");
+         end loop;
       end Accepts_DNL_Pending_Height_Raw_Decode;
 
       procedure Accepts_Matching_DNL_After_Progressive_Scan is
@@ -20667,7 +20699,7 @@ package body Jpeglib_Testing.Test_Foundation is
             elsif Arithmetic and then not Progressive then
                return Expected_Arithmetic_Sequential (Index);
             else
-               return 128;
+               return Flat_Pair_Sample (Column);
             end if;
          end Expected_Sample;
 
@@ -24925,8 +24957,10 @@ package body Jpeglib_Testing.Test_Foundation is
         (Jpeglib.Decoding.State (Raw_Decoder) = Jpeglib.Decoding.Completed,
          "hierarchical raw decoder state mismatch");
       Assert (Jpeglib.Decoding.Header (Raw_Decoder).Hierarchical, "hierarchical raw header flag mismatch");
-      for Sample of Raw_Storage loop
-         Assert (Sample = 128, "hierarchical raw sample mismatch");
+      for Index in Raw_Storage'Range loop
+         Assert
+           (Raw_Storage (Index) = Flat_Pair_Sample (Index - Raw_Storage'First),
+            "hierarchical raw sample mismatch");
       end loop;
 
       Raw_Storage := [others => 77];
@@ -24945,8 +24979,10 @@ package body Jpeglib_Testing.Test_Foundation is
       Assert
         (Jpeglib.Decoding.Header (Raw_Header_Decoder).Hierarchical,
          "post-header hierarchical raw header flag mismatch");
-      for Sample of Raw_Storage loop
-         Assert (Sample = 128, "post-header hierarchical raw sample mismatch");
+      for Index in Raw_Storage'Range loop
+         Assert
+           (Raw_Storage (Index) = Flat_Pair_Sample (Index - Raw_Storage'First),
+            "post-header hierarchical raw sample mismatch");
       end loop;
 
       Jpeglib.Streams.Open (Image_Source, Image_Stream_Storage'Unchecked_Access);
@@ -24962,8 +24998,10 @@ package body Jpeglib_Testing.Test_Foundation is
         (Jpeglib.Decoding.State (Image_Decoder) = Jpeglib.Decoding.Completed,
          "hierarchical image decoder state mismatch");
       Assert (Jpeglib.Decoding.Header (Image_Decoder).Hierarchical, "hierarchical image header flag mismatch");
-      for Sample of Image_Storage loop
-         Assert (Sample = 128, "hierarchical image sample mismatch");
+      for Index in Image_Storage'Range loop
+         Assert
+           (Image_Storage (Index) = Flat_Pair_Sample (Index - Image_Storage'First),
+            "hierarchical image sample mismatch");
       end loop;
 
       Image_Storage := [others => 77];
@@ -24985,8 +25023,10 @@ package body Jpeglib_Testing.Test_Foundation is
       Assert
         (Jpeglib.Decoding.Header (Image_Header_Decoder).Hierarchical,
          "post-header hierarchical image header flag mismatch");
-      for Sample of Image_Storage loop
-         Assert (Sample = 128, "post-header hierarchical image sample mismatch");
+      for Index in Image_Storage'Range loop
+         Assert
+           (Image_Storage (Index) = Flat_Pair_Sample (Index - Image_Storage'First),
+            "post-header hierarchical image sample mismatch");
       end loop;
    end Public_Decoder_Decodes_Single_Frame_Hierarchical_Paths;
 
@@ -25303,7 +25343,7 @@ package body Jpeglib_Testing.Test_Foundation is
          "hierarchical progressive DCT continuation raw reported wrong base mode");
       for Sample of Raw_Storage loop
          Assert
-           (Sample = 128,
+           (Sample = 129,
             "hierarchical progressive DCT continuation raw sample mismatch");
       end loop;
 
@@ -25330,7 +25370,7 @@ package body Jpeglib_Testing.Test_Foundation is
          "hierarchical progressive DCT continuation image reported wrong base mode");
       for Sample of Image_Storage loop
          Assert
-           (Sample = 128,
+           (Sample = 129,
             "hierarchical progressive DCT continuation image sample mismatch");
       end loop;
 
@@ -25394,7 +25434,7 @@ package body Jpeglib_Testing.Test_Foundation is
          "hierarchical arithmetic progressive DCT continuation raw entropy mismatch");
       for Sample of Raw_Storage loop
          Assert
-           (Sample = 128,
+           (Sample = 129,
             "hierarchical arithmetic progressive DCT continuation raw sample mismatch");
       end loop;
 
@@ -25424,7 +25464,7 @@ package body Jpeglib_Testing.Test_Foundation is
          "hierarchical arithmetic progressive DCT continuation image entropy mismatch");
       for Sample of Image_Storage loop
          Assert
-           (Sample = 128,
+           (Sample = 129,
             "hierarchical arithmetic progressive DCT continuation image sample mismatch");
       end loop;
 
@@ -25442,7 +25482,7 @@ package body Jpeglib_Testing.Test_Foundation is
         (Jpeglib.Decoding.Header (Raw_Decoder).Hierarchical,
          "hierarchical DCT continuation raw header flag mismatch");
       for Sample of Raw_Storage loop
-         Assert (Sample = 128, "hierarchical DCT continuation raw sample mismatch");
+         Assert (Sample = 129, "hierarchical DCT continuation raw sample mismatch");
       end loop;
 
       Jpeglib.Streams.Open (Image_Source, Raw_Image_Storage'Unchecked_Access);
@@ -25459,7 +25499,7 @@ package body Jpeglib_Testing.Test_Foundation is
         (Jpeglib.Decoding.Header (Image_Decoder).Hierarchical,
          "hierarchical DCT continuation image header flag mismatch");
       for Sample of Image_Storage loop
-         Assert (Sample = 128, "hierarchical DCT continuation image sample mismatch");
+         Assert (Sample = 129, "hierarchical DCT continuation image sample mismatch");
       end loop;
    end Public_Decoder_Decodes_Multi_Frame_Hierarchical_DCT_Coefficients;
 
@@ -25717,13 +25757,13 @@ package body Jpeglib_Testing.Test_Foundation is
         (Jpeglib.Decoding.Header (Raw_Decoder).Hierarchical,
          "multi-component hierarchical DCT raw header flag mismatch");
       for Sample of Raw_1_Storage loop
-         Assert (Sample = 128, "multi-component hierarchical DCT raw component 1 sample mismatch");
+         Assert (Sample = 129, "multi-component hierarchical DCT raw component 1 sample mismatch");
       end loop;
       for Sample of Raw_2_Storage loop
-         Assert (Sample = 128, "multi-component hierarchical DCT raw component 2 sample mismatch");
+         Assert (Sample = 129, "multi-component hierarchical DCT raw component 2 sample mismatch");
       end loop;
       for Sample of Raw_3_Storage loop
-         Assert (Sample = 128, "multi-component hierarchical DCT raw component 3 sample mismatch");
+         Assert (Sample = 129, "multi-component hierarchical DCT raw component 3 sample mismatch");
       end loop;
 
       Jpeglib.Streams.Open (Image_Source, Storage'Unchecked_Access);
@@ -25742,8 +25782,10 @@ package body Jpeglib_Testing.Test_Foundation is
       Assert
         (Jpeglib.Decoding.Header (Image_Decoder).Hierarchical,
          "multi-component hierarchical DCT image header flag mismatch");
-      for Sample of Image_Storage loop
-         Assert (Sample = 128, "multi-component hierarchical DCT image sample mismatch");
+      for Index in Image_Storage'Range loop
+         Assert
+           (Image_Storage (Index) = Flat_YCbCr_129_RGB ((Index - Image_Storage'First) mod 3),
+            "multi-component hierarchical DCT image sample mismatch");
       end loop;
    end Public_Decoder_Decodes_Multi_Component_Hierarchical_DCT_Coefficients;
 
@@ -25975,13 +26017,13 @@ package body Jpeglib_Testing.Test_Foundation is
         (Jpeglib.Decoding.Header (Raw_Decoder).Hierarchical,
          "hierarchical arithmetic DCT continuation raw header flag mismatch");
       for Sample of Raw_1_Storage loop
-         Assert (Sample = 128, "hierarchical arithmetic DCT continuation raw component 1 sample mismatch");
+         Assert (Sample = 129, "hierarchical arithmetic DCT continuation raw component 1 sample mismatch");
       end loop;
       for Sample of Raw_2_Storage loop
-         Assert (Sample = 128, "hierarchical arithmetic DCT continuation raw component 2 sample mismatch");
+         Assert (Sample = 129, "hierarchical arithmetic DCT continuation raw component 2 sample mismatch");
       end loop;
       for Sample of Raw_3_Storage loop
-         Assert (Sample = 128, "hierarchical arithmetic DCT continuation raw component 3 sample mismatch");
+         Assert (Sample = 129, "hierarchical arithmetic DCT continuation raw component 3 sample mismatch");
       end loop;
 
       Jpeglib.Streams.Open (Image_Source, Storage'Unchecked_Access);
@@ -25997,8 +26039,10 @@ package body Jpeglib_Testing.Test_Foundation is
       Assert
         (Jpeglib.Decoding.Header (Image_Decoder).Hierarchical,
          "hierarchical arithmetic DCT continuation image header flag mismatch");
-      for Sample of Image_Storage loop
-         Assert (Sample = 128, "hierarchical arithmetic DCT continuation image sample mismatch");
+      for Index in Image_Storage'Range loop
+         Assert
+           (Image_Storage (Index) = Flat_YCbCr_129_RGB ((Index - Image_Storage'First) mod 3),
+            "hierarchical arithmetic DCT continuation image sample mismatch");
       end loop;
    end Public_Decoder_Decodes_Multi_Frame_Hierarchical_Arithmetic_DCT_Coefficients;
 

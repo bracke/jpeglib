@@ -2,6 +2,12 @@
 
 ## 0.1.0-dev
 
+- The inverse DCT is libjpeg's accurate integer method (`jidctint.c`, the
+  "islow" default): a separable LLM transform, about 80 multiplications a
+  block where the direct double sum took 4,096. Decoded samples now match
+  libjpeg's exactly -- a DC that lands on .5 rounds up as libjpeg rounds it,
+  so a few flat test blocks decode to 129 where they gave 128 -- and a
+  2000x2000 4:4:4 photo decodes identically to libjpeg-turbo.
 - `Decoding.Options.Color_Model` names the colour model `Decode_Image`
   converts from, for a container that knows it better than the stream's
   component identifiers say: TIFF's photometric tag says whether a

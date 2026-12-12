@@ -1,3 +1,5 @@
+with Ada.Unchecked_Conversion;
+
 package body Jpeglib.Internal.Transforms is
    use type Interfaces.Integer_64;
 
@@ -52,14 +54,20 @@ package body Jpeglib.Internal.Transforms is
       end if;
    end Clamp_To_Sample_Value;
 
+   function To_Unsigned is new Ada.Unchecked_Conversion (Wide_Coefficient, Interfaces.Unsigned_64);
+   function To_Signed is new Ada.Unchecked_Conversion (Interfaces.Unsigned_64, Wide_Coefficient);
+
+   --  Value + 2 ** (Bits - 1) shifted right arithmetically by Bits, that is
+   --  floor ((Value + 2 ** (Bits - 1)) / 2 ** Bits): libjpeg's DESCALE.
+   function Descale (Value : Wide_Coefficient; Bits : Natural) return Wide_Coefficient is
+     (To_Signed (Interfaces.Shift_Right_Arithmetic (To_Unsigned (Value + 2 ** (Bits - 1)), Bits)))
+   with Inline, Pre => Bits in 1 .. 32 and then abs Value < 2 ** 62;
+
+   --  The DC-only inverse transform: floor ((Value + 4) / 8), the value
+   --  libjpeg's integer IDCT gives a block with no AC coefficient.
    function Rounded_Divide_By_8 (Value : Dequantized_Coefficient) return Dequantized_Coefficient is
-   begin
-      if Value >= 0 then
-         return (Value + 4) / 8;
-      else
-         return (Value - 4) / 8;
-      end if;
-   end Rounded_Divide_By_8;
+     (Dequantized_Coefficient
+        (Descale (Wide_Coefficient (Value) * 2 ** 2, 5)));
 
    function Rounded_Divide
      (Value : Wide_Coefficient;
@@ -204,33 +212,162 @@ package body Jpeglib.Internal.Transforms is
       return Result;
    end Forward_Block_Values;
 
+   --  The inverse DCT is libjpeg's accurate integer method (jidctint.c,
+   --  "islow"): a separable LLM transform with 13-bit fixed-point constants,
+   --  columns first into a work block scaled up by 2**Pass1_Bits, then rows.
+   --  It is libjpeg's default, so decoded samples match libjpeg's byte for
+   --  byte. The arithmetic is 64-bit, so no coefficient a stream can hold
+   --  overflows it.
+   Const_Bits : constant := 13;
+
+   Fix_0_298631336 : constant Wide_Coefficient := 2_446;
+   Fix_0_390180644 : constant Wide_Coefficient := 3_196;
+   Fix_0_541196100 : constant Wide_Coefficient := 4_433;
+   Fix_0_765366865 : constant Wide_Coefficient := 6_270;
+   Fix_0_899976223 : constant Wide_Coefficient := 7_373;
+   Fix_1_175875602 : constant Wide_Coefficient := 9_633;
+   Fix_1_501321110 : constant Wide_Coefficient := 12_299;
+   Fix_1_847759065 : constant Wide_Coefficient := 15_137;
+   Fix_1_961570560 : constant Wide_Coefficient := 16_069;
+   Fix_2_053119869 : constant Wide_Coefficient := 16_819;
+   Fix_2_562915447 : constant Wide_Coefficient := 20_995;
+   Fix_3_072711026 : constant Wide_Coefficient := 25_172;
+
+   type Work_Block is array (Coefficient_Index) of Wide_Coefficient;
+
+   --  One 8-point LLM inverse transform over the values at First, First +
+   --  Step, ..., First + 7 * Step of Input, its eight results left in
+   --  Output at the same positions, descaled by Shift bits.
+   procedure Inverse_8
+     (Input : Work_Block;
+      Output : in out Work_Block;
+      First : Coefficient_Index;
+      Step : Natural;
+      Shift : Natural)
+   with Inline
+   is
+      function At_Position (K : Natural) return Coefficient_Index is
+        (Coefficient_Index (Natural (First) + K * Step));
+
+      Z1, Z2, Z3, Z4, Z5 : Wide_Coefficient;
+      Tmp0, Tmp1, Tmp2, Tmp3 : Wide_Coefficient;
+      Tmp10, Tmp11, Tmp12, Tmp13 : Wide_Coefficient;
+   begin
+      --  Even part.
+      Z2 := Input (At_Position (2));
+      Z3 := Input (At_Position (6));
+      Z1 := (Z2 + Z3) * Fix_0_541196100;
+      Tmp2 := Z1 - Z3 * Fix_1_847759065;
+      Tmp3 := Z1 + Z2 * Fix_0_765366865;
+
+      Z2 := Input (At_Position (0));
+      Z3 := Input (At_Position (4));
+      Tmp0 := (Z2 + Z3) * 2 ** Const_Bits;
+      Tmp1 := (Z2 - Z3) * 2 ** Const_Bits;
+
+      Tmp10 := Tmp0 + Tmp3;
+      Tmp13 := Tmp0 - Tmp3;
+      Tmp11 := Tmp1 + Tmp2;
+      Tmp12 := Tmp1 - Tmp2;
+
+      --  Odd part.
+      Tmp0 := Input (At_Position (7));
+      Tmp1 := Input (At_Position (5));
+      Tmp2 := Input (At_Position (3));
+      Tmp3 := Input (At_Position (1));
+
+      Z1 := Tmp0 + Tmp3;
+      Z2 := Tmp1 + Tmp2;
+      Z3 := Tmp0 + Tmp2;
+      Z4 := Tmp1 + Tmp3;
+      Z5 := (Z3 + Z4) * Fix_1_175875602;
+
+      Tmp0 := Tmp0 * Fix_0_298631336;
+      Tmp1 := Tmp1 * Fix_2_053119869;
+      Tmp2 := Tmp2 * Fix_3_072711026;
+      Tmp3 := Tmp3 * Fix_1_501321110;
+      Z1 := Z1 * (-Fix_0_899976223);
+      Z2 := Z2 * (-Fix_2_562915447);
+      Z3 := Z3 * (-Fix_1_961570560) + Z5;
+      Z4 := Z4 * (-Fix_0_390180644) + Z5;
+
+      Tmp0 := Tmp0 + Z1 + Z3;
+      Tmp1 := Tmp1 + Z2 + Z4;
+      Tmp2 := Tmp2 + Z2 + Z3;
+      Tmp3 := Tmp3 + Z1 + Z4;
+
+      Output (At_Position (0)) := Descale (Tmp10 + Tmp3, Shift);
+      Output (At_Position (7)) := Descale (Tmp10 - Tmp3, Shift);
+      Output (At_Position (1)) := Descale (Tmp11 + Tmp2, Shift);
+      Output (At_Position (6)) := Descale (Tmp11 - Tmp2, Shift);
+      Output (At_Position (2)) := Descale (Tmp12 + Tmp1, Shift);
+      Output (At_Position (5)) := Descale (Tmp12 - Tmp1, Shift);
+      Output (At_Position (3)) := Descale (Tmp13 + Tmp0, Shift);
+      Output (At_Position (4)) := Descale (Tmp13 - Tmp0, Shift);
+   end Inverse_8;
+
    function Reconstruct_Block_Values
      (Block : Dequantized_Block;
       Precision : Sample_Precision := 8) return Sample_Value_Block
    is
-      Result : Sample_Value_Block := [others => 0];
-      Sum : Wide_Coefficient;
-      Spatial : Wide_Coefficient;
-      Index : Coefficient_Index;
+      --  libjpeg keeps two extra bits of precision between the passes for
+      --  8-bit samples and one for 12-bit samples.
+      Pass1_Bits : constant Natural := (if Precision = 8 then 2 else 1);
       Level_Shift : constant Wide_Coefficient := 2 ** (Natural (Precision) - 1);
+      Max_Sample : constant Wide_Coefficient := 2 ** Natural (Precision) - 1;
+      Input : Work_Block;
+      Work : Work_Block := [others => 0];
+      Output : Work_Block := [others => 0];
+      Result : Sample_Value_Block;
+      Value : Wide_Coefficient;
    begin
-      for Y in Coefficient_Index range 0 .. 7 loop
-         for X in Coefficient_Index range 0 .. 7 loop
-            Sum := 0;
-            for V in Coefficient_Index range 0 .. 7 loop
-               for U in Coefficient_Index range 0 .. 7 loop
-                  Sum :=
-                    Sum
-                    + Wide_Coefficient (Block (Coefficient_Index (Natural (V) * 8 + Natural (U))))
-                      * Weights (U, X)
-                      * Weights (V, Y);
-               end loop;
-            end loop;
+      for Index in Coefficient_Index loop
+         Input (Index) := Wide_Coefficient (Block (Index));
+      end loop;
 
-            Spatial := Rounded_Divide (Sum, IDCT_Divisor) + Level_Shift;
-            Index := Coefficient_Index (Natural (Y) * 8 + Natural (X));
-            Result (Index) := Clamp_To_Sample_Value (Dequantized_Coefficient (Spatial), Precision);
-         end loop;
+      --  Pass 1: columns. A column with no AC coefficient is its scaled DC.
+      for Column in Coefficient_Index range 0 .. 7 loop
+         if Input (Column + 8) = 0 and then Input (Column + 16) = 0 and then Input (Column + 24) = 0
+           and then Input (Column + 32) = 0 and then Input (Column + 40) = 0
+           and then Input (Column + 48) = 0 and then Input (Column + 56) = 0
+         then
+            Value := Input (Column) * 2 ** Pass1_Bits;
+            for Row in Natural range 0 .. 7 loop
+               Work (Column + Coefficient_Index (Row * 8)) := Value;
+            end loop;
+         else
+            Inverse_8 (Input, Work, Column, 8, Const_Bits - Pass1_Bits);
+         end if;
+      end loop;
+
+      --  Pass 2: rows, descaled by the pass-1 gain and the transform's 8.
+      for Row in Natural range 0 .. 7 loop
+         declare
+            First : constant Coefficient_Index := Coefficient_Index (Row * 8);
+         begin
+            if Work (First + 1) = 0 and then Work (First + 2) = 0 and then Work (First + 3) = 0
+              and then Work (First + 4) = 0 and then Work (First + 5) = 0
+              and then Work (First + 6) = 0 and then Work (First + 7) = 0
+            then
+               Value := Descale (Work (First), Pass1_Bits + 3);
+               for Column in Coefficient_Index range 0 .. 7 loop
+                  Output (First + Column) := Value;
+               end loop;
+            else
+               Inverse_8 (Work, Output, First, 1, Const_Bits + Pass1_Bits + 3);
+            end if;
+         end;
+      end loop;
+
+      for Index in Coefficient_Index loop
+         Value := Output (Index) + Level_Shift;
+         if Value < 0 then
+            Result (Index) := 0;
+         elsif Value > Max_Sample then
+            Result (Index) := Sample_Value (Max_Sample);
+         else
+            Result (Index) := Sample_Value (Value);
+         end if;
       end loop;
 
       return Result;
