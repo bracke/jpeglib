@@ -479,6 +479,33 @@ package body Jpeglib.Internal.Bit_Streams is
       end if;
    end Receive_Extend;
 
+   procedure Get_Bits
+     (Reader : in out Bit_Reader;
+      Count : Entropy_Category;
+      Value : out Natural;
+      Status : out Read_Status)
+   is
+      Entropy : Entropy_Reader renames Reader.Entropy.all;
+      Width : constant Natural := Natural (Count);
+      Source : Source_Offset;
+   begin
+      Value := 0;
+      Status := Read_Ok;
+      if Width = 0 then
+         return;
+      elsif Entropy.Count < Width then
+         Fill (Entropy);
+         if Entropy.Count < Width then
+            Fail_For_Missing_Bits (Reader, Source);
+            Status := Read_Failed;
+            return;
+         end if;
+      end if;
+
+      Entropy.Count := Entropy.Count - Width;
+      Value := Natural (Shift_Right (Entropy.Bits, Entropy.Count) and (Shift_Left (1, Width) - 1));
+   end Get_Bits;
+
    function Emit_Buffered_Byte (Writer : in out Bit_Writer) return Results.Result is
       Outcome : constant Results.Result :=
         Writers.Write_Entropy_Byte (Writer.Output.all, Writer.Buffered_Byte);

@@ -3,7 +3,6 @@ with Jpeglib.Internal.Restarts;
 with Jpeglib.Internal.Sampling;
 
 package body Jpeglib.Internal.Coefficients is
-   use type Bit_Streams.Entropy_Bits;
    use type Bit_Streams.Entropy_Category;
    use type Bit_Streams.Entropy_Byte_Kind;
    use type Bit_Streams.Bit_Value;
@@ -27,25 +26,6 @@ package body Jpeglib.Internal.Coefficients is
              (Errors.Coefficient_Invalid_Encoding,
               (Source => Source, Detail => Detail, others => <>)));
    end Invalid;
-
-   function Read_Category_Bits
-     (Bits : in out Bit_Streams.Bit_Reader;
-      Category : Bit_Streams.Entropy_Category) return Bit_Streams.Sign_Extend_Result
-   is
-      Raw : Bit_Streams.Entropy_Bits := 0;
-      Bit : Bit_Streams.Bit_Result;
-   begin
-      for Index in 1 .. Natural (Category) loop
-         Bit := Bit_Streams.Read_Bit (Bits);
-         if not Results.Succeeded (Bit.Outcome) then
-            return (Outcome => Bit.Outcome, Value => 0);
-         end if;
-
-         Raw := (Raw * Bit_Streams.Entropy_Bits (2)) + Bit_Streams.Entropy_Bits (Bit.Value);
-      end loop;
-
-      return Bit_Streams.Sign_Extend (Category, Raw);
-   end Read_Category_Bits;
 
    --  Why a fast-path block decode failed: a read the bit reader reports,
    --  or a symbol the block cannot hold.
@@ -186,121 +166,78 @@ package body Jpeglib.Internal.Coefficients is
       return Scale;
    end Approximation_Scale;
 
-   type EOB_Run_Result is record
-      Outcome : Results.Result := Results.Success;
-      Value : EOB_Run_Count := 0;
-   end record;
-
-   function Read_EOB_Run
-     (Bits : in out Bit_Streams.Bit_Reader;
-      Run_Bits : Natural;
-      Source : Source_Offset) return EOB_Run_Result
-   is
-      Raw : Bit_Streams.Entropy_Bits := 0;
-      Bit : Bit_Streams.Bit_Result;
-      Base : Natural := 1;
-   begin
-      for Index in 1 .. Run_Bits loop
-         Bit := Bit_Streams.Read_Bit (Bits);
-         if not Results.Succeeded (Bit.Outcome) then
-            return (Outcome => Bit.Outcome, Value => 0);
-         end if;
-
-         Raw := Raw * 2 + Bit_Streams.Entropy_Bits (Bit.Value);
-         Base := Base * 2;
-      end loop;
-
-      return (Outcome => Results.Success, Value => EOB_Run_Count (Base - 1 + Natural (Raw)));
-   exception
-      when Constraint_Error =>
-         return (Outcome => Invalid (Source, Long_Long_Integer (Run_Bits)), Value => 0);
-   end Read_EOB_Run;
-
-   function Refine_Nonzero_AC
-     (Bits : in out Bit_Streams.Bit_Reader;
-      Al : Successive_Approximation_Value;
-      Block : in out Jpeglib.Coefficients.DCT_Block;
-      Natural_Index : Coefficient_Index) return Results.Result
-   is
-      Bit : Bit_Streams.Bit_Result;
-      Step : constant Jpeglib.Coefficients.Quantized_Coefficient :=
-        Jpeglib.Coefficients.Quantized_Coefficient (Approximation_Scale (Al));
-   begin
-      if Block (Natural_Index) = 0 then
-         return Results.Success;
-      end if;
-
-      Bit := Bit_Streams.Read_Bit (Bits);
-      if not Results.Succeeded (Bit.Outcome) then
-         return Bit.Outcome;
-      elsif Bit.Value = 0
-        or else (abs Block (Natural_Index) / Step) mod 2 = 1
-      then
-         --  A bit already set is left as it is, as libjpeg leaves it: a
-         --  valid stream never refines a coefficient twice at one bit,
-         --  and a corrupt one that does must not grow a coefficient past
-         --  what the bit can mean.
-         return Results.Success;
-      elsif Block (Natural_Index) < 0 then
-         Block (Natural_Index) := Block (Natural_Index) - Step;
-      else
-         Block (Natural_Index) := Block (Natural_Index) + Step;
-      end if;
-
-      return Results.Success;
-   exception
-      when Constraint_Error =>
-         return Invalid;
-   end Refine_Nonzero_AC;
-
-   function Decode_Progressive_DC_First
+   --  Decode the DC coefficient of a first DC scan into Block (0), as the
+   --  baseline fast path decodes a block: through the table's lookahead,
+   --  building no result record. Failure, Source and Detail are as
+   --  Decode_Baseline_Block_Into reports them.
+   procedure Decode_DC_First_Into
      (Bits : in out Bit_Streams.Bit_Reader;
       DC_Table : Huffman.Compiled_Huffman;
       Predictor : in out DC_Predictor;
       Al : Successive_Approximation_Value;
-      Block : in out Jpeglib.Coefficients.DCT_Block) return Results.Result
+      Block : in out Jpeglib.Coefficients.DCT_Block;
+      Failure : out Block_Failure;
+      Source : out Source_Offset;
+      Detail : out Long_Long_Integer)
    is
-      DC_Symbol : Huffman.Decode_Result;
-      Extended : Bit_Streams.Sign_Extend_Result;
-      Category : Natural;
-      Difference : Long_Long_Integer;
+      use type Bit_Streams.Read_Status;
+      Symbol : Byte;
+      Status : Bit_Streams.Read_Status;
+      Value : Bit_Streams.Entropy_Value;
    begin
-      DC_Symbol := Huffman.Decode (DC_Table, Bits);
-      if not Results.Succeeded (DC_Symbol.Outcome) then
-         return DC_Symbol.Outcome;
+      Failure := No_Failure;
+      Source := 0;
+      Detail := 0;
+
+      Huffman.Decode_Symbol (DC_Table, Bits, Symbol, Status);
+      if Status /= Bit_Streams.Read_Ok then
+         Failure := Read_Failure;
+         return;
+      elsif Natural (Symbol) > Natural (Bit_Streams.Entropy_Category'Last) then
+         Failure := Invalid_Symbol;
+         Source := Bit_Streams.Last_Source (Bits);
+         Detail := Long_Long_Integer (Symbol);
+         return;
       end if;
 
-      Category := Natural (DC_Symbol.Symbol);
-      if Category > Natural (Bit_Streams.Entropy_Category'Last) then
-         return Invalid (DC_Symbol.Source, Long_Long_Integer (Category));
+      Bit_Streams.Receive_Extend (Bits, Bit_Streams.Entropy_Category (Symbol), Value, Status);
+      if Status /= Bit_Streams.Read_Ok then
+         Failure := Read_Failure;
+         return;
       end if;
 
-      Extended := Read_Category_Bits (Bits, Bit_Streams.Entropy_Category (Category));
-      if not Results.Succeeded (Extended.Outcome) then
-         return Extended.Outcome;
-      end if;
-
-      Predictor := Predictor + DC_Predictor (Extended.Value);
-      Difference := Long_Long_Integer (Predictor) * Approximation_Scale (Al);
-      Block (0) := Jpeglib.Coefficients.Quantized_Coefficient (Difference);
-      return Results.Success;
+      Predictor := Predictor + DC_Predictor (Value);
+      Block (0) :=
+        Jpeglib.Coefficients.Quantized_Coefficient (Long_Long_Integer (Predictor) * Approximation_Scale (Al));
    exception
       when Constraint_Error =>
-         return Invalid;
-   end Decode_Progressive_DC_First;
+         Failure := Invalid_Symbol;
+         Source := 0;
+         Detail := 0;
+   end Decode_DC_First_Into;
 
-   function Decode_Progressive_DC_Refine
+   --  Refine the DC coefficient of Block by one bit; see
+   --  Decode_DC_First_Into for Failure, Source and Detail.
+   procedure Decode_DC_Refine_Into
      (Bits : in out Bit_Streams.Bit_Reader;
-      Al : Successive_Approximation_Value;
-      Block : in out Jpeglib.Coefficients.DCT_Block) return Results.Result
+      Step : Jpeglib.Coefficients.Quantized_Coefficient;
+      Block : in out Jpeglib.Coefficients.DCT_Block;
+      Failure : out Block_Failure;
+      Source : out Source_Offset;
+      Detail : out Long_Long_Integer)
    is
-      Bit : constant Bit_Streams.Bit_Result := Bit_Streams.Read_Bit (Bits);
-      Step : constant Jpeglib.Coefficients.Quantized_Coefficient :=
-        Jpeglib.Coefficients.Quantized_Coefficient (Approximation_Scale (Al));
+      use type Bit_Streams.Read_Status;
+      Bit : Natural;
+      Status : Bit_Streams.Read_Status;
    begin
-      if not Results.Succeeded (Bit.Outcome) then
-         return Bit.Outcome;
-      elsif Bit.Value = 1 and then Block (0) mod (2 * Step) < Step then
+      Failure := No_Failure;
+      Source := 0;
+      Detail := 0;
+
+      Bit_Streams.Get_Bits (Bits, 1, Bit, Status);
+      if Status /= Bit_Streams.Read_Ok then
+         Failure := Read_Failure;
+      elsif Bit = 1 and then Block (0) mod (2 * Step) < Step then
          --  The DC point transform is an arithmetic shift of the signed
          --  value (T.81 G.1.2.1), so what the first scan left is the
          --  value rounded down to a multiple of the step, for a negative
@@ -312,134 +249,201 @@ package body Jpeglib.Internal.Coefficients is
          --  which only a corrupt stream sends twice -- stays what it is.
          Block (0) := Block (0) + Step;
       end if;
-
-      return Results.Success;
    exception
       when Constraint_Error =>
-         return Invalid;
-   end Decode_Progressive_DC_Refine;
+         Failure := Invalid_Symbol;
+         Source := 0;
+         Detail := 0;
+   end Decode_DC_Refine_Into;
 
-   function Decode_Progressive_AC_First
+   --  Decode the band Ss .. Se of Block in a first AC scan, or count one
+   --  block off EOB_Run; see Decode_DC_First_Into for Failure, Source and
+   --  Detail.
+   procedure Decode_AC_First_Into
      (Bits : in out Bit_Streams.Bit_Reader;
       AC_Table : Huffman.Compiled_Huffman;
       Ss : Spectral_Selection_Index;
       Se : Spectral_Selection_Index;
       Al : Successive_Approximation_Value;
       Block : in out Jpeglib.Coefficients.DCT_Block;
-      EOB_Run : in out EOB_Run_Count) return Results.Result
+      EOB_Run : in out EOB_Run_Count;
+      Failure : out Block_Failure;
+      Source : out Source_Offset;
+      Detail : out Long_Long_Integer)
    is
-      Symbol_Result : Huffman.Decode_Result;
-      Extended : Bit_Streams.Sign_Extend_Result;
-      EOB_Result : EOB_Run_Result;
+      use type Bit_Streams.Read_Status;
+      Symbol : Byte;
+      Status : Bit_Streams.Read_Status;
+      Value : Bit_Streams.Entropy_Value;
+      Raw : Natural;
       Run : Natural;
       Size : Natural;
+      Last : constant Natural := Natural (Se);
+      Scale : constant Long_Long_Integer := Approximation_Scale (Al);
       K : Natural := Natural (Ss);
-      Natural_Index : Coefficient_Index;
-      Value : Long_Long_Integer;
    begin
+      Failure := No_Failure;
+      Source := 0;
+      Detail := 0;
+
       if Ss = 0 or else Ss > Se then
-         return Invalid (Detail => Long_Long_Integer (Ss));
+         Failure := Invalid_Symbol;
+         Detail := Long_Long_Integer (Ss);
+         return;
       elsif EOB_Run > 0 then
          EOB_Run := EOB_Run - 1;
-         return Results.Success;
+         return;
       end if;
 
-      while K <= Natural (Se) loop
-         Symbol_Result := Huffman.Decode (AC_Table, Bits);
-         if not Results.Succeeded (Symbol_Result.Outcome) then
-            return Symbol_Result.Outcome;
+      while K <= Last loop
+         Huffman.Decode_Symbol (AC_Table, Bits, Symbol, Status);
+         if Status /= Bit_Streams.Read_Ok then
+            Failure := Read_Failure;
+            return;
          end if;
 
-         Run := Natural (Symbol_Result.Symbol) / 16;
-         Size := Natural (Symbol_Result.Symbol) mod 16;
+         Run := Natural (Symbol) / 16;
+         Size := Natural (Symbol) mod 16;
          if Size = 0 then
             if Run = 15 then
                K := K + 16;
-               if K > Natural (Se) + 1 then
-                  return Invalid (Symbol_Result.Source, Long_Long_Integer (K));
+               if K > Last + 1 then
+                  Failure := Invalid_Symbol;
+                  Source := Bit_Streams.Last_Source (Bits);
+                  Detail := Long_Long_Integer (K);
+                  return;
                end if;
             else
-               EOB_Result := Read_EOB_Run (Bits, Run, Symbol_Result.Source);
-               if not Results.Succeeded (EOB_Result.Outcome) then
-                  return EOB_Result.Outcome;
+               --  An end-of-band run of 2 ** Run blocks or more, this one
+               --  among them.
+               Bit_Streams.Get_Bits (Bits, Bit_Streams.Entropy_Category (Run), Raw, Status);
+               if Status /= Bit_Streams.Read_Ok then
+                  Failure := Read_Failure;
+                  return;
                end if;
 
-               EOB_Run := EOB_Result.Value;
-               return Results.Success;
+               EOB_Run := EOB_Run_Count (2 ** Run - 1 + Raw);
+               return;
             end if;
          else
-            if Size > Natural (Bit_Streams.Entropy_Category'Last) then
-               return Invalid (Symbol_Result.Source, Long_Long_Integer (Symbol_Result.Symbol));
-            end if;
-
             K := K + Run;
-            if K > Natural (Se) then
-               return Invalid (Symbol_Result.Source, Long_Long_Integer (K));
+            if K > Last then
+               Failure := Invalid_Symbol;
+               Source := Bit_Streams.Last_Source (Bits);
+               Detail := Long_Long_Integer (K);
+               return;
             end if;
 
-            Extended := Read_Category_Bits (Bits, Bit_Streams.Entropy_Category (Size));
-            if not Results.Succeeded (Extended.Outcome) then
-               return Extended.Outcome;
+            Bit_Streams.Receive_Extend (Bits, Bit_Streams.Entropy_Category (Size), Value, Status);
+            if Status /= Bit_Streams.Read_Ok then
+               Failure := Read_Failure;
+               return;
             end if;
 
-            Natural_Index := Zigzag_To_Natural (Coefficient_Index (K));
-            Value := Long_Long_Integer (Extended.Value) * Approximation_Scale (Al);
-            Block (Natural_Index) := Jpeglib.Coefficients.Quantized_Coefficient (Value);
+            Block (Zigzag_To_Natural (Coefficient_Index (K))) :=
+              Jpeglib.Coefficients.Quantized_Coefficient (Long_Long_Integer (Value) * Scale);
             K := K + 1;
          end if;
       end loop;
-
-      return Results.Success;
    exception
       when Constraint_Error =>
-         return Invalid;
-   end Decode_Progressive_AC_First;
+         Failure := Invalid_Symbol;
+         Source := 0;
+         Detail := 0;
+   end Decode_AC_First_Into;
 
-   function Decode_Progressive_AC_Refine
+   --  Refine the band Ss .. Se of Block in an AC refinement scan; see
+   --  Decode_DC_First_Into for Failure, Source and Detail.
+   procedure Decode_AC_Refine_Into
      (Bits : in out Bit_Streams.Bit_Reader;
       AC_Table : Huffman.Compiled_Huffman;
       Ss : Spectral_Selection_Index;
       Se : Spectral_Selection_Index;
       Al : Successive_Approximation_Value;
       Block : in out Jpeglib.Coefficients.DCT_Block;
-      EOB_Run : in out EOB_Run_Count) return Results.Result
+      EOB_Run : in out EOB_Run_Count;
+      Failure : out Block_Failure;
+      Source : out Source_Offset;
+      Detail : out Long_Long_Integer)
    is
-      Symbol_Result : Huffman.Decode_Result;
-      EOB_Result : EOB_Run_Result;
-      Sign_Bit : Bit_Streams.Bit_Result;
-      Outcome : Results.Result;
+      use type Bit_Streams.Read_Status;
+      Step : constant Jpeglib.Coefficients.Quantized_Coefficient :=
+        Jpeglib.Coefficients.Quantized_Coefficient (Approximation_Scale (Al));
+      Last : constant Natural := Natural (Se);
+      Symbol : Byte;
+      Symbol_Source : Source_Offset;
+      Status : Bit_Streams.Read_Status;
+      Sign_Bit : Natural := 0;
+      Raw : Natural;
       Run : Natural;
       Size : Natural;
       K : Natural := Natural (Ss);
       Zeros_To_Skip : Natural;
       Natural_Index : Coefficient_Index;
-      Step : constant Jpeglib.Coefficients.Quantized_Coefficient :=
-        Jpeglib.Coefficients.Quantized_Coefficient (Approximation_Scale (Al));
+
+      --  Read the correction bit of the coefficient at Index when an
+      --  earlier scan made it nonzero; False when the read fails.
+      function Refine_Nonzero (Index : Coefficient_Index) return Boolean
+      with Inline
+      is
+         Bit : Natural;
+         Bit_Status : Bit_Streams.Read_Status;
+      begin
+         if Block (Index) = 0 then
+            return True;
+         end if;
+
+         Bit_Streams.Get_Bits (Bits, 1, Bit, Bit_Status);
+         if Bit_Status /= Bit_Streams.Read_Ok then
+            Failure := Read_Failure;
+            return False;
+         elsif Bit = 0
+           or else (abs Block (Index) / Step) mod 2 = 1
+         then
+            --  A bit already set is left as it is, as libjpeg leaves it: a
+            --  valid stream never refines a coefficient twice at one bit,
+            --  and a corrupt one that does must not grow a coefficient past
+            --  what the bit can mean.
+            return True;
+         elsif Block (Index) < 0 then
+            Block (Index) := Block (Index) - Step;
+         else
+            Block (Index) := Block (Index) + Step;
+         end if;
+
+         return True;
+      end Refine_Nonzero;
    begin
+      Failure := No_Failure;
+      Source := 0;
+      Detail := 0;
+
       if Ss = 0 or else Ss > Se then
-         return Invalid (Detail => Long_Long_Integer (Ss));
+         Failure := Invalid_Symbol;
+         Detail := Long_Long_Integer (Ss);
+         return;
       elsif EOB_Run > 0 then
-         while K <= Natural (Se) loop
-            Natural_Index := Zigzag_To_Natural (Coefficient_Index (K));
-            Outcome := Refine_Nonzero_AC (Bits, Al, Block, Natural_Index);
-            if not Results.Succeeded (Outcome) then
-               return Outcome;
+         while K <= Last loop
+            if not Refine_Nonzero (Zigzag_To_Natural (Coefficient_Index (K))) then
+               return;
             end if;
             K := K + 1;
          end loop;
 
          EOB_Run := EOB_Run - 1;
-         return Results.Success;
+         return;
       end if;
 
-      while K <= Natural (Se) loop
-         Symbol_Result := Huffman.Decode (AC_Table, Bits);
-         if not Results.Succeeded (Symbol_Result.Outcome) then
-            return Symbol_Result.Outcome;
+      while K <= Last loop
+         Huffman.Decode_Symbol (AC_Table, Bits, Symbol, Status);
+         if Status /= Bit_Streams.Read_Ok then
+            Failure := Read_Failure;
+            return;
          end if;
 
-         Run := Natural (Symbol_Result.Symbol) / 16;
-         Size := Natural (Symbol_Result.Symbol) mod 16;
+         Symbol_Source := Bit_Streams.Last_Source (Bits);
+         Run := Natural (Symbol) / 16;
+         Size := Natural (Symbol) mod 16;
          if Size = 0 then
             if Run = 15 then
                --  A ZRL covers sixteen zero-history coefficients and ends
@@ -451,55 +455,58 @@ package body Jpeglib.Internal.Coefficients is
                --  encoder puts them.
                Zeros_To_Skip := 15;
             else
-               EOB_Result := Read_EOB_Run (Bits, Run, Symbol_Result.Source);
-               if not Results.Succeeded (EOB_Result.Outcome) then
-                  return EOB_Result.Outcome;
+               Bit_Streams.Get_Bits (Bits, Bit_Streams.Entropy_Category (Run), Raw, Status);
+               if Status /= Bit_Streams.Read_Ok then
+                  Failure := Read_Failure;
+                  return;
                end if;
 
-               while K <= Natural (Se) loop
-                  Natural_Index := Zigzag_To_Natural (Coefficient_Index (K));
-                  Outcome := Refine_Nonzero_AC (Bits, Al, Block, Natural_Index);
-                  if not Results.Succeeded (Outcome) then
-                     return Outcome;
+               while K <= Last loop
+                  if not Refine_Nonzero (Zigzag_To_Natural (Coefficient_Index (K))) then
+                     return;
                   end if;
                   K := K + 1;
                end loop;
 
-               EOB_Run := EOB_Result.Value;
-               return Results.Success;
+               EOB_Run := EOB_Run_Count (2 ** Run - 1 + Raw);
+               return;
             end if;
          elsif Size = 1 then
-            Sign_Bit := Bit_Streams.Read_Bit (Bits);
-            if not Results.Succeeded (Sign_Bit.Outcome) then
-               return Sign_Bit.Outcome;
+            Bit_Streams.Get_Bits (Bits, 1, Sign_Bit, Status);
+            if Status /= Bit_Streams.Read_Ok then
+               Failure := Read_Failure;
+               return;
             end if;
 
             Zeros_To_Skip := Run;
          else
-            return Invalid (Symbol_Result.Source, Long_Long_Integer (Symbol_Result.Symbol));
+            Failure := Invalid_Symbol;
+            Source := Symbol_Source;
+            Detail := Long_Long_Integer (Symbol);
+            return;
          end if;
 
          loop
-            if K > Natural (Se) then
-               return Invalid (Symbol_Result.Source, Long_Long_Integer (K));
+            if K > Last then
+               Failure := Invalid_Symbol;
+               Source := Symbol_Source;
+               Detail := Long_Long_Integer (K);
+               return;
             end if;
 
             Natural_Index := Zigzag_To_Natural (Coefficient_Index (K));
             if Block (Natural_Index) = 0 then
                exit when Zeros_To_Skip = 0;
                Zeros_To_Skip := Zeros_To_Skip - 1;
-            else
-               Outcome := Refine_Nonzero_AC (Bits, Al, Block, Natural_Index);
-               if not Results.Succeeded (Outcome) then
-                  return Outcome;
-               end if;
+            elsif not Refine_Nonzero (Natural_Index) then
+               return;
             end if;
 
             K := K + 1;
          end loop;
 
          if Size = 1 then
-            if Sign_Bit.Value = 0 then
+            if Sign_Bit = 0 then
                Block (Natural_Index) := -Step;
             else
                Block (Natural_Index) := Step;
@@ -508,11 +515,78 @@ package body Jpeglib.Internal.Coefficients is
 
          K := K + 1;
       end loop;
-
-      return Results.Success;
    exception
       when Constraint_Error =>
-         return Invalid;
+         Failure := Invalid_Symbol;
+         Source := 0;
+         Detail := 0;
+   end Decode_AC_Refine_Into;
+
+   function Decode_Progressive_DC_First
+     (Bits : in out Bit_Streams.Bit_Reader;
+      DC_Table : Huffman.Compiled_Huffman;
+      Predictor : in out DC_Predictor;
+      Al : Successive_Approximation_Value;
+      Block : in out Jpeglib.Coefficients.DCT_Block) return Results.Result
+   is
+      Failure : Block_Failure;
+      Source : Source_Offset;
+      Detail : Long_Long_Integer;
+   begin
+      Decode_DC_First_Into (Bits, DC_Table, Predictor, Al, Block, Failure, Source, Detail);
+      return
+        (if Failure = No_Failure then Results.Success else Block_Failure_Outcome (Bits, Failure, Source, Detail));
+   end Decode_Progressive_DC_First;
+
+   function Decode_Progressive_DC_Refine
+     (Bits : in out Bit_Streams.Bit_Reader;
+      Al : Successive_Approximation_Value;
+      Block : in out Jpeglib.Coefficients.DCT_Block) return Results.Result
+   is
+      Failure : Block_Failure;
+      Source : Source_Offset;
+      Detail : Long_Long_Integer;
+   begin
+      Decode_DC_Refine_Into
+        (Bits, Jpeglib.Coefficients.Quantized_Coefficient (Approximation_Scale (Al)), Block, Failure, Source, Detail);
+      return
+        (if Failure = No_Failure then Results.Success else Block_Failure_Outcome (Bits, Failure, Source, Detail));
+   end Decode_Progressive_DC_Refine;
+
+   function Decode_Progressive_AC_First
+     (Bits : in out Bit_Streams.Bit_Reader;
+      AC_Table : Huffman.Compiled_Huffman;
+      Ss : Spectral_Selection_Index;
+      Se : Spectral_Selection_Index;
+      Al : Successive_Approximation_Value;
+      Block : in out Jpeglib.Coefficients.DCT_Block;
+      EOB_Run : in out EOB_Run_Count) return Results.Result
+   is
+      Failure : Block_Failure;
+      Source : Source_Offset;
+      Detail : Long_Long_Integer;
+   begin
+      Decode_AC_First_Into (Bits, AC_Table, Ss, Se, Al, Block, EOB_Run, Failure, Source, Detail);
+      return
+        (if Failure = No_Failure then Results.Success else Block_Failure_Outcome (Bits, Failure, Source, Detail));
+   end Decode_Progressive_AC_First;
+
+   function Decode_Progressive_AC_Refine
+     (Bits : in out Bit_Streams.Bit_Reader;
+      AC_Table : Huffman.Compiled_Huffman;
+      Ss : Spectral_Selection_Index;
+      Se : Spectral_Selection_Index;
+      Al : Successive_Approximation_Value;
+      Block : in out Jpeglib.Coefficients.DCT_Block;
+      EOB_Run : in out EOB_Run_Count) return Results.Result
+   is
+      Failure : Block_Failure;
+      Source : Source_Offset;
+      Detail : Long_Long_Integer;
+   begin
+      Decode_AC_Refine_Into (Bits, AC_Table, Ss, Se, Al, Block, EOB_Run, Failure, Source, Detail);
+      return
+        (if Failure = No_Failure then Results.Success else Block_Failure_Outcome (Bits, Failure, Source, Detail));
    end Decode_Progressive_AC_Refine;
 
    type Amplitude_Result is record
@@ -1299,12 +1373,21 @@ package body Jpeglib.Internal.Coefficients is
       Outcome : Results.Result;
       Scan_Component : Scans.Scan_Component;
       Frame_Component : Frames.Frame_Component;
-      AC_Compile : Huffman.Compile_Result;
+      AC_Table : Huffman.Compiled_Huffman;
+      Compiled : Scan_Table_Array;
       Predictors : Predictor_Array := [others => 0];
       EOB_Run : EOB_Run_Count := 0;
       Block_Number : Natural;
       Block_Start : Natural;
       Restart_State : Restarts.Restart_State;
+      Refining : Boolean := False;
+      Ss : Spectral_Selection_Index := 0;
+      Se : Spectral_Selection_Index := 0;
+      Al : Successive_Approximation_Value := 0;
+      Step : Jpeglib.Coefficients.Quantized_Coefficient := 1;
+      Failure : Block_Failure;
+      Source : Source_Offset;
+      Detail : Long_Long_Integer;
 
       function Accept_Restart_When_Due (More_Blocks : Boolean) return Results.Result is
          Marker : Bit_Streams.Entropy_Read_Result;
@@ -1334,45 +1417,83 @@ package body Jpeglib.Internal.Coefficients is
          return Outcome;
       end Accept_Restart_When_Due;
 
-      function Decode_DC_First_Block_Into
-        (Scan_Component : Scans.Scan_Component;
-         Block : in out Jpeglib.Coefficients.DCT_Block) return Results.Result;
+      --  Count the block just decoded off the restart interval, and read
+      --  the restart marker when one is due and More_Blocks follow. False,
+      --  with Outcome set, when either fails.
+      function Advance (More_Blocks : Boolean) return Boolean is
+      begin
+         if Restart = 0 then
+            return True;
+         end if;
 
-      function Decode_DC_First_Block
-        (Scan_Component : Scans.Scan_Component;
-         Block_Number : Natural) return Results.Result
+         Outcome := Restarts.Advance_MCU (Restart_State);
+         if Results.Succeeded (Outcome) then
+            Outcome := Accept_Restart_When_Due (More_Blocks);
+         end if;
+
+         return Results.Succeeded (Outcome);
+      end Advance;
+
+      --  Decode one block of a DC scan, first or refining, into Block. The
+      --  DC table of the scan component at Scan_Index is compiled when its
+      --  first block is decoded and kept for the rest of the scan, as the
+      --  baseline scan keeps its tables. False, with Outcome set, on a
+      --  failure.
+      function Decode_DC_Block
+        (Scan_Index : Component_Index;
+         Item : Scans.Scan_Component;
+         Block : in out Jpeglib.Coefficients.DCT_Block) return Boolean
       is
+         Slot : Scan_Tables renames Compiled (Component_Index'Min (Scan_Index, Compiled'Last));
+      begin
+         if Refining then
+            Decode_DC_Refine_Into (Bits, Step, Block, Failure, Source, Detail);
+         else
+            if not Slot.Compiled or else Scan_Index > Compiled'Last then
+               if not Huffman.Has_Table (Tables, Huffman.DC, Item.DC_Table) then
+                  Outcome := Missing_Table;
+                  return False;
+               end if;
+
+               declare
+                  DC_Compile : constant Huffman.Compile_Result :=
+                    Huffman.Compile (Huffman.Definition (Tables, Huffman.DC, Item.DC_Table));
+               begin
+                  if not Results.Succeeded (DC_Compile.Outcome) then
+                     Outcome := DC_Compile.Outcome;
+                     return False;
+                  end if;
+                  Slot.DC := DC_Compile.Table;
+               end;
+
+               Slot.Compiled := Scan_Index <= Compiled'Last;
+            end if;
+
+            Decode_DC_First_Into (Bits, Slot.DC, Predictors (Item.Frame_Component), Al, Block, Failure, Source, Detail);
+         end if;
+
+         if Failure /= No_Failure then
+            Outcome := Block_Failure_Outcome (Bits, Failure, Source, Detail);
+            return False;
+         end if;
+
+         return True;
+      end Decode_DC_Block;
+
+      --  Decode the block at Block_Number of a DC scan; False, with Outcome
+      --  set, on a failure.
+      function Decode_DC_Block_At
+        (Scan_Index : Component_Index;
+         Item : Scans.Scan_Component;
+         Block_Number : Natural) return Boolean is
       begin
          if Block_Number > Blocks'Last then
-            return Invalid (Detail => Long_Long_Integer (Block_Number));
+            Outcome := Invalid (Detail => Long_Long_Integer (Block_Number));
+            return False;
          end if;
 
-         return Decode_DC_First_Block_Into (Scan_Component, Blocks (Block_Number));
-      end Decode_DC_First_Block;
-
-      function Decode_DC_First_Block_Into
-        (Scan_Component : Scans.Scan_Component;
-         Block : in out Jpeglib.Coefficients.DCT_Block) return Results.Result
-      is
-         Compile : Huffman.Compile_Result;
-      begin
-         if not Huffman.Has_Table (Tables, Huffman.DC, Scan_Component.DC_Table) then
-            return Missing_Table;
-         end if;
-
-         Compile := Huffman.Compile (Huffman.Definition (Tables, Huffman.DC, Scan_Component.DC_Table));
-         if not Results.Succeeded (Compile.Outcome) then
-            return Compile.Outcome;
-         end if;
-
-         return
-           Decode_Progressive_DC_First
-             (Bits,
-             Compile.Table,
-             Predictors (Scan_Component.Frame_Component),
-             Scans.Successive_Low (Scan),
-              Block);
-      end Decode_DC_First_Block_Into;
+         return Decode_DC_Block (Scan_Index, Item, Blocks (Block_Number));
+      end Decode_DC_Block_At;
    begin
       if not Results.Succeeded (Frames.Status (Frame)) then
          Result.Outcome := Frames.Status (Frame);
@@ -1386,10 +1507,19 @@ package body Jpeglib.Internal.Coefficients is
       end if;
 
       Restarts.Configure (Restart_State, Restart);
+      Refining := Scans.Successive_High (Scan) /= 0;
+      Ss := Scans.Spectral_Start (Scan);
+      Se := Scans.Spectral_End (Scan);
+      Al := Scans.Successive_Low (Scan);
+      Step := Jpeglib.Coefficients.Quantized_Coefficient (Approximation_Scale (Al));
 
-      if Scans.Spectral_Start (Scan) = 0
-        and then Scans.Successive_High (Scan) = 0
-      then
+      if Ss = 0 then
+         --  A DC scan, first or refining. A DC refinement scan walks the
+         --  same order as the DC first scan did: one component in block
+         --  order, or several interleaved by MCU with each component's
+         --  sampling factors, the blocks beyond a component's edge read
+         --  and dropped. One code and its bits a block in a first scan,
+         --  one bit in a refinement.
          if Scans.Components (Scan) = 1 then
             Scan_Component := Scans.Component (Scan, 1);
             Frame_Component := Frames.Component (Frame, Scan_Component.Frame_Component);
@@ -1397,24 +1527,16 @@ package body Jpeglib.Internal.Coefficients is
             for Row in 0 .. Natural (Frame_Component.Block_Rows) - 1 loop
                for Column in 0 .. Natural (Frame_Component.Block_Columns) - 1 loop
                   Block_Number := Block_Start + Row * Natural (Frame_Component.Block_Columns) + Column;
-                  Outcome := Decode_DC_First_Block (Scan_Component, Block_Number);
-                  if not Results.Succeeded (Outcome) then
+                  if not Decode_DC_Block_At (1, Scan_Component, Block_Number) then
                      Result.Outcome := Outcome;
                      return Result;
                   end if;
 
                   Result.Blocks_Decoded := Result.Blocks_Decoded + 1;
-                  Outcome := Restarts.Advance_MCU (Restart_State);
-                  if not Results.Succeeded (Outcome) then
-                     Result.Outcome := Outcome;
-                     return Result;
-                  end if;
-
-                  Outcome :=
-                    Accept_Restart_When_Due
+                  if not Advance
                       (Row /= Natural (Frame_Component.Block_Rows) - 1
-                       or else Column /= Natural (Frame_Component.Block_Columns) - 1);
-                  if not Results.Succeeded (Outcome) then
+                       or else Column /= Natural (Frame_Component.Block_Columns) - 1)
+                  then
                      Result.Outcome := Outcome;
                      return Result;
                   end if;
@@ -1440,8 +1562,7 @@ package body Jpeglib.Internal.Coefficients is
                                 and then Column < Natural (Frame_Component.Block_Columns)
                               then
                                  Block_Number := Block_Start + Row * Natural (Frame_Component.Block_Columns) + Column;
-                                 Outcome := Decode_DC_First_Block (Scan_Component, Block_Number);
-                                 if not Results.Succeeded (Outcome) then
+                                 if not Decode_DC_Block_At (Scan_Index, Scan_Component, Block_Number) then
                                     Result.Outcome := Outcome;
                                     return Result;
                                  end if;
@@ -1451,8 +1572,7 @@ package body Jpeglib.Internal.Coefficients is
                                  declare
                                     Dummy_Block : Jpeglib.Coefficients.DCT_Block := [others => 0];
                                  begin
-                                    Outcome := Decode_DC_First_Block_Into (Scan_Component, Dummy_Block);
-                                    if not Results.Succeeded (Outcome) then
+                                    if not Decode_DC_Block (Scan_Index, Scan_Component, Dummy_Block) then
                                        Result.Outcome := Outcome;
                                        return Result;
                                     end if;
@@ -1463,17 +1583,10 @@ package body Jpeglib.Internal.Coefficients is
                      end loop;
                   end loop;
 
-                  Outcome := Restarts.Advance_MCU (Restart_State);
-                  if not Results.Succeeded (Outcome) then
-                     Result.Outcome := Outcome;
-                     return Result;
-                  end if;
-
-                  Outcome :=
-                    Accept_Restart_When_Due
+                  if not Advance
                       (MCU_R_Value /= Frames.MCU_Rows (Frame) - 1
-                       or else MCU_C_Value /= Frames.MCU_Columns (Frame) - 1);
-                  if not Results.Succeeded (Outcome) then
+                       or else MCU_C_Value /= Frames.MCU_Columns (Frame) - 1)
+                  then
                      Result.Outcome := Outcome;
                      return Result;
                   end if;
@@ -1482,190 +1595,60 @@ package body Jpeglib.Internal.Coefficients is
          end if;
 
          return Result;
-      elsif Scans.Spectral_Start (Scan) = 0 then
-         --  A DC refinement scan walks the same order as the DC first scan
-         --  did: one component in block order, or several interleaved by
-         --  MCU with each component's sampling factors, the blocks beyond
-         --  a component's edge read and dropped as they were in the first
-         --  scan. One bit a block either way.
-         if Scans.Components (Scan) = 1 then
-            Scan_Component := Scans.Component (Scan, 1);
-            Frame_Component := Frames.Component (Frame, Scan_Component.Frame_Component);
-            Block_Start := Component_Block_Start (Frame, Scan_Component.Frame_Component, Blocks);
-            for Row in 0 .. Natural (Frame_Component.Block_Rows) - 1 loop
-               for Column in 0 .. Natural (Frame_Component.Block_Columns) - 1 loop
-                  Block_Number := Block_Start + Row * Natural (Frame_Component.Block_Columns) + Column;
-                  if Block_Number > Blocks'Last then
-                     Result.Outcome := Invalid (Detail => Long_Long_Integer (Block_Number));
-                     return Result;
-                  end if;
+      end if;
 
-                  Outcome :=
-                    Decode_Progressive_DC_Refine
-                      (Bits, Scans.Successive_Low (Scan), Blocks (Block_Number));
-                  if not Results.Succeeded (Outcome) then
-                     Result.Outcome := Outcome;
-                     return Result;
-                  end if;
-
-                  Result.Blocks_Decoded := Result.Blocks_Decoded + 1;
-                  Outcome := Restarts.Advance_MCU (Restart_State);
-                  if not Results.Succeeded (Outcome) then
-                     Result.Outcome := Outcome;
-                     return Result;
-                  end if;
-
-                  Outcome :=
-                    Accept_Restart_When_Due
-                      (Row /= Natural (Frame_Component.Block_Rows) - 1
-                       or else Column /= Natural (Frame_Component.Block_Columns) - 1);
-                  if not Results.Succeeded (Outcome) then
-                     Result.Outcome := Outcome;
-                     return Result;
-                  end if;
-               end loop;
-            end loop;
-         else
-            for MCU_R_Value in MCU_Row range 0 .. Frames.MCU_Rows (Frame) - 1 loop
-               for MCU_C_Value in MCU_Column range 0 .. Frames.MCU_Columns (Frame) - 1 loop
-                  for Scan_Index in Component_Index range 1 .. Component_Index (Scans.Components (Scan)) loop
-                     Scan_Component := Scans.Component (Scan, Scan_Index);
-                     Frame_Component := Frames.Component (Frame, Scan_Component.Frame_Component);
-                     Block_Start := Component_Block_Start (Frame, Scan_Component.Frame_Component, Blocks);
-
-                     for V in 0 .. Natural (Frame_Component.Vertical_Sampling) - 1 loop
-                        for H in 0 .. Natural (Frame_Component.Horizontal_Sampling) - 1 loop
-                           declare
-                              Row : constant Natural :=
-                                Natural (MCU_R_Value) * Natural (Frame_Component.Vertical_Sampling) + V;
-                              Column : constant Natural :=
-                                Natural (MCU_C_Value) * Natural (Frame_Component.Horizontal_Sampling) + H;
-                           begin
-                              if Row < Natural (Frame_Component.Block_Rows)
-                                and then Column < Natural (Frame_Component.Block_Columns)
-                              then
-                                 Block_Number := Block_Start + Row * Natural (Frame_Component.Block_Columns) + Column;
-                                 if Block_Number > Blocks'Last then
-                                    Result.Outcome := Invalid (Detail => Long_Long_Integer (Block_Number));
-                                    return Result;
-                                 end if;
-
-                                 Outcome :=
-                                   Decode_Progressive_DC_Refine
-                                     (Bits, Scans.Successive_Low (Scan), Blocks (Block_Number));
-                                 if not Results.Succeeded (Outcome) then
-                                    Result.Outcome := Outcome;
-                                    return Result;
-                                 end if;
-
-                                 Result.Blocks_Decoded := Result.Blocks_Decoded + 1;
-                              else
-                                 declare
-                                    Dummy_Block : Jpeglib.Coefficients.DCT_Block := [others => 0];
-                                 begin
-                                    Outcome :=
-                                      Decode_Progressive_DC_Refine
-                                        (Bits, Scans.Successive_Low (Scan), Dummy_Block);
-                                    if not Results.Succeeded (Outcome) then
-                                       Result.Outcome := Outcome;
-                                       return Result;
-                                    end if;
-                                 end;
-                              end if;
-                           end;
-                        end loop;
-                     end loop;
-                  end loop;
-
-                  Outcome := Restarts.Advance_MCU (Restart_State);
-                  if not Results.Succeeded (Outcome) then
-                     Result.Outcome := Outcome;
-                     return Result;
-                  end if;
-
-                  Outcome :=
-                    Accept_Restart_When_Due
-                      (MCU_R_Value /= Frames.MCU_Rows (Frame) - 1
-                       or else MCU_C_Value /= Frames.MCU_Columns (Frame) - 1);
-                  if not Results.Succeeded (Outcome) then
-                     Result.Outcome := Outcome;
-                     return Result;
-                  end if;
-               end loop;
-            end loop;
-         end if;
-
+      Scan_Component := Scans.Component (Scan, 1);
+      if not Huffman.Has_Table (Tables, Huffman.AC, Scan_Component.AC_Table) then
+         Result.Outcome := Missing_Table;
          return Result;
-      else
-         Scan_Component := Scans.Component (Scan, 1);
-         if not Huffman.Has_Table (Tables, Huffman.AC, Scan_Component.AC_Table) then
-            Result.Outcome := Missing_Table;
-            return Result;
-         end if;
+      end if;
 
-         AC_Compile := Huffman.Compile (Huffman.Definition (Tables, Huffman.AC, Scan_Component.AC_Table));
+      declare
+         AC_Compile : constant Huffman.Compile_Result :=
+           Huffman.Compile (Huffman.Definition (Tables, Huffman.AC, Scan_Component.AC_Table));
+      begin
          if not Results.Succeeded (AC_Compile.Outcome) then
             Result.Outcome := AC_Compile.Outcome;
             return Result;
          end if;
+         AC_Table := AC_Compile.Table;
+      end;
 
-         Frame_Component := Frames.Component (Frame, Scan_Component.Frame_Component);
-         Block_Start := Component_Block_Start (Frame, Scan_Component.Frame_Component, Blocks);
-         for Row in 0 .. Natural (Frame_Component.Block_Rows) - 1 loop
-            for Column in 0 .. Natural (Frame_Component.Block_Columns) - 1 loop
-               Block_Number := Block_Start + Row * Natural (Frame_Component.Block_Columns) + Column;
-               if Block_Number > Blocks'Last then
-                  Result.Outcome := Invalid (Detail => Long_Long_Integer (Block_Number));
-                  return Result;
-               end if;
+      Frame_Component := Frames.Component (Frame, Scan_Component.Frame_Component);
+      Block_Start := Component_Block_Start (Frame, Scan_Component.Frame_Component, Blocks);
+      for Row in 0 .. Natural (Frame_Component.Block_Rows) - 1 loop
+         for Column in 0 .. Natural (Frame_Component.Block_Columns) - 1 loop
+            Block_Number := Block_Start + Row * Natural (Frame_Component.Block_Columns) + Column;
+            if Block_Number > Blocks'Last then
+               Result.Outcome := Invalid (Detail => Long_Long_Integer (Block_Number));
+               return Result;
+            end if;
 
-               if Scans.Successive_High (Scan) = 0 then
-                  Outcome :=
-                    Decode_Progressive_AC_First
-                      (Bits,
-                       AC_Compile.Table,
-                       Scans.Spectral_Start (Scan),
-                       Scans.Spectral_End (Scan),
-                       Scans.Successive_Low (Scan),
-                       Blocks (Block_Number),
-                       EOB_Run);
-               else
-                  Outcome :=
-                    Decode_Progressive_AC_Refine
-                      (Bits,
-                       AC_Compile.Table,
-                       Scans.Spectral_Start (Scan),
-                       Scans.Spectral_End (Scan),
-                       Scans.Successive_Low (Scan),
-                       Blocks (Block_Number),
-                       EOB_Run);
-               end if;
+            if Refining then
+               Decode_AC_Refine_Into
+                 (Bits, AC_Table, Ss, Se, Al, Blocks (Block_Number), EOB_Run, Failure, Source, Detail);
+            else
+               Decode_AC_First_Into
+                 (Bits, AC_Table, Ss, Se, Al, Blocks (Block_Number), EOB_Run, Failure, Source, Detail);
+            end if;
 
-               if not Results.Succeeded (Outcome) then
-                  Result.Outcome := Outcome;
-                  return Result;
-               end if;
+            if Failure /= No_Failure then
+               Result.Outcome := Block_Failure_Outcome (Bits, Failure, Source, Detail);
+               return Result;
+            end if;
 
-               Result.Blocks_Decoded := Result.Blocks_Decoded + 1;
-               Outcome := Restarts.Advance_MCU (Restart_State);
-               if not Results.Succeeded (Outcome) then
-                  Result.Outcome := Outcome;
-                  return Result;
-               end if;
-
-               Outcome :=
-                 Accept_Restart_When_Due
-                   (Row /= Natural (Frame_Component.Block_Rows) - 1
-                    or else Column /= Natural (Frame_Component.Block_Columns) - 1);
-               if not Results.Succeeded (Outcome) then
-                  Result.Outcome := Outcome;
-                  return Result;
-               end if;
-            end loop;
+            Result.Blocks_Decoded := Result.Blocks_Decoded + 1;
+            if not Advance
+                (Row /= Natural (Frame_Component.Block_Rows) - 1
+                 or else Column /= Natural (Frame_Component.Block_Columns) - 1)
+            then
+               Result.Outcome := Outcome;
+               return Result;
+            end if;
          end loop;
+      end loop;
 
-         return Result;
-      end if;
+      return Result;
    exception
       when Constraint_Error =>
          Result.Outcome := Invalid;

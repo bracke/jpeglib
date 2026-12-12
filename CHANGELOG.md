@@ -2,6 +2,13 @@
 
 ## 0.1.0-dev
 
+- Progressive Huffman scans decode through the baseline path's bit buffer
+  and lookahead tables: DC first and refinement scans, AC first and
+  refinement scans, end-of-band runs and correction bits are read several
+  bits at a time with no result record for every bit, symbol and block, and
+  a DC scan compiles each component's table once, not once a block. A
+  2000x2000 progressive 4:2:0 picture decodes in 0.21 s where it took
+  0.85 s; output and failures are unchanged.
 - Decoding from a memory source is cheaper: `Errors.Make` copies its
   identifier from a static table instead of building it through the
   secondary stack, and the entropy reader takes every data byte up to the

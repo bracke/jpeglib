@@ -124,6 +124,20 @@ package Jpeglib.Internal.Bit_Streams is
       Value : out Entropy_Value;
       Status : out Read_Status);
 
+   --  Read Count bits as an unsigned number, the first bit read the most
+   --  significant: what Count calls of Read_Bit give, without a result
+   --  record. Count 0 reads nothing and gives 0. When fewer bits remain it
+   --  fails as Read_Bit fails for the first bit missing.
+   --  @param Reader The bit reader.
+   --  @param Count The number of bits, 0 .. 16.
+   --  @param Value The bits read.
+   --  @param Status Read_Ok, or Read_Failed with Failure set.
+   procedure Get_Bits
+     (Reader : in out Bit_Reader;
+      Count : Entropy_Category;
+      Value : out Natural;
+      Status : out Read_Status);
+
    --  Record a failure found above the bit reader, for Failure to report.
    --  @param Reader The bit reader.
    --  @param Outcome The failure.
