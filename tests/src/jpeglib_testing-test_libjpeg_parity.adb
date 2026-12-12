@@ -22,6 +22,7 @@ package body Jpeglib_Testing.Test_Libjpeg_Parity is
    procedure Decodes_440 (T : in out AUnit.Test_Cases.Test_Case'Class);
    procedure Decodes_444 (T : in out AUnit.Test_Cases.Test_Case'Class);
    procedure Decodes_420_Progressive (T : in out AUnit.Test_Cases.Test_Case'Class);
+   procedure Decodes_420_Progressive_Restart (T : in out AUnit.Test_Cases.Test_Case'Class);
    procedure Replicates_When_Asked (T : in out AUnit.Test_Cases.Test_Case'Class);
 
    overriding function Name (T : Test) return AUnit.Message_String is
@@ -38,6 +39,8 @@ package body Jpeglib_Testing.Test_Libjpeg_Parity is
       Register_Routine (T, Decodes_440'Access, "libjpeg_parity.ycbcr_440");
       Register_Routine (T, Decodes_444'Access, "libjpeg_parity.ycbcr_444");
       Register_Routine (T, Decodes_420_Progressive'Access, "libjpeg_parity.ycbcr_420_progressive");
+      Register_Routine
+        (T, Decodes_420_Progressive_Restart'Access, "libjpeg_parity.ycbcr_420_progressive_restart");
       Register_Routine (T, Replicates_When_Asked'Access, "libjpeg_parity.replicate_samples");
    end Register_Tests;
 
@@ -131,6 +134,18 @@ package body Jpeglib_Testing.Test_Libjpeg_Parity is
    begin
       Assert_Matches_Libjpeg ("ycbcr-420-progressive");
    end Decodes_420_Progressive;
+
+   procedure Decodes_420_Progressive_Restart (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+   begin
+      --  libjpeg's progression with a restart every two MCUs: every scan
+      --  kind -- interleaved DC first and refinement, AC first and AC
+      --  refinement bands -- restarts, so end-of-band runs end at each
+      --  interval. A smooth left part next to a noisy right one gives
+      --  refinement scans end-of-band runs over blocks whose earlier
+      --  coefficients each take a correction bit.
+      Assert_Matches_Libjpeg ("ycbcr-420-progressive-restart");
+   end Decodes_420_Progressive_Restart;
 
    procedure Replicates_When_Asked (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
