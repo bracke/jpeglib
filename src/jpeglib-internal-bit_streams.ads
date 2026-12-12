@@ -42,6 +42,22 @@ package Jpeglib.Internal.Bit_Streams is
    --  @param Reader See package contract for this parameter.
    --  @return Operation result.
    function Read_Byte (Reader : in out Entropy_Reader) return Entropy_Read_Result;
+   --  Take the next entropy-coded data byte as Read_Byte would hand it out,
+   --  reading data bytes ahead as the Huffman fast path does, without a
+   --  result record. When the next item is not a data byte (a marker, the
+   --  end of the input or a failed read) nothing is taken: Read_Byte then
+   --  returns that item. The bytes read ahead never go past a marker, and
+   --  Read_Byte hands them out first, so a scan that ends with Read_Byte
+   --  meets the same items in the same order as one that read byte by byte.
+   --  @param Reader The entropy reader.
+   --  @param Value The data byte; 0 when none was taken.
+   --  @param Source The source offset of the data byte; 0 when none was taken.
+   --  @param Taken Whether a data byte was taken.
+   procedure Take_Data_Byte
+     (Reader : in out Entropy_Reader;
+      Value : out Byte;
+      Source : out Source_Offset;
+      Taken : out Boolean);
    --  Has pending marker.
    --  @param Reader See package contract for this parameter.
    --  @return Operation result.

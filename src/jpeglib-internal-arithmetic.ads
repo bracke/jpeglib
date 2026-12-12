@@ -132,6 +132,33 @@ package Jpeglib.Internal.Arithmetic is
    --  @param Object See package contract for this parameter.
    procedure Reset (Object : in out Decoder);
 
+   --  Have the decoder take its data bytes through Bit_Streams.Take_Data_Byte,
+   --  which reads up to eight of them ahead, instead of one Read_Byte each.
+   --  The decisions, results and failures are the same either way; only the
+   --  source is read further ahead, so enable it only where every later read
+   --  of the scan goes through the same entropy reader. Reset keeps it.
+   --  @param Object The decoder.
+   --  @param Enabled Whether to read ahead.
+   procedure Set_Read_Ahead (Object : in out Decoder; Enabled : Boolean);
+
+   --  Why the last procedure below that gave Read_Failed failed: the
+   --  Outcome the matching function would have returned.
+   --  @param Object The decoder.
+   --  @return The failure.
+   function Failure (Object : Decoder) return Results.Result;
+
+   --  Decode one decision, as Decode_Bit does, without a result record.
+   --  @param Object The decoder.
+   --  @param Bin The probability bin, updated.
+   --  @param Decision The decision decoded; 0 on a failure.
+   --  @param Status Read_Ok, or Read_Failed with Failure set.
+   procedure Decode_Decision
+     (Object : in out Decoder;
+      Bin : in out Probability_Bin;
+      Decision : out Bit_Streams.Bit_Value;
+      Status : out Bit_Streams.Read_Status)
+     with Inline;
+
    --  Reset.
    --  @param Object See package contract for this parameter.
    procedure Reset (Object : in out Encoder);
@@ -162,6 +189,23 @@ package Jpeglib.Internal.Arithmetic is
       Bins : in out Probability_Bin_Array;
       Context : in out DC_Context_Index;
       Conditioning : Conditioning_Value) return DC_Result
+     with Pre => Bins'First <= 0 and then Bins'Last >= 48;
+
+   --  Decode a DC difference, as Decode_DC_Difference does, without a result
+   --  record.
+   --  @param Object The decoder.
+   --  @param Bins The DC statistics bins.
+   --  @param Context The DC context of the component, updated.
+   --  @param Conditioning The DC conditioning value of the table.
+   --  @param Difference The difference decoded; 0 on a failure.
+   --  @param Status Read_Ok, or Read_Failed with Failure set.
+   procedure Decode_DC_Difference_Into
+     (Object : in out Decoder;
+      Bins : in out Probability_Bin_Array;
+      Context : in out DC_Context_Index;
+      Conditioning : Conditioning_Value;
+      Difference : out DC_Difference;
+      Status : out Bit_Streams.Read_Status)
      with Pre => Bins'First <= 0 and then Bins'Last >= 48;
 
    --  Encode dc difference decisions.
@@ -323,6 +367,39 @@ package Jpeglib.Internal.Arithmetic is
                  and then Decoded_Coefficients'First (2) <= Spectral_Start
                  and then Decoded_Coefficients'Last (2) >= Spectral_End;
 
+   --  Decode a block of a first AC scan, as Decode_Progressive_AC_First
+   --  does, without a result record. It writes Block and
+   --  Decoded_Coefficients as the function does, up to a failure.
+   --  @param Object The decoder.
+   --  @param Bins The AC statistics bins.
+   --  @param Fixed_Bin The bin the signs are decoded with.
+   --  @param AC_Conditioning The AC conditioning value of the table.
+   --  @param Spectral_Start The first coefficient of the band, in zigzag order.
+   --  @param Spectral_End The last coefficient of the band, in zigzag order.
+   --  @param Successive_Low The point transform.
+   --  @param Decoded_Coefficients The coefficients decoded so far.
+   --  @param Block_Number The block's row in Decoded_Coefficients.
+   --  @param Block The block.
+   --  @param Status Read_Ok, or Read_Failed with Failure set.
+   procedure Decode_Progressive_AC_First_Into
+     (Object : in out Decoder;
+      Bins : in out Probability_Bin_Array;
+      Fixed_Bin : in out Probability_Bin;
+      AC_Conditioning : Conditioning_Value;
+      Spectral_Start : Coefficient_Index;
+      Spectral_End : Coefficient_Index;
+      Successive_Low : Natural;
+      Decoded_Coefficients : in out Decoded_Coefficient_Map;
+      Block_Number : Positive;
+      Block : in out Jpeglib.Coefficients.DCT_Block;
+      Status : out Bit_Streams.Read_Status)
+     with Pre => Bins'First <= 0 and then Bins'Last >= 245
+                 and then Spectral_Start in 1 .. 63
+                 and then Spectral_End in Spectral_Start .. 63
+                 and then Block_Number in Decoded_Coefficients'Range (1)
+                 and then Decoded_Coefficients'First (2) <= Spectral_Start
+                 and then Decoded_Coefficients'Last (2) >= Spectral_End;
+
    --  Decode progressive ac refine.
    --  @param Object See package contract for this parameter.
    --  @param Bins See package contract for this parameter.
@@ -346,6 +423,39 @@ package Jpeglib.Internal.Arithmetic is
       Decoded_Coefficients : in out Decoded_Coefficient_Map;
       Block_Number : Positive;
       Block : in out Jpeglib.Coefficients.DCT_Block) return Results.Result
+     with Pre => Bins'First <= 0 and then Bins'Last >= 0
+                 and then Spectral_Start in 1 .. 63
+                 and then Spectral_End in Spectral_Start .. 63
+                 and then Block_Number in Decoded_Coefficients'Range (1)
+                 and then Decoded_Coefficients'First (2) <= Spectral_Start
+                 and then Decoded_Coefficients'Last (2) >= Spectral_End;
+
+   --  Decode a block of a refining AC scan, as Decode_Progressive_AC_Refine
+   --  does, without a result record. It writes Block and
+   --  Decoded_Coefficients as the function does, up to a failure.
+   --  @param Object The decoder.
+   --  @param Bins The AC statistics bins.
+   --  @param Fixed_Bin The bin the signs and correction bits are decoded with.
+   --  @param AC_Conditioning The AC conditioning value of the table.
+   --  @param Spectral_Start The first coefficient of the band, in zigzag order.
+   --  @param Spectral_End The last coefficient of the band, in zigzag order.
+   --  @param Successive_Low The point transform.
+   --  @param Decoded_Coefficients The coefficients decoded so far.
+   --  @param Block_Number The block's row in Decoded_Coefficients.
+   --  @param Block The block.
+   --  @param Status Read_Ok, or Read_Failed with Failure set.
+   procedure Decode_Progressive_AC_Refine_Into
+     (Object : in out Decoder;
+      Bins : in out Probability_Bin_Array;
+      Fixed_Bin : in out Probability_Bin;
+      AC_Conditioning : Conditioning_Value;
+      Spectral_Start : Coefficient_Index;
+      Spectral_End : Coefficient_Index;
+      Successive_Low : Natural;
+      Decoded_Coefficients : in out Decoded_Coefficient_Map;
+      Block_Number : Positive;
+      Block : in out Jpeglib.Coefficients.DCT_Block;
+      Status : out Bit_Streams.Read_Status)
      with Pre => Bins'First <= 0 and then Bins'Last >= 0
                  and then Spectral_Start in 1 .. 63
                  and then Spectral_End in Spectral_Start .. 63
@@ -393,6 +503,34 @@ package Jpeglib.Internal.Arithmetic is
      with Pre => DC_Bins'First <= 0 and then DC_Bins'Last >= 48
                  and then AC_Bins'First <= 0 and then AC_Bins'Last >= 245;
 
+   --  Decode a block of a sequential scan, as Decode_Sequential_Block does,
+   --  without a result record. Block is the block the function would return
+   --  on success; Predictor and DC_Context change as the function changes
+   --  them, also on a failure.
+   --  @param Object The decoder.
+   --  @param DC_Bins The DC statistics bins.
+   --  @param AC_Bins The AC statistics bins.
+   --  @param Fixed_Bin The bin the signs are decoded with.
+   --  @param DC_Context The DC context of the component, updated.
+   --  @param Predictor The DC predictor of the component, updated.
+   --  @param DC_Conditioning The DC conditioning value of the table.
+   --  @param AC_Conditioning The AC conditioning value of the table.
+   --  @param Block The block decoded.
+   --  @param Status Read_Ok, or Read_Failed with Failure set.
+   procedure Decode_Sequential_Block_Into
+     (Object : in out Decoder;
+      DC_Bins : in out Probability_Bin_Array;
+      AC_Bins : in out Probability_Bin_Array;
+      Fixed_Bin : in out Probability_Bin;
+      DC_Context : in out DC_Context_Index;
+      Predictor : in out DC_Difference;
+      DC_Conditioning : Conditioning_Value;
+      AC_Conditioning : Conditioning_Value;
+      Block : out Jpeglib.Coefficients.DCT_Block;
+      Status : out Bit_Streams.Read_Status)
+     with Pre => DC_Bins'First <= 0 and then DC_Bins'Last >= 48
+                 and then AC_Bins'First <= 0 and then AC_Bins'Last >= 245;
+
 private
    type Probability_Bin is record
       MPS : Bit_Streams.Bit_Value := 0;
@@ -404,6 +542,11 @@ private
       A : Interfaces.Integer_64 := 0;
       CT : Integer range -17 .. 8 := -16;
       Last_Source : Source_Offset := 0;
+      --  Whether data bytes are taken through Bit_Streams.Take_Data_Byte.
+      Read_Ahead : Boolean := False;
+      --  Why, and where, the last procedure that gave Read_Failed failed.
+      Failure : Results.Result := Results.Success;
+      Failure_Source : Source_Offset := 0;
    end record;
 
    type Encoder (Output : not null access Streams.Destination'Class) is limited record

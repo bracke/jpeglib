@@ -263,6 +263,33 @@ package body Jpeglib.Internal.Bit_Streams is
       return Read_Stream_Byte (Reader);
    end Read_Byte;
 
+   procedure Take_Data_Byte
+     (Reader : in out Entropy_Reader;
+      Value : out Byte;
+      Source : out Source_Offset;
+      Taken : out Boolean)
+   is
+      Position : Byte_Position;
+   begin
+      --  As in Read_Byte, the bits left of a byte partly read are dropped.
+      Reader.Count := Reader.Count - Reader.Count mod 8;
+      if Reader.Count < 8 and then not Reader.Has_Held then
+         Fill (Reader);
+      end if;
+
+      if Reader.Count >= 8 then
+         Position := Reader.Loaded - Byte_Position ((Reader.Count / 8) mod 8);
+         Reader.Count := Reader.Count - 8;
+         Value := Byte (Shift_Right (Reader.Bits, Reader.Count) and 16#FF#);
+         Source := Reader.Sources (Position);
+         Taken := True;
+      else
+         Value := 0;
+         Source := 0;
+         Taken := False;
+      end if;
+   end Take_Data_Byte;
+
    function Has_Pending_Marker (Reader : Entropy_Reader) return Boolean is
    begin
       return Reader.Pending;

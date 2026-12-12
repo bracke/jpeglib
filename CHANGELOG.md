@@ -2,6 +2,14 @@
 
 ## 0.1.0-dev
 
+- Arithmetic-coded scans decode without a result record for every
+  decision, byte and block: the decisions are procedures that build a
+  `Results.Result` only when one fails, the decoder takes its data bytes
+  from the entropy reader's read-ahead buffer (`Bit_Streams.Take_Data_Byte`,
+  new), the scans look up their conditioning values once and skip the
+  restart bookkeeping when there is no restart interval. A 2000x2000 4:2:0
+  picture decodes in 0.34 s sequential (was 1.64 s) and 0.24 s progressive
+  (was 0.95 s); output and failures are unchanged.
 - Progressive Huffman scans decode through the baseline path's bit buffer
   and lookahead tables: DC first and refinement scans, AC first and
   refinement scans, end-of-band runs and correction bits are read several

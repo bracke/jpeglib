@@ -2003,15 +2003,27 @@ package body Jpeglib.Internal.Coefficients is
       DC_Contexts : in out Arithmetic.DC_Context_Array;
       Restart : Restart_Interval := 0) return Scan_Result
    is
+      use type Bit_Streams.Read_Status;
+
+      type Conditioning_Array is array (Component_Index) of Arithmetic.Conditioning_Value;
+      type Scan_Component_Array is array (Component_Index) of Scans.Scan_Component;
+      type Frame_Component_Array is array (Component_Index) of Frames.Frame_Component;
+
       Result : Scan_Result;
       Decoder : Arithmetic.Decoder (Entropy);
       Outcome : Results.Result;
       Scan_Component : Scans.Scan_Component;
       Frame_Component : Frames.Frame_Component;
       Restart_State : Restarts.Restart_State;
-      Block : Arithmetic.Block_Result;
+      Block : Jpeglib.Coefficients.DCT_Block;
+      Status : Bit_Streams.Read_Status;
       Arithmetic_Predictor : Arithmetic.DC_Difference;
       More_Blocks : Boolean;
+      Component_Total : Component_Index;
+      Scan_Components : Scan_Component_Array;
+      Frame_Components : Frame_Component_Array;
+      DC_Conditioning : Conditioning_Array := [others => 0];
+      AC_Conditioning : Conditioning_Array := [others => 0];
 
       function Accept_Restart_When_Due (More_MCUs : Boolean) return Results.Result is
          Marker : Bit_Streams.Entropy_Read_Result;
@@ -2043,6 +2055,57 @@ package body Jpeglib.Internal.Coefficients is
 
          return Outcome;
       end Accept_Restart_When_Due;
+
+      --  Count the MCU just decoded off the restart interval, and read the
+      --  restart marker when one is due and More_MCUs follow. False, with
+      --  Outcome set, when either fails. Without a restart interval both
+      --  succeed and change nothing.
+      function Advance (More_MCUs : Boolean) return Boolean is
+      begin
+         if Restart = 0 then
+            return True;
+         end if;
+
+         Outcome := Restarts.Advance_MCU (Restart_State);
+         if Results.Succeeded (Outcome) then
+            Outcome := Accept_Restart_When_Due (More_MCUs);
+         end if;
+
+         return Results.Succeeded (Outcome);
+      end Advance;
+
+      --  Decode the next block of the component at Scan_Index into
+      --  Blocks (Next_Block). False, with Result.Outcome set, on a failure.
+      function Decode_Block (Scan_Index : Component_Index) return Boolean is
+         Component : constant Component_Index := Scan_Components (Scan_Index).Frame_Component;
+      begin
+         if Next_Block > Blocks'Last then
+            Result.Outcome := Invalid (Detail => Long_Long_Integer (Next_Block));
+            return False;
+         end if;
+
+         Arithmetic_Predictor := Arithmetic.DC_Difference (Predictors (Component));
+         Arithmetic.Decode_Sequential_Block_Into
+           (Decoder,
+            DC_Bins,
+            AC_Bins,
+            Fixed_Bin,
+            DC_Contexts (Component),
+            Arithmetic_Predictor,
+            DC_Conditioning (Scan_Index),
+            AC_Conditioning (Scan_Index),
+            Block,
+            Status);
+         if Status /= Bit_Streams.Read_Ok then
+            Result.Outcome := Arithmetic.Failure (Decoder);
+            return False;
+         end if;
+
+         Blocks (Next_Block) := Block;
+         Predictors (Component) := DC_Predictor (Arithmetic_Predictor);
+         Next_Block := Next_Block + 1;
+         return True;
+      end Decode_Block;
    begin
       if not Results.Succeeded (Frames.Status (Frame)) then
          Result.Outcome := Frames.Status (Frame);
@@ -2055,7 +2118,8 @@ package body Jpeglib.Internal.Coefficients is
          return Result;
       end if;
 
-      for Scan_Index in Component_Index range 1 .. Component_Index (Scans.Components (Scan)) loop
+      Component_Total := Component_Index (Scans.Components (Scan));
+      for Scan_Index in Component_Index range 1 .. Component_Total loop
          Scan_Component := Scans.Component (Scan, Scan_Index);
          if not Arithmetic.Has_Table (Tables, Arithmetic.DC, Scan_Component.DC_Table)
            or else not Arithmetic.Has_Table (Tables, Arithmetic.AC, Scan_Component.AC_Table)
@@ -2065,11 +2129,22 @@ package body Jpeglib.Internal.Coefficients is
          end if;
       end loop;
 
-      Restarts.Configure (Restart_State, Restart);
+      for Scan_Index in Component_Index range 1 .. Component_Total loop
+         Scan_Components (Scan_Index) := Scans.Component (Scan, Scan_Index);
+         Frame_Components (Scan_Index) := Frames.Component (Frame, Scan_Components (Scan_Index).Frame_Component);
+         DC_Conditioning (Scan_Index) :=
+           Arithmetic.Value (Tables, Arithmetic.DC, Scan_Components (Scan_Index).DC_Table);
+         AC_Conditioning (Scan_Index) :=
+           Arithmetic.Value (Tables, Arithmetic.AC, Scan_Components (Scan_Index).AC_Table);
+      end loop;
 
-      if Scans.Components (Scan) = 1 then
-         Scan_Component := Scans.Component (Scan, 1);
-         Frame_Component := Frames.Component (Frame, Scan_Component.Frame_Component);
+      Restarts.Configure (Restart_State, Restart);
+      --  Every read of the scan, the restart markers included, goes through
+      --  Entropy, and the scan ending is read through it too.
+      Arithmetic.Set_Read_Ahead (Decoder, True);
+
+      if Component_Total = 1 then
+         Frame_Component := Frame_Components (1);
          declare
             Padded_Block_Rows : constant Natural :=
               Natural (Frames.MCU_Rows (Frame)) * Natural (Frame_Component.Vertical_Sampling);
@@ -2078,44 +2153,14 @@ package body Jpeglib.Internal.Coefficients is
          begin
          for Row in 1 .. Padded_Block_Rows loop
             for Column in 1 .. Padded_Block_Columns loop
-               if Next_Block > Blocks'Last then
-                  Result.Outcome := Invalid (Detail => Long_Long_Integer (Next_Block));
-                  return Result;
-               end if;
-
-               Arithmetic_Predictor :=
-                 Arithmetic.DC_Difference (Predictors (Scan_Component.Frame_Component));
-               Block :=
-                 Arithmetic.Decode_Sequential_Block
-                   (Decoder,
-                    DC_Bins,
-                    AC_Bins,
-                    Fixed_Bin,
-                    DC_Contexts (Scan_Component.Frame_Component),
-                    Arithmetic_Predictor,
-                    Arithmetic.Value (Tables, Arithmetic.DC, Scan_Component.DC_Table),
-                    Arithmetic.Value (Tables, Arithmetic.AC, Scan_Component.AC_Table));
-               if not Results.Succeeded (Block.Outcome) then
-                  Result.Outcome := Block.Outcome;
-                  return Result;
-               end if;
-
-               Blocks (Next_Block) := Block.Block;
-               Predictors (Scan_Component.Frame_Component) :=
-                 DC_Predictor (Arithmetic_Predictor);
-               Next_Block := Next_Block + 1;
-
-               Outcome := Restarts.Advance_MCU (Restart_State);
-               if not Results.Succeeded (Outcome) then
-                  Result.Outcome := Outcome;
+               if not Decode_Block (1) then
                   return Result;
                end if;
 
                More_Blocks :=
                  Row /= Padded_Block_Rows
                  or else Column /= Padded_Block_Columns;
-               Outcome := Accept_Restart_When_Due (More_Blocks);
-               if not Results.Succeeded (Outcome) then
+               if not Advance (More_Blocks) then
                   Result.Outcome := Outcome;
                   return Result;
                end if;
@@ -2125,51 +2170,19 @@ package body Jpeglib.Internal.Coefficients is
       else
          for MCU_R in 1 .. Natural (Frames.MCU_Rows (Frame)) loop
             for MCU_C in 1 .. Natural (Frames.MCU_Columns (Frame)) loop
-               for Scan_Index in Component_Index range 1 .. Component_Index (Scans.Components (Scan)) loop
-                  Scan_Component := Scans.Component (Scan, Scan_Index);
-                  Frame_Component := Frames.Component (Frame, Scan_Component.Frame_Component);
-                  for V in 1 .. Natural (Frame_Component.Vertical_Sampling) loop
-                     for H in 1 .. Natural (Frame_Component.Horizontal_Sampling) loop
-                        if Next_Block > Blocks'Last then
-                           Result.Outcome := Invalid (Detail => Long_Long_Integer (Next_Block));
+               for Scan_Index in Component_Index range 1 .. Component_Total loop
+                  for V in 1 .. Natural (Frame_Components (Scan_Index).Vertical_Sampling) loop
+                     for H in 1 .. Natural (Frame_Components (Scan_Index).Horizontal_Sampling) loop
+                        if not Decode_Block (Scan_Index) then
                            return Result;
                         end if;
-
-                        Arithmetic_Predictor :=
-                          Arithmetic.DC_Difference (Predictors (Scan_Component.Frame_Component));
-                        Block :=
-                          Arithmetic.Decode_Sequential_Block
-                            (Decoder,
-                             DC_Bins,
-                             AC_Bins,
-                             Fixed_Bin,
-                             DC_Contexts (Scan_Component.Frame_Component),
-                             Arithmetic_Predictor,
-                             Arithmetic.Value (Tables, Arithmetic.DC, Scan_Component.DC_Table),
-                             Arithmetic.Value (Tables, Arithmetic.AC, Scan_Component.AC_Table));
-                        if not Results.Succeeded (Block.Outcome) then
-                           Result.Outcome := Block.Outcome;
-                           return Result;
-                        end if;
-
-                        Blocks (Next_Block) := Block.Block;
-                        Predictors (Scan_Component.Frame_Component) :=
-                          DC_Predictor (Arithmetic_Predictor);
-                        Next_Block := Next_Block + 1;
                      end loop;
                   end loop;
                end loop;
 
-               Outcome := Restarts.Advance_MCU (Restart_State);
-               if not Results.Succeeded (Outcome) then
-                  Result.Outcome := Outcome;
-                  return Result;
-               end if;
-
-               Outcome :=
-                 Accept_Restart_When_Due
-                   (MCU_R /= Natural (Frames.MCU_Rows (Frame)) or else MCU_C /= Natural (Frames.MCU_Columns (Frame)));
-               if not Results.Succeeded (Outcome) then
+               if not Advance
+                   (MCU_R /= Natural (Frames.MCU_Rows (Frame)) or else MCU_C /= Natural (Frames.MCU_Columns (Frame)))
+               then
                   Result.Outcome := Outcome;
                   return Result;
                end if;
@@ -2195,19 +2208,29 @@ package body Jpeglib.Internal.Coefficients is
       Restart : Restart_Interval := 0) return Scan_Result
    is
       use type Arithmetic.DC_Difference;
+      use type Bit_Streams.Read_Status;
+
+      type Natural_By_Component is array (Component_Index) of Natural;
+      type Scan_Component_Array is array (Component_Index) of Scans.Scan_Component;
+      type Frame_Component_Array is array (Component_Index) of Frames.Frame_Component;
 
       Result : Scan_Result;
       Decoder : Arithmetic.Decoder (Entropy);
       Outcome : Results.Result;
       Scan_Component : Scans.Scan_Component;
-      Frame_Component : Frames.Frame_Component;
-      DC : Arithmetic.DC_Result;
+      Status : Bit_Streams.Read_Status;
       Arithmetic_Predictor : Arithmetic.DC_Difference;
+      Difference : Arithmetic.DC_Difference;
       Block_Number : Natural;
       Block_Start : Natural;
       Restart_State : Restarts.Restart_State;
       DC_Refinement_Bin : Arithmetic.Probability_Bin := Arithmetic.Initial_Probability_Bin;
       Fixed_Bin : Arithmetic.Probability_Bin := Arithmetic.Initial_Probability_Bin;
+      Refining : Boolean;
+      Ss : Coefficient_Index;
+      Se : Coefficient_Index;
+      Al : Natural;
+      DC_Scale : Long_Long_Integer;
 
       function Accept_Restart_When_Due (More_Blocks : Boolean) return Results.Result is
          Marker : Bit_Streams.Entropy_Read_Result;
@@ -2241,53 +2264,79 @@ package body Jpeglib.Internal.Coefficients is
          return Outcome;
       end Accept_Restart_When_Due;
 
+      --  Count the block or MCU just decoded off the restart interval, and
+      --  read the restart marker when one is due and More_Blocks follow.
+      --  False, with Outcome set, when either fails. Without a restart
+      --  interval both succeed and change nothing.
+      function Advance (More_Blocks : Boolean) return Boolean is
+      begin
+         if Restart = 0 then
+            return True;
+         end if;
+
+         Outcome := Restarts.Advance_MCU (Restart_State);
+         if Results.Succeeded (Outcome) then
+            Outcome := Accept_Restart_When_Due (More_Blocks);
+         end if;
+
+         return Results.Succeeded (Outcome);
+      end Advance;
+
+      --  The block decoders below return False, with Outcome set, on a
+      --  failure.
+
       function Decode_DC_First_Block
         (Scan_Component : Scans.Scan_Component;
-         Block_Number : Natural) return Results.Result
+         Block_Number : Natural) return Boolean
       is
       begin
          if Block_Number > Blocks'Last then
-            return Invalid (Detail => Long_Long_Integer (Block_Number));
+            Outcome := Invalid (Detail => Long_Long_Integer (Block_Number));
+            return False;
          elsif not Arithmetic.Has_Table (Tables, Arithmetic.DC, Scan_Component.DC_Table) then
-            return Missing_Arithmetic_Table;
+            Outcome := Missing_Arithmetic_Table;
+            return False;
          end if;
 
          Arithmetic_Predictor := Arithmetic.DC_Difference (Predictors (Scan_Component.Frame_Component));
-         DC :=
-           Arithmetic.Decode_DC_Difference
-             (Decoder,
-              DC_Bins,
-              DC_Contexts (Scan_Component.Frame_Component),
-              Arithmetic.Value (Tables, Arithmetic.DC, Scan_Component.DC_Table));
-         if not Results.Succeeded (DC.Outcome) then
-            return DC.Outcome;
+         Arithmetic.Decode_DC_Difference_Into
+           (Decoder,
+            DC_Bins,
+            DC_Contexts (Scan_Component.Frame_Component),
+            Arithmetic.Value (Tables, Arithmetic.DC, Scan_Component.DC_Table),
+            Difference,
+            Status);
+         if Status /= Bit_Streams.Read_Ok then
+            Outcome := Arithmetic.Failure (Decoder);
+            return False;
          end if;
 
-         Arithmetic_Predictor := Arithmetic_Predictor + DC.Difference;
+         Arithmetic_Predictor := Arithmetic_Predictor + Difference;
          Predictors (Scan_Component.Frame_Component) := DC_Predictor (Arithmetic_Predictor);
          Blocks (Block_Number) (0) :=
-           Jpeglib.Coefficients.Quantized_Coefficient
-             (Long_Long_Integer (Arithmetic_Predictor) * Approximation_Scale (Scans.Successive_Low (Scan)));
-         return Results.Success;
+           Jpeglib.Coefficients.Quantized_Coefficient (Long_Long_Integer (Arithmetic_Predictor) * DC_Scale);
+         return True;
       exception
          when Constraint_Error =>
-            return Invalid;
+            Outcome := Invalid;
+            return False;
       end Decode_DC_First_Block;
 
-      function Decode_DC_Refine_Block (Block_Number : Natural) return Results.Result is
-         Decision : Arithmetic.Decision_Result;
+      function Decode_DC_Refine_Block (Block_Number : Natural) return Boolean is
+         Decision : Bit_Streams.Bit_Value;
          Step : constant Jpeglib.Coefficients.Quantized_Coefficient :=
-           Jpeglib.Coefficients.Quantized_Coefficient
-             (Approximation_Scale (Scans.Successive_Low (Scan)));
+           Jpeglib.Coefficients.Quantized_Coefficient (DC_Scale);
       begin
          if Block_Number > Blocks'Last then
-            return Invalid (Detail => Long_Long_Integer (Block_Number));
+            Outcome := Invalid (Detail => Long_Long_Integer (Block_Number));
+            return False;
          end if;
 
-         Decision := Arithmetic.Decode_Bit (Decoder, DC_Refinement_Bin);
-         if not Results.Succeeded (Decision.Outcome) then
-            return Decision.Outcome;
-         elsif Decision.Decision = 1
+         Arithmetic.Decode_Decision (Decoder, DC_Refinement_Bin, Decision, Status);
+         if Status /= Bit_Streams.Read_Ok then
+            Outcome := Arithmetic.Failure (Decoder);
+            return False;
+         elsif Decision = 1
            and then Blocks (Block_Number) (0) mod (2 * Step) < Step
          then
             --  ORed in whatever the sign: the DC point transform is an
@@ -2295,74 +2344,72 @@ package body Jpeglib.Internal.Coefficients is
             Blocks (Block_Number) (0) := Blocks (Block_Number) (0) + Step;
          end if;
 
-         return Results.Success;
+         return True;
       exception
          when Constraint_Error =>
-            return Invalid;
+            Outcome := Invalid;
+            return False;
       end Decode_DC_Refine_Block;
 
       function Decode_DC_Block
         (Scan_Component : Scans.Scan_Component;
-         Block_Number : Natural) return Results.Result
+         Block_Number : Natural) return Boolean
       is
       begin
-         if Scans.Successive_High (Scan) = 0 then
-            return Decode_DC_First_Block (Scan_Component, Block_Number);
-         else
+         if Refining then
             return Decode_DC_Refine_Block (Block_Number);
+         else
+            return Decode_DC_First_Block (Scan_Component, Block_Number);
          end if;
       end Decode_DC_Block;
 
-      function Decode_AC_First_Block
+      function Decode_AC_Block
         (Scan_Component : Scans.Scan_Component;
-         Block_Number : Natural) return Results.Result
+         Block_Number : Natural) return Boolean
       is
       begin
          if Block_Number > Blocks'Last then
-            return Invalid (Detail => Long_Long_Integer (Block_Number));
+            Outcome := Invalid (Detail => Long_Long_Integer (Block_Number));
+            return False;
          elsif not Arithmetic.Has_Table (Tables, Arithmetic.AC, Scan_Component.AC_Table) then
-            return Missing_Arithmetic_Table;
+            Outcome := Missing_Arithmetic_Table;
+            return False;
          end if;
 
-         return
-           Arithmetic.Decode_Progressive_AC_First
-             (Decoder,
-              AC_Bins,
-              Fixed_Bin,
-              Arithmetic.Value (Tables, Arithmetic.AC, Scan_Component.AC_Table),
-              Coefficient_Index (Scans.Spectral_Start (Scan)),
-              Coefficient_Index (Scans.Spectral_End (Scan)),
-              Natural (Scans.Successive_Low (Scan)),
-              Decoded_Coefficients,
-              Positive (Block_Number),
-              Blocks (Block_Number));
-      end Decode_AC_First_Block;
-
-      function Decode_AC_Block
-        (Scan_Component : Scans.Scan_Component;
-         Block_Number : Natural) return Results.Result
-      is
-      begin
-         if Scans.Successive_High (Scan) = 0 then
-            return Decode_AC_First_Block (Scan_Component, Block_Number);
-         elsif Block_Number > Blocks'Last then
-            return Invalid (Detail => Long_Long_Integer (Block_Number));
-         elsif not Arithmetic.Has_Table (Tables, Arithmetic.AC, Scan_Component.AC_Table) then
-            return Missing_Arithmetic_Table;
+         if Refining then
+            Arithmetic.Decode_Progressive_AC_Refine_Into
+              (Decoder,
+               AC_Bins,
+               Fixed_Bin,
+               Arithmetic.Value (Tables, Arithmetic.AC, Scan_Component.AC_Table),
+               Ss,
+               Se,
+               Al,
+               Decoded_Coefficients,
+               Positive (Block_Number),
+               Blocks (Block_Number),
+               Status);
+         else
+            Arithmetic.Decode_Progressive_AC_First_Into
+              (Decoder,
+               AC_Bins,
+               Fixed_Bin,
+               Arithmetic.Value (Tables, Arithmetic.AC, Scan_Component.AC_Table),
+               Ss,
+               Se,
+               Al,
+               Decoded_Coefficients,
+               Positive (Block_Number),
+               Blocks (Block_Number),
+               Status);
          end if;
 
-         return
-           Arithmetic.Decode_Progressive_AC_Refine
-             (Decoder,
-              AC_Bins,
-              Fixed_Bin,
-              Arithmetic.Value (Tables, Arithmetic.AC, Scan_Component.AC_Table),
-              Coefficient_Index (Scans.Spectral_Start (Scan)),
-              Coefficient_Index (Scans.Spectral_End (Scan)),
-              Natural (Scans.Successive_Low (Scan)),
-              Decoded_Coefficients,
-              Positive (Block_Number),
-              Blocks (Block_Number));
+         if Status /= Bit_Streams.Read_Ok then
+            Outcome := Arithmetic.Failure (Decoder);
+            return False;
+         end if;
+
+         return True;
       end Decode_AC_Block;
    begin
       if not Results.Succeeded (Frames.Status (Frame)) then
@@ -2382,10 +2429,17 @@ package body Jpeglib.Internal.Coefficients is
       end if;
 
       Restarts.Configure (Restart_State, Restart);
+      Refining := Scans.Successive_High (Scan) /= 0;
+      Al := Natural (Scans.Successive_Low (Scan));
+      DC_Scale := Approximation_Scale (Scans.Successive_Low (Scan));
+      --  Every read of the scan, the restart markers included, goes through
+      --  Entropy, and the scan ending is read through it too.
+      Arithmetic.Set_Read_Ahead (Decoder, True);
 
       if Scans.Spectral_Start (Scan) /= 0 then
+         Ss := Coefficient_Index (Scans.Spectral_Start (Scan));
+         Se := Coefficient_Index (Scans.Spectral_End (Scan));
          Scan_Component := Scans.Component (Scan, 1);
-         Frame_Component := Frames.Component (Frame, Scan_Component.Frame_Component);
          Block_Start := Padded_Component_Block_Start (Frame, Scan_Component.Frame_Component, Blocks);
          declare
             Padded_Block_Rows : constant Natural :=
@@ -2396,24 +2450,16 @@ package body Jpeglib.Internal.Coefficients is
          for Row in 0 .. Padded_Block_Rows - 1 loop
             for Column in 0 .. Padded_Block_Columns - 1 loop
                Block_Number := Block_Start + Row * Padded_Block_Columns + Column;
-               Outcome := Decode_AC_Block (Scan_Component, Block_Number);
-               if not Results.Succeeded (Outcome) then
+               if not Decode_AC_Block (Scan_Component, Block_Number) then
                   Result.Outcome := Outcome;
                   return Result;
                end if;
 
                Result.Blocks_Decoded := Result.Blocks_Decoded + 1;
-               Outcome := Restarts.Advance_MCU (Restart_State);
-               if not Results.Succeeded (Outcome) then
-                  Result.Outcome := Outcome;
-                  return Result;
-               end if;
-
-               Outcome :=
-                 Accept_Restart_When_Due
+               if not Advance
                    (Row /= Padded_Block_Rows - 1
-                    or else Column /= Padded_Block_Columns - 1);
-               if not Results.Succeeded (Outcome) then
+                    or else Column /= Padded_Block_Columns - 1)
+               then
                   Result.Outcome := Outcome;
                   return Result;
                end if;
@@ -2422,7 +2468,6 @@ package body Jpeglib.Internal.Coefficients is
          end;
       elsif Scans.Components (Scan) = 1 then
          Scan_Component := Scans.Component (Scan, 1);
-         Frame_Component := Frames.Component (Frame, Scan_Component.Frame_Component);
          Block_Start := Padded_Component_Block_Start (Frame, Scan_Component.Frame_Component, Blocks);
          declare
             Padded_Block_Rows : constant Natural :=
@@ -2433,24 +2478,16 @@ package body Jpeglib.Internal.Coefficients is
          for Row in 0 .. Padded_Block_Rows - 1 loop
             for Column in 0 .. Padded_Block_Columns - 1 loop
                Block_Number := Block_Start + Row * Padded_Block_Columns + Column;
-               Outcome := Decode_DC_Block (Scan_Component, Block_Number);
-               if not Results.Succeeded (Outcome) then
+               if not Decode_DC_Block (Scan_Component, Block_Number) then
                   Result.Outcome := Outcome;
                   return Result;
                end if;
 
                Result.Blocks_Decoded := Result.Blocks_Decoded + 1;
-               Outcome := Restarts.Advance_MCU (Restart_State);
-               if not Results.Succeeded (Outcome) then
-                  Result.Outcome := Outcome;
-                  return Result;
-               end if;
-
-               Outcome :=
-                 Accept_Restart_When_Due
+               if not Advance
                    (Row /= Padded_Block_Rows - 1
-                    or else Column /= Padded_Block_Columns - 1);
-               if not Results.Succeeded (Outcome) then
+                    or else Column /= Padded_Block_Columns - 1)
+               then
                   Result.Outcome := Outcome;
                   return Result;
                end if;
@@ -2458,53 +2495,57 @@ package body Jpeglib.Internal.Coefficients is
          end loop;
          end;
       else
-         for MCU_R_Value in MCU_Row range 0 .. Frames.MCU_Rows (Frame) - 1 loop
-            for MCU_C_Value in MCU_Column range 0 .. Frames.MCU_Columns (Frame) - 1 loop
-               for Scan_Index in Component_Index range 1 .. Component_Index (Scans.Components (Scan)) loop
-                  Scan_Component := Scans.Component (Scan, Scan_Index);
-                  Frame_Component := Frames.Component (Frame, Scan_Component.Frame_Component);
-                  Block_Start := Padded_Component_Block_Start (Frame, Scan_Component.Frame_Component, Blocks);
+         declare
+            Component_Total : constant Component_Index := Component_Index (Scans.Components (Scan));
+            Scan_Components : Scan_Component_Array;
+            Frame_Components : Frame_Component_Array;
+            Starts : Natural_By_Component := [others => 0];
+            Columns : Natural_By_Component := [others => 0];
+         begin
+            for Scan_Index in Component_Index range 1 .. Component_Total loop
+               Scan_Components (Scan_Index) := Scans.Component (Scan, Scan_Index);
+               Frame_Components (Scan_Index) :=
+                 Frames.Component (Frame, Scan_Components (Scan_Index).Frame_Component);
+               Starts (Scan_Index) :=
+                 Padded_Component_Block_Start (Frame, Scan_Components (Scan_Index).Frame_Component, Blocks);
+               Columns (Scan_Index) :=
+                 Natural (Frames.Padded_Block_Columns (Frame, Scan_Components (Scan_Index).Frame_Component));
+            end loop;
 
-                  for V in 0 .. Natural (Frame_Component.Vertical_Sampling) - 1 loop
-                     for H in 0 .. Natural (Frame_Component.Horizontal_Sampling) - 1 loop
-                        declare
-                           Row : constant Natural :=
-                             Natural (MCU_R_Value) * Natural (Frame_Component.Vertical_Sampling) + V;
-                           Column : constant Natural :=
-                             Natural (MCU_C_Value) * Natural (Frame_Component.Horizontal_Sampling) + H;
-                        begin
-                           Block_Number :=
-                             Block_Start
-                             + Row * Natural (Frames.Padded_Block_Columns (Frame, Scan_Component.Frame_Component))
-                             + Column;
-                           Outcome := Decode_DC_Block (Scan_Component, Block_Number);
-                           if not Results.Succeeded (Outcome) then
-                              Result.Outcome := Outcome;
-                              return Result;
-                           end if;
+            for MCU_R_Value in MCU_Row range 0 .. Frames.MCU_Rows (Frame) - 1 loop
+               for MCU_C_Value in MCU_Column range 0 .. Frames.MCU_Columns (Frame) - 1 loop
+                  for Scan_Index in Component_Index range 1 .. Component_Total loop
+                     for V in 0 .. Natural (Frame_Components (Scan_Index).Vertical_Sampling) - 1 loop
+                        for H in 0 .. Natural (Frame_Components (Scan_Index).Horizontal_Sampling) - 1 loop
+                           declare
+                              Row : constant Natural :=
+                                Natural (MCU_R_Value) * Natural (Frame_Components (Scan_Index).Vertical_Sampling) + V;
+                              Column : constant Natural :=
+                                Natural (MCU_C_Value) * Natural (Frame_Components (Scan_Index).Horizontal_Sampling)
+                                + H;
+                           begin
+                              Block_Number := Starts (Scan_Index) + Row * Columns (Scan_Index) + Column;
+                              if not Decode_DC_Block (Scan_Components (Scan_Index), Block_Number) then
+                                 Result.Outcome := Outcome;
+                                 return Result;
+                              end if;
 
-                           Result.Blocks_Decoded := Result.Blocks_Decoded + 1;
-                        end;
+                              Result.Blocks_Decoded := Result.Blocks_Decoded + 1;
+                           end;
+                        end loop;
                      end loop;
                   end loop;
+
+                  if not Advance
+                      (MCU_R_Value /= Frames.MCU_Rows (Frame) - 1
+                       or else MCU_C_Value /= Frames.MCU_Columns (Frame) - 1)
+                  then
+                     Result.Outcome := Outcome;
+                     return Result;
+                  end if;
                end loop;
-
-               Outcome := Restarts.Advance_MCU (Restart_State);
-               if not Results.Succeeded (Outcome) then
-                  Result.Outcome := Outcome;
-                  return Result;
-               end if;
-
-               Outcome :=
-                 Accept_Restart_When_Due
-                   (MCU_R_Value /= Frames.MCU_Rows (Frame) - 1
-                    or else MCU_C_Value /= Frames.MCU_Columns (Frame) - 1);
-               if not Results.Succeeded (Outcome) then
-                  Result.Outcome := Outcome;
-                  return Result;
-               end if;
             end loop;
-         end loop;
+         end;
       end if;
 
       return Result;
