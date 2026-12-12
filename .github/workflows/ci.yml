@@ -15,10 +15,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Match hostkit's supported runner set. macos-15-intel is deliberate:
-        # gnat_native=15.2.1 is pinned through Alire and is not available for
-        # the arm64 macOS runner.
-        os: [ubuntu-latest, macos-15-intel, windows-latest]
+        # macOS runs on Apple silicon (macos-latest): Homebrew no longer bottles
+        # ffmpeg's and imagemagick's dependencies for Intel, so macos-15-intel
+        # compiled them for the whole hour and timed out before any jpeglib
+        # step. gnat_native=15.2.1 has no aarch64-darwin build, so that job
+        # uses 15.3.1 (jpeglib itself asks only for ^15), as zlib's does.
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        include:
+          - os: ubuntu-latest
+            toolchain: gnat_native=15.2.1 gprbuild=25.0.1
+          - os: windows-latest
+            toolchain: gnat_native=15.2.1 gprbuild=25.0.1
+          - os: macos-latest
+            toolchain: gnat_native=15.3.1 gprbuild=25.0.1
     steps:
       - name: Check out jpeglib
         uses: actions/checkout@v7
@@ -30,10 +39,27 @@ jobs:
         with:
           root: jpeglib
 
+      - name: Pin the Apple silicon toolchain in this checkout (macOS)
+        # The sibling crates pin gnat_native =15.2.1, which this runner cannot
+        # have; this job's copies pin 15.3.1 instead. GCC otherwise links
+        # against the Command Line Tools SDK, whose stubs name architectures
+        # the selected Xcode's ld does not know: use that Xcode's SDK.
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          find . -name alire.toml -not -path "*/alire/*" -print0 |
+            xargs -0 grep -l 'gnat_native = "=15.2.1"' |
+            while read -r manifest; do
+              sed -i '' 's/gnat_native = "=15.2.1"/gnat_native = "=15.3.1"/' "$manifest"
+              echo "pinned 15.3.1 in $manifest"
+            done
+          echo "SDKROOT=$(xcrun --sdk macosx --show-sdk-path)" >> "$GITHUB_ENV"
+
       - name: Set up Alire
         uses: alire-project/setup-alire@v6
         with:
-          toolchain: gnat_native=15.2.1 gprbuild=25.0.1
+          toolchain: ${{ matrix.toolchain }}
 
       - name: Raise Alire solver timeout so slow runners get a complete solution
         shell: bash
