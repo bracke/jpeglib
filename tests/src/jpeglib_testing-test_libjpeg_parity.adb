@@ -24,6 +24,12 @@ package body Jpeglib_Testing.Test_Libjpeg_Parity is
    procedure Decodes_420_Progressive (T : in out AUnit.Test_Cases.Test_Case'Class);
    procedure Decodes_420_Progressive_Restart (T : in out AUnit.Test_Cases.Test_Case'Class);
    procedure Decodes_Large_Progressive (T : in out AUnit.Test_Cases.Test_Case'Class);
+   procedure Decodes_420_Arithmetic (T : in out AUnit.Test_Cases.Test_Case'Class);
+   procedure Decodes_420_Arithmetic_Without_DAC (T : in out AUnit.Test_Cases.Test_Case'Class);
+   procedure Decodes_420_Arithmetic_Separate_Scans (T : in out AUnit.Test_Cases.Test_Case'Class);
+   procedure Decodes_420_Progressive_Arithmetic (T : in out AUnit.Test_Cases.Test_Case'Class);
+   procedure Decodes_420_Progressive_Restart_Arithmetic (T : in out AUnit.Test_Cases.Test_Case'Class);
+   procedure Decodes_420_Progressive_Jpeglib_Arithmetic (T : in out AUnit.Test_Cases.Test_Case'Class);
    procedure Replicates_When_Asked (T : in out AUnit.Test_Cases.Test_Case'Class);
 
    overriding function Name (T : Test) return AUnit.Message_String is
@@ -44,6 +50,20 @@ package body Jpeglib_Testing.Test_Libjpeg_Parity is
         (T, Decodes_420_Progressive_Restart'Access, "libjpeg_parity.ycbcr_420_progressive_restart");
       Register_Routine
         (T, Decodes_Large_Progressive'Access, "libjpeg_parity.ycbcr_420_progressive_12_megapixel");
+      Register_Routine (T, Decodes_420_Arithmetic'Access, "libjpeg_parity.ycbcr_420_arithmetic");
+      Register_Routine (T, Decodes_420_Arithmetic_Without_DAC'Access, "libjpeg_parity.ycbcr_420_arithmetic_no_dac");
+      Register_Routine
+        (T, Decodes_420_Arithmetic_Separate_Scans'Access, "libjpeg_parity.ycbcr_420_arithmetic_separate_scans_restart");
+      Register_Routine
+        (T, Decodes_420_Progressive_Arithmetic'Access, "libjpeg_parity.ycbcr_420_progressive_arithmetic");
+      Register_Routine
+        (T,
+         Decodes_420_Progressive_Restart_Arithmetic'Access,
+         "libjpeg_parity.ycbcr_420_progressive_restart_arithmetic");
+      Register_Routine
+        (T,
+         Decodes_420_Progressive_Jpeglib_Arithmetic'Access,
+         "libjpeg_parity.ycbcr_420_progressive_restart_jpeglib_arithmetic");
       Register_Routine (T, Replicates_When_Asked'Access, "libjpeg_parity.replicate_samples");
    end Register_Tests;
 
@@ -90,9 +110,9 @@ package body Jpeglib_Testing.Test_Libjpeg_Parity is
    end Decode;
 
    --  Decode Stem.jpg with the default options and require every sample to
-   --  be the one libjpeg decoded, in Stem.rgb.
-   procedure Assert_Matches_Libjpeg (Stem : String) is
-      Expected : constant Jpeglib.Streams.Byte_Array := Fixture_Bytes (Stem & ".rgb");
+   --  be the one libjpeg decoded, in Expected_Stem.rgb.
+   procedure Assert_Matches_Libjpeg (Stem : String; Expected_Stem : String) is
+      Expected : constant Jpeglib.Streams.Byte_Array := Fixture_Bytes (Expected_Stem & ".rgb");
       Actual : constant Jpeglib.Streams.Byte_Array :=
         Decode (Stem, Jpeglib.Decoding.Options'(others => <>).Upsampling);
    begin
@@ -106,6 +126,12 @@ package body Jpeglib_Testing.Test_Libjpeg_Parity is
                & ", libjpeg" & Jpeglib.Byte'Image (Expected (Index)));
          end if;
       end loop;
+   end Assert_Matches_Libjpeg;
+
+   --  As above, against libjpeg's samples in Stem.rgb.
+   procedure Assert_Matches_Libjpeg (Stem : String) is
+   begin
+      Assert_Matches_Libjpeg (Stem, Stem);
    end Assert_Matches_Libjpeg;
 
    procedure Decodes_420 (T : in out AUnit.Test_Cases.Test_Case'Class) is
@@ -150,6 +176,58 @@ package body Jpeglib_Testing.Test_Libjpeg_Parity is
       Assert_Matches_Libjpeg ("ycbcr-420-progressive-restart");
    end Decodes_420_Progressive_Restart;
 
+   --  The arithmetic-coded pictures below are libjpeg-turbo's lossless
+   --  transcodes (jpegtran -arithmetic) of the Huffman ones, so they decode
+   --  to the same samples.
+
+   procedure Decodes_420_Arithmetic (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+   begin
+      Assert_Matches_Libjpeg ("ycbcr-420-arithmetic", "ycbcr-420");
+   end Decodes_420_Arithmetic;
+
+   procedure Decodes_420_Arithmetic_Without_DAC (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+   begin
+      --  The same picture with its DAC segment taken out: the tables take
+      --  T.81's default conditioning, which that segment restated.
+      Assert_Matches_Libjpeg ("ycbcr-420-arithmetic-no-dac", "ycbcr-420");
+   end Decodes_420_Arithmetic_Without_DAC;
+
+   procedure Decodes_420_Arithmetic_Separate_Scans (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+   begin
+      --  A sequential scan per component with a restart every three
+      --  blocks: the luma scan covers the blocks the samples reach, not
+      --  the MCUs' padding.
+      Assert_Matches_Libjpeg ("ycbcr-420-separate-arithmetic", "ycbcr-420");
+   end Decodes_420_Arithmetic_Separate_Scans;
+
+   procedure Decodes_420_Progressive_Arithmetic (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+   begin
+      --  libjpeg's progression: DC first and refinement, AC first and
+      --  refinement bands, each table's statistics starting afresh.
+      Assert_Matches_Libjpeg ("ycbcr-420-progressive-arithmetic", "ycbcr-420-progressive");
+   end Decodes_420_Progressive_Arithmetic;
+
+   procedure Decodes_420_Progressive_Restart_Arithmetic (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+   begin
+      --  The same progression with a restart every two MCUs.
+      Assert_Matches_Libjpeg
+        ("ycbcr-420-progressive-restart-arithmetic", "ycbcr-420-progressive-restart");
+   end Decodes_420_Progressive_Restart_Arithmetic;
+
+   procedure Decodes_420_Progressive_Jpeglib_Arithmetic (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+   begin
+      --  jpeglib's own arithmetic-coded progression, a scan per component
+      --  with a restart every three blocks and DC conditioning L = 5,
+      --  U = 10: libjpeg decoded it to the samples in the .rgb.
+      Assert_Matches_Libjpeg ("ycbcr-420-progressive-restart-jpeglib-arithmetic");
+   end Decodes_420_Progressive_Jpeglib_Arithmetic;
+
    procedure Decodes_Large_Progressive (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
       Large_Width : constant := 4000;
@@ -172,7 +250,8 @@ package body Jpeglib_Testing.Test_Libjpeg_Parity is
          (2600, 2100, 130, 102, 142)];
       Storage : aliased constant Jpeglib.Streams.Byte_Array :=
         Fixture_Bytes ("ycbcr-420-progressive-4000x3000.jpg");
-      Pixels : constant Jpeglib.Streams.Byte_Array_Access := new Jpeglib.Streams.Byte_Array'(1 .. Large_Width * Large_Height * 3 => 0);
+      Pixels : constant Jpeglib.Streams.Byte_Array_Access :=
+        new Jpeglib.Streams.Byte_Array'(1 .. Large_Width * Large_Height * 3 => 0);
       Outcome : Jpeglib.Results.Result;
       Raised : Boolean := False;
 
