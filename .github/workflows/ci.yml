@@ -72,12 +72,18 @@ jobs:
           # The committed locks name gnat_native 15.2.1; on macOS this job has
           # 15.3.1, and alr crashes redeploying the missing 15.2.1 ("Container
           # is empty"), so there the locks are solved afresh instead.
+          # Without a lock gnat_native is not yet in the solution, so
+          # "update gnat_native" refuses it: there a full update solves.
           if [ "$RUNNER_OS" = "macOS" ]; then
             rm -f alire/alire.lock tests/alire/alire.lock
+            alr --non-interactive update
+            cd tests
+            alr --non-interactive update
+          else
+            alr --non-interactive update gnat_native
+            cd tests
+            alr --non-interactive update gnat_native
           fi
-          alr --non-interactive update gnat_native
-          cd tests
-          alr --non-interactive update gnat_native
 
       - name: Install Linux workflow dependencies
         if: runner.os == 'Linux'
