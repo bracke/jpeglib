@@ -2,6 +2,16 @@
 
 ## 0.1.0-dev
 
+- Subsampled components are upsampled with libjpeg's fancy upsampling by
+  default: the triangle filter of `jdsample.c` for h2v1, h2v2 and h1v2
+  components, where each sample used to be repeated. Pictures with hard
+  colour edges differed from libjpeg by up to 84 levels; with the integer
+  IDCT, baseline and progressive 4:2:0, 4:2:2, 4:4:0 and 4:4:4 pictures now
+  decode to exactly libjpeg-turbo's pixels, which the new
+  `tests/fixtures/libjpeg` fixtures pin. `Decoding.Options.Upsampling`
+  (`Fancy_Upsampling`, the default, or `Replicate_Samples`) selects the
+  method. The output stage also upsamples a whole row at a time instead of
+  mapping every pixel of every component through the frame.
 - Entropy-coded data is read ahead into a 64-bit bit buffer, up to the next
   marker and never past it, and a Huffman code of up to eight bits is decoded
   with one lookup in a 256-entry table built when the table is compiled.

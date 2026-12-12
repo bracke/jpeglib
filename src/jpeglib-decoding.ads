@@ -22,6 +22,13 @@ package Jpeglib.Decoding is
       Finalized);
 
    type IDCT_Scaling_Mode is (Full_Size, Half_Size, Quarter_Size, Eighth_Size);
+   --  How Decode_Image brings a subsampled component up to the picture's
+   --  resolution. Fancy_Upsampling is libjpeg's default (do_fancy_upsampling):
+   --  a triangle filter for components at half the horizontal rate, half
+   --  both rates or half the vertical rate, so a subsampled picture decodes
+   --  as libjpeg decodes it. Replicate_Samples repeats each sample, the
+   --  cheaper method libjpeg uses when fancy upsampling is turned off.
+   type Upsampling_Method is (Fancy_Upsampling, Replicate_Samples);
    --  Raw component output precision handling. Byte-oriented image decode always
    --  returns public image formats, but Decode_Raw_Components can either scale,
    --  clamp, preserve, or reject source/output precision mismatches.
@@ -52,6 +59,9 @@ package Jpeglib.Decoding is
       --  reports the inferred model.
       Color_Model : Encoded_Color_Model := Unknown;
       IDCT_Scaling : IDCT_Scaling_Mode := Full_Size;
+      --  The upsampling of subsampled components in Decode_Image. Raw
+      --  component and coefficient decode are not upsampled.
+      Upsampling : Upsampling_Method := Fancy_Upsampling;
       Output_Format : Images.Pixel_Format := Images.RGB_24;
       Alpha_Fill : Byte := 255;
       --  Requested raw output precision when Raw_Precision does not preserve

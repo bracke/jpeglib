@@ -16,6 +16,7 @@ with Jpeglib.Internal.Sampling;
 with Jpeglib.Internal.Scans;
 with Jpeglib.Internal.Segments;
 with Jpeglib.Internal.Transforms;
+with Jpeglib.Internal.Upsampling;
 with Jpeglib.Internal.Huffman_Heap;
 
 package body Jpeglib.Decoding is
@@ -2144,6 +2145,11 @@ package body Jpeglib.Decoding is
          return Results.Success;
       end Missing_Quantization_Table;
 
+      function Upsampling_Method return Internal.Upsampling.Method is
+        (case Object.Decode_Options.Upsampling is
+            when Fancy_Upsampling => Internal.Upsampling.Fancy,
+            when Replicate_Samples => Internal.Upsampling.Replicate);
+
       function Reduction_Factor return Natural is
       begin
          case Object.Decode_Options.IDCT_Scaling is
@@ -2732,142 +2738,62 @@ package body Jpeglib.Decoding is
                   end if;
                end;
             end loop;
-         elsif Header_Color_Model in YCbCr | RGB and then Can_Write_Direct_Output_Rows (Width, Height) then
-            for Row in Natural range 0 .. Height - 1 loop
-               declare
-                  C1_Row : Jpeglib.Streams.Byte_Array (1 .. Width);
-                  C2_Row : Jpeglib.Streams.Byte_Array (1 .. Width);
-                  C3_Row : Jpeglib.Streams.Byte_Array (1 .. Width);
-                  Written : Natural;
-               begin
-                  for Column in Natural range 0 .. Width - 1 loop
-                     declare
-                        C1_C : constant Natural :=
-                          Natural
-                            (Internal.Sampling.Component_Column_For_Image
-                               (Header.Frame, 1, Internal.Sampling.Sample_Column (Column)));
-                        C1_R : constant Natural :=
-                          Natural
-                            (Internal.Sampling.Component_Row_For_Image
-                               (Header.Frame, 1, Internal.Sampling.Sample_Row (Row)));
-                        C2_C : constant Natural :=
-                          Natural
-                            (Internal.Sampling.Component_Column_For_Image
-                               (Header.Frame, 2, Internal.Sampling.Sample_Column (Column)));
-                        C2_R : constant Natural :=
-                          Natural
-                            (Internal.Sampling.Component_Row_For_Image
-                               (Header.Frame, 2, Internal.Sampling.Sample_Row (Row)));
-                        C3_C : constant Natural :=
-                          Natural
-                            (Internal.Sampling.Component_Column_For_Image
-                               (Header.Frame, 3, Internal.Sampling.Sample_Column (Column)));
-                        C3_R : constant Natural :=
-                          Natural
-                            (Internal.Sampling.Component_Row_For_Image
-                               (Header.Frame, 3, Internal.Sampling.Sample_Row (Row)));
-                     begin
-                        C1_Row (C1_Row'First + Column) :=
-                          C1_Plane (C1_Plane'First + C1_R * Natural (C1_Component.Component_Width) + C1_C);
-                        C2_Row (C2_Row'First + Column) :=
-                          C2_Plane (C2_Plane'First + C2_R * Natural (C2_Component.Component_Width) + C2_C);
-                        C3_Row (C3_Row'First + Column) :=
-                          C3_Plane (C3_Plane'First + C3_R * Natural (C3_Component.Component_Width) + C3_C);
-                     end;
-                  end loop;
-
-                  if Header_Color_Model = YCbCr then
-                     Internal.Colors.Write_YCbCr_Row
-                       (Output,
-                        Row,
-                        C1_Row,
-                        C2_Row,
-                        C3_Row,
-                        0,
-                        Width,
-                        Object.Decode_Options.Alpha_Fill,
-                        Written);
-                  else
-                     Internal.Colors.Write_RGB_Row
-                       (Output,
-                        Row,
-                        C1_Row,
-                        C2_Row,
-                        C3_Row,
-                        0,
-                        Width,
-                        Object.Decode_Options.Alpha_Fill,
-                        Written);
-                  end if;
-
-                  if Written /= Width then
-                     for Column in Natural range 0 .. Width - 1 loop
-                        if Header_Color_Model = YCbCr then
-                           Write_YCbCr_Pixel
-                             (Column,
-                              Row,
-                              C1_Row (C1_Row'First + Column),
-                              C2_Row (C2_Row'First + Column),
-                              C3_Row (C3_Row'First + Column));
-                        else
-                           Write_RGB_Pixel
-                             (Column,
-                              Row,
-                              C1_Row (C1_Row'First + Column),
-                              C2_Row (C2_Row'First + Column),
-                              C3_Row (C3_Row'First + Column));
-                        end if;
-                     end loop;
-                  end if;
-               end;
-            end loop;
          else
-            for Row in Natural range 0 .. Height - 1 loop
-               for Column in Natural range 0 .. Width - 1 loop
-                  declare
-                     C1_C : constant Natural :=
-                       Natural
-                         (Internal.Sampling.Component_Column_For_Image
-                            (Header.Frame, 1, Internal.Sampling.Sample_Column (Column)));
-                     C1_R : constant Natural :=
-                       Natural
-                         (Internal.Sampling.Component_Row_For_Image
-                            (Header.Frame, 1, Internal.Sampling.Sample_Row (Row)));
-                     C2_C : constant Natural :=
-                       Natural
-                         (Internal.Sampling.Component_Column_For_Image
-                            (Header.Frame, 2, Internal.Sampling.Sample_Column (Column)));
-                     C2_R : constant Natural :=
-                       Natural
-                         (Internal.Sampling.Component_Row_For_Image
-                            (Header.Frame, 2, Internal.Sampling.Sample_Row (Row)));
-                     C3_C : constant Natural :=
-                       Natural
-                         (Internal.Sampling.Component_Column_For_Image
-                            (Header.Frame, 3, Internal.Sampling.Sample_Column (Column)));
-                     C3_R : constant Natural :=
-                       Natural
-                         (Internal.Sampling.Component_Row_For_Image
-                            (Header.Frame, 3, Internal.Sampling.Sample_Row (Row)));
-                  begin
-                     if Header_Color_Model = YCbCr then
-                        Write_YCbCr_Pixel
-                          (Column,
-                           Row,
-                           C1_Plane (C1_Plane'First + C1_R * Natural (C1_Component.Component_Width) + C1_C),
-                           C2_Plane (C2_Plane'First + C2_R * Natural (C2_Component.Component_Width) + C2_C),
-                           C3_Plane (C3_Plane'First + C3_R * Natural (C3_Component.Component_Width) + C3_C));
-                     else
-                        Write_RGB_Pixel
-                          (Column,
-                           Row,
-                           C1_Plane (C1_Plane'First + C1_R * Natural (C1_Component.Component_Width) + C1_C),
-                           C2_Plane (C2_Plane'First + C2_R * Natural (C2_Component.Component_Width) + C2_C),
-                           C3_Plane (C3_Plane'First + C3_R * Natural (C3_Component.Component_Width) + C3_C));
+            --  Subsampled components, or output the direct row writers do
+            --  not take: upsample each component to a picture row, then
+            --  convert the row or, reduced or oriented, write its pixels.
+            declare
+               Method : constant Internal.Upsampling.Method := Upsampling_Method;
+               C1_Geometry : constant Internal.Upsampling.Component_Geometry :=
+                 Internal.Upsampling.Geometry (Header.Frame, 1, Method);
+               C2_Geometry : constant Internal.Upsampling.Component_Geometry :=
+                 Internal.Upsampling.Geometry (Header.Frame, 2, Method);
+               C3_Geometry : constant Internal.Upsampling.Component_Geometry :=
+                 Internal.Upsampling.Geometry (Header.Frame, 3, Method);
+               Direct : constant Boolean :=
+                 Header_Color_Model in YCbCr | RGB and then Can_Write_Direct_Output_Rows (Width, Height);
+               C1_Row : Jpeglib.Streams.Byte_Array (1 .. Width);
+               C2_Row : Jpeglib.Streams.Byte_Array (1 .. Width);
+               C3_Row : Jpeglib.Streams.Byte_Array (1 .. Width);
+               Written : Natural;
+            begin
+               for Row in Natural range 0 .. Height - 1 loop
+                  if Direct or else Row mod Reduction_Factor = 0 then
+                     Internal.Upsampling.Upsample_Row (C1_Geometry, C1_Plane, Row, C1_Row);
+                     Internal.Upsampling.Upsample_Row (C2_Geometry, C2_Plane, Row, C2_Row);
+                     Internal.Upsampling.Upsample_Row (C3_Geometry, C3_Plane, Row, C3_Row);
+
+                     Written := 0;
+                     if Direct and then Header_Color_Model = YCbCr then
+                        Internal.Colors.Write_YCbCr_Row
+                          (Output, Row, C1_Row, C2_Row, C3_Row, 0, Width, Object.Decode_Options.Alpha_Fill, Written);
+                     elsif Direct then
+                        Internal.Colors.Write_RGB_Row
+                          (Output, Row, C1_Row, C2_Row, C3_Row, 0, Width, Object.Decode_Options.Alpha_Fill, Written);
                      end if;
-                  end;
+
+                     if Written /= Width then
+                        for Column in Natural range 0 .. Width - 1 loop
+                           if Header_Color_Model = YCbCr then
+                              Write_YCbCr_Pixel
+                                (Column,
+                                 Row,
+                                 C1_Row (C1_Row'First + Column),
+                                 C2_Row (C2_Row'First + Column),
+                                 C3_Row (C3_Row'First + Column));
+                           else
+                              Write_RGB_Pixel
+                                (Column,
+                                 Row,
+                                 C1_Row (C1_Row'First + Column),
+                                 C2_Row (C2_Row'First + Column),
+                                 C3_Row (C3_Row'First + Column));
+                           end if;
+                        end loop;
+                     end if;
+                  end if;
                end loop;
-            end loop;
+            end;
          end if;
       end Write_Three_Component_Blocks;
 
@@ -3789,59 +3715,27 @@ package body Jpeglib.Decoding is
                      end;
                   end loop;
                elsif Header_Color_Model in CMYK | YCCK and then Can_Write_Direct_Output_Rows (Width, Height) then
-                  for Row in Natural range 0 .. Height - 1 loop
-                     declare
-                        C_Row : Jpeglib.Streams.Byte_Array (1 .. Width);
-                        M_Row : Jpeglib.Streams.Byte_Array (1 .. Width);
-                        Y_Row : Jpeglib.Streams.Byte_Array (1 .. Width);
-                        K_Row : Jpeglib.Streams.Byte_Array (1 .. Width);
-                        Written : Natural;
-                     begin
-                        for Column in Natural range 0 .. Width - 1 loop
-                           declare
-                              C_C : constant Natural :=
-                                Natural
-                                  (Internal.Sampling.Component_Column_For_Image
-                                     (Header.Frame, 1, Internal.Sampling.Sample_Column (Column)));
-                              C_R : constant Natural :=
-                                Natural
-                                  (Internal.Sampling.Component_Row_For_Image
-                                     (Header.Frame, 1, Internal.Sampling.Sample_Row (Row)));
-                              M_C : constant Natural :=
-                                Natural
-                                  (Internal.Sampling.Component_Column_For_Image
-                                     (Header.Frame, 2, Internal.Sampling.Sample_Column (Column)));
-                              M_R : constant Natural :=
-                                Natural
-                                  (Internal.Sampling.Component_Row_For_Image
-                                     (Header.Frame, 2, Internal.Sampling.Sample_Row (Row)));
-                              Y_C : constant Natural :=
-                                Natural
-                                  (Internal.Sampling.Component_Column_For_Image
-                                     (Header.Frame, 3, Internal.Sampling.Sample_Column (Column)));
-                              Y_R : constant Natural :=
-                                Natural
-                                  (Internal.Sampling.Component_Row_For_Image
-                                     (Header.Frame, 3, Internal.Sampling.Sample_Row (Row)));
-                              K_C : constant Natural :=
-                                Natural
-                                  (Internal.Sampling.Component_Column_For_Image
-                                     (Header.Frame, 4, Internal.Sampling.Sample_Column (Column)));
-                              K_R : constant Natural :=
-                                Natural
-                                  (Internal.Sampling.Component_Row_For_Image
-                                     (Header.Frame, 4, Internal.Sampling.Sample_Row (Row)));
-                           begin
-                              C_Row (C_Row'First + Column) :=
-                                C_Plane (C_Plane'First + C_R * Natural (C_Component.Component_Width) + C_C);
-                              M_Row (M_Row'First + Column) :=
-                                M_Plane (M_Plane'First + M_R * Natural (M_Component.Component_Width) + M_C);
-                              Y_Row (Y_Row'First + Column) :=
-                                Y_Plane (Y_Plane'First + Y_R * Natural (Y_Component.Component_Width) + Y_C);
-                              K_Row (K_Row'First + Column) :=
-                                K_Plane (K_Plane'First + K_R * Natural (K_Component.Component_Width) + K_C);
-                           end;
-                        end loop;
+                  declare
+                     Method : constant Internal.Upsampling.Method := Upsampling_Method;
+                     C_Geometry : constant Internal.Upsampling.Component_Geometry :=
+                       Internal.Upsampling.Geometry (Header.Frame, 1, Method);
+                     M_Geometry : constant Internal.Upsampling.Component_Geometry :=
+                       Internal.Upsampling.Geometry (Header.Frame, 2, Method);
+                     Y_Geometry : constant Internal.Upsampling.Component_Geometry :=
+                       Internal.Upsampling.Geometry (Header.Frame, 3, Method);
+                     K_Geometry : constant Internal.Upsampling.Component_Geometry :=
+                       Internal.Upsampling.Geometry (Header.Frame, 4, Method);
+                     C_Row : Jpeglib.Streams.Byte_Array (1 .. Width);
+                     M_Row : Jpeglib.Streams.Byte_Array (1 .. Width);
+                     Y_Row : Jpeglib.Streams.Byte_Array (1 .. Width);
+                     K_Row : Jpeglib.Streams.Byte_Array (1 .. Width);
+                     Written : Natural;
+                  begin
+                     for Row in Natural range 0 .. Height - 1 loop
+                        Internal.Upsampling.Upsample_Row (C_Geometry, C_Plane, Row, C_Row);
+                        Internal.Upsampling.Upsample_Row (M_Geometry, M_Plane, Row, M_Row);
+                        Internal.Upsampling.Upsample_Row (Y_Geometry, Y_Plane, Row, Y_Row);
+                        Internal.Upsampling.Upsample_Row (K_Geometry, K_Plane, Row, K_Row);
 
                         if Header_Color_Model = YCCK then
                            Internal.Colors.Write_YCCK_Row
@@ -3880,100 +3774,87 @@ package body Jpeglib.Decoding is
                                  K_Row (K_Row'First + Column));
                            end loop;
                         end if;
-                     end;
-                  end loop;
-               else
-                  for Row in Natural range 0 .. Height - 1 loop
-                     for Column in Natural range 0 .. Width - 1 loop
-                        declare
-                           C_C : constant Natural :=
-                             Natural
-                               (Internal.Sampling.Component_Column_For_Image
-                                  (Header.Frame, 1, Internal.Sampling.Sample_Column (Column)));
-                           C_R : constant Natural :=
-                             Natural
-                               (Internal.Sampling.Component_Row_For_Image
-                                  (Header.Frame, 1, Internal.Sampling.Sample_Row (Row)));
-                           M_C : constant Natural :=
-                             Natural
-                               (Internal.Sampling.Component_Column_For_Image
-                                  (Header.Frame, 2, Internal.Sampling.Sample_Column (Column)));
-                           M_R : constant Natural :=
-                             Natural
-                               (Internal.Sampling.Component_Row_For_Image
-                                  (Header.Frame, 2, Internal.Sampling.Sample_Row (Row)));
-                           Y_C : constant Natural :=
-                             Natural
-                               (Internal.Sampling.Component_Column_For_Image
-                                  (Header.Frame, 3, Internal.Sampling.Sample_Column (Column)));
-                           Y_R : constant Natural :=
-                             Natural
-                               (Internal.Sampling.Component_Row_For_Image
-                                  (Header.Frame, 3, Internal.Sampling.Sample_Row (Row)));
-                           K_C : constant Natural :=
-                             Natural
-                               (Internal.Sampling.Component_Column_For_Image
-                                  (Header.Frame, 4, Internal.Sampling.Sample_Column (Column)));
-                           K_R : constant Natural :=
-                             Natural
-                               (Internal.Sampling.Component_Row_For_Image
-                                  (Header.Frame, 4, Internal.Sampling.Sample_Row (Row)));
-                        begin
-                           if Header_Color_Model not in CMYK | YCCK then
-                              Write_RGB_Pixel
-                                (Column,
-                                 Row,
-                                 C_Plane (C_Plane'First + C_R * Natural (C_Component.Component_Width) + C_C),
-                                 M_Plane (M_Plane'First + M_R * Natural (M_Component.Component_Width) + M_C),
-                                 Y_Plane (Y_Plane'First + Y_R * Natural (Y_Component.Component_Width) + Y_C));
-                              if Output.Descriptor.Format in Images.Gray_Alpha_16 | Images.RGBA_32 | Images.BGRA_32
-                                and then Emits_Reduced_Pixel (Column, Row)
-                              then
-                                 declare
-                                    Target_X : Natural;
-                                    Target_Y : Natural;
-                                 begin
-                                    Map_Output_Coordinate (Column, Row, Target_X, Target_Y);
-                                    Internal.Colors.Write_RGB
-                                      (Output,
-                                       Target_X,
-                                       Target_Y,
-                                       C_Plane (C_Plane'First + C_R * Natural (C_Component.Component_Width) + C_C),
-                                       M_Plane (M_Plane'First + M_R * Natural (M_Component.Component_Width) + M_C),
-                                       Y_Plane (Y_Plane'First + Y_R * Natural (Y_Component.Component_Width) + Y_C),
-                                       K_Plane (K_Plane'First + K_R * Natural (K_Component.Component_Width) + K_C));
-                                 end;
-                              end if;
-                           elsif Header_Color_Model = YCCK then
-                              if Emits_Reduced_Pixel (Column, Row) then
-                                 declare
-                                    Target_X : Natural;
-                                    Target_Y : Natural;
-                                 begin
-                                    Map_Output_Coordinate (Column, Row, Target_X, Target_Y);
-                                    Internal.Colors.Write_YCCK
-                                      (Output,
-                                       Target_X,
-                                       Target_Y,
-                                       C_Plane (C_Plane'First + C_R * Natural (C_Component.Component_Width) + C_C),
-                                       M_Plane (M_Plane'First + M_R * Natural (M_Component.Component_Width) + M_C),
-                                       Y_Plane (Y_Plane'First + Y_R * Natural (Y_Component.Component_Width) + Y_C),
-                                       K_Plane (K_Plane'First + K_R * Natural (K_Component.Component_Width) + K_C),
-                                       Object.Decode_Options.Alpha_Fill);
-                                 end;
-                              end if;
-                           else
-                              Write_CMYK_Pixel
-                                (Column,
-                                 Row,
-                                 C_Plane (C_Plane'First + C_R * Natural (C_Component.Component_Width) + C_C),
-                                 M_Plane (M_Plane'First + M_R * Natural (M_Component.Component_Width) + M_C),
-                                 Y_Plane (Y_Plane'First + Y_R * Natural (Y_Component.Component_Width) + Y_C),
-                                 K_Plane (K_Plane'First + K_R * Natural (K_Component.Component_Width) + K_C));
-                           end if;
-                        end;
                      end loop;
-                  end loop;
+                  end;
+               else
+                  declare
+                     Method : constant Internal.Upsampling.Method := Upsampling_Method;
+                     C_Geometry : constant Internal.Upsampling.Component_Geometry :=
+                       Internal.Upsampling.Geometry (Header.Frame, 1, Method);
+                     M_Geometry : constant Internal.Upsampling.Component_Geometry :=
+                       Internal.Upsampling.Geometry (Header.Frame, 2, Method);
+                     Y_Geometry : constant Internal.Upsampling.Component_Geometry :=
+                       Internal.Upsampling.Geometry (Header.Frame, 3, Method);
+                     K_Geometry : constant Internal.Upsampling.Component_Geometry :=
+                       Internal.Upsampling.Geometry (Header.Frame, 4, Method);
+                     C_Row : Jpeglib.Streams.Byte_Array (1 .. Width);
+                     M_Row : Jpeglib.Streams.Byte_Array (1 .. Width);
+                     Y_Row : Jpeglib.Streams.Byte_Array (1 .. Width);
+                     K_Row : Jpeglib.Streams.Byte_Array (1 .. Width);
+                  begin
+                     for Row in Natural range 0 .. Height - 1 loop
+                        if Row mod Reduction_Factor = 0 then
+                           Internal.Upsampling.Upsample_Row (C_Geometry, C_Plane, Row, C_Row);
+                           Internal.Upsampling.Upsample_Row (M_Geometry, M_Plane, Row, M_Row);
+                           Internal.Upsampling.Upsample_Row (Y_Geometry, Y_Plane, Row, Y_Row);
+                           Internal.Upsampling.Upsample_Row (K_Geometry, K_Plane, Row, K_Row);
+                           for Column in Natural range 0 .. Width - 1 loop
+                              if Header_Color_Model not in CMYK | YCCK then
+                                 Write_RGB_Pixel
+                                   (Column,
+                                    Row,
+                                    C_Row (C_Row'First + Column),
+                                    M_Row (M_Row'First + Column),
+                                    Y_Row (Y_Row'First + Column));
+                                 if Output.Descriptor.Format in Images.Gray_Alpha_16 | Images.RGBA_32 | Images.BGRA_32
+                                   and then Emits_Reduced_Pixel (Column, Row)
+                                 then
+                                    declare
+                                       Target_X : Natural;
+                                       Target_Y : Natural;
+                                    begin
+                                       Map_Output_Coordinate (Column, Row, Target_X, Target_Y);
+                                       Internal.Colors.Write_RGB
+                                         (Output,
+                                          Target_X,
+                                          Target_Y,
+                                          C_Row (C_Row'First + Column),
+                                          M_Row (M_Row'First + Column),
+                                          Y_Row (Y_Row'First + Column),
+                                          K_Row (K_Row'First + Column));
+                                    end;
+                                 end if;
+                              elsif Header_Color_Model = YCCK then
+                                 if Emits_Reduced_Pixel (Column, Row) then
+                                    declare
+                                       Target_X : Natural;
+                                       Target_Y : Natural;
+                                    begin
+                                       Map_Output_Coordinate (Column, Row, Target_X, Target_Y);
+                                       Internal.Colors.Write_YCCK
+                                         (Output,
+                                          Target_X,
+                                          Target_Y,
+                                          C_Row (C_Row'First + Column),
+                                          M_Row (M_Row'First + Column),
+                                          Y_Row (Y_Row'First + Column),
+                                          K_Row (K_Row'First + Column),
+                                          Object.Decode_Options.Alpha_Fill);
+                                    end;
+                                 end if;
+                              else
+                                 Write_CMYK_Pixel
+                                   (Column,
+                                    Row,
+                                    C_Row (C_Row'First + Column),
+                                    M_Row (M_Row'First + Column),
+                                    Y_Row (Y_Row'First + Column),
+                                    K_Row (K_Row'First + Column));
+                              end if;
+                           end loop;
+                        end if;
+                     end loop;
+                  end;
                end if;
             end;
          end if;
