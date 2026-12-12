@@ -54,6 +54,13 @@ jobs:
               sed -i '' 's/gnat_native = "=15.2.1"/gnat_native = "=15.3.1"/' "$manifest"
               echo "pinned 15.3.1 in $manifest"
             done
+          # The checked-in workspace settings also select the toolchain.
+          find . -path "*/alire/settings.toml" -print0 |
+            xargs -0 grep -l 'gnat_native=15.2.1' |
+            while read -r settings; do
+              sed -i '' 's/gnat_native=15.2.1/gnat_native=15.3.1/' "$settings"
+              echo "selected 15.3.1 in $settings"
+            done
           echo "SDKROOT=$(xcrun --sdk macosx --show-sdk-path)" >> "$GITHUB_ENV"
 
       - name: Set up Alire
