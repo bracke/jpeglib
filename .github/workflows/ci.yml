@@ -94,9 +94,14 @@ jobs:
         run: alr --non-interactive build
 
       - name: Install GNATprove
+        # Pinned to the GNAT 15 line the toolchain is pinned to. Unpinned, alr
+        # installs the newest gnatprove (16.2.0 since December), whose Global
+        # contract generation abandons every unit on Windows against GNAT
+        # 15.2.1 ("gnatprove: error during generation of Global contracts");
+        # 15.1.0 is what local proofs and pictlib's Windows job run.
         shell: bash
         run: |
-          alr install gnatprove
+          alr install gnatprove=15.1.0
           if [ "$RUNNER_OS" = "Windows" ]; then
             alire_bin="$(cygpath -w "$HOME/.alire/bin")"
             echo "$alire_bin" >> "$GITHUB_PATH"
