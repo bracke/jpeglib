@@ -23,6 +23,7 @@ package body Jpeglib_Testing.Test_Libjpeg_Parity is
    procedure Decodes_444 (T : in out AUnit.Test_Cases.Test_Case'Class);
    procedure Decodes_420_Progressive (T : in out AUnit.Test_Cases.Test_Case'Class);
    procedure Decodes_420_Progressive_Restart (T : in out AUnit.Test_Cases.Test_Case'Class);
+   procedure Decodes_Large_Progressive (T : in out AUnit.Test_Cases.Test_Case'Class);
    procedure Replicates_When_Asked (T : in out AUnit.Test_Cases.Test_Case'Class);
 
    overriding function Name (T : Test) return AUnit.Message_String is
@@ -41,6 +42,8 @@ package body Jpeglib_Testing.Test_Libjpeg_Parity is
       Register_Routine (T, Decodes_420_Progressive'Access, "libjpeg_parity.ycbcr_420_progressive");
       Register_Routine
         (T, Decodes_420_Progressive_Restart'Access, "libjpeg_parity.ycbcr_420_progressive_restart");
+      Register_Routine
+        (T, Decodes_Large_Progressive'Access, "libjpeg_parity.ycbcr_420_progressive_12_megapixel");
       Register_Routine (T, Replicates_When_Asked'Access, "libjpeg_parity.replicate_samples");
    end Register_Tests;
 
@@ -146,6 +149,77 @@ package body Jpeglib_Testing.Test_Libjpeg_Parity is
       --  coefficients each take a correction bit.
       Assert_Matches_Libjpeg ("ycbcr-420-progressive-restart");
    end Decodes_420_Progressive_Restart;
+
+   procedure Decodes_Large_Progressive (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      Large_Width : constant := 4000;
+      Large_Height : constant := 3000;
+      type Point is record
+         X : Natural;
+         Y : Natural;
+         Red : Jpeglib.Byte;
+         Green : Jpeglib.Byte;
+         Blue : Jpeglib.Byte;
+      end record;
+      --  libjpeg-turbo's samples at the corners, inside the square and on
+      --  its edges.
+      Points : constant array (1 .. 6) of Point :=
+        [(0, 0, 90, 140, 199),
+         (1500, 1000, 221, 60, 40),
+         (3999, 2999, 90, 140, 199),
+         (1000, 800, 155, 82, 99),
+         (999, 799, 98, 138, 190),
+         (2600, 2100, 130, 102, 142)];
+      Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+        Fixture_Bytes ("ycbcr-420-progressive-4000x3000.jpg");
+      Pixels : constant Jpeglib.Streams.Byte_Array_Access := new Jpeglib.Streams.Byte_Array'(1 .. Large_Width * Large_Height * 3 => 0);
+      Outcome : Jpeglib.Results.Result;
+      Raised : Boolean := False;
+
+      --  A 12-megapixel progressive photo (PIL, quality 75) on an 8 MB
+      --  stack: the decoder kept a coefficient map for every block on the
+      --  stack, 96 MB for this picture, and overflowed it.
+      task Decode_On_Small_Stack with Storage_Size => 8 * 1024 * 1024;
+
+      task body Decode_On_Small_Stack is
+         View : Jpeglib.Images.Mutable_Image_View :=
+           (Descriptor =>
+              (Width => Large_Width,
+               Height => Large_Height,
+               Format => Jpeglib.Images.RGB_24,
+               Stride => Jpeglib.Row_Stride (Large_Width * 3),
+               Accessible_Bytes => Jpeglib.Byte_Count (Pixels'Length)),
+            Storage => Pixels);
+         Source : aliased Jpeglib.Streams.Memory_Source;
+         Decoder : Jpeglib.Decoding.Decoder;
+      begin
+         Jpeglib.Streams.Open (Source, Storage'Unchecked_Access);
+         Jpeglib.Decoding.Initialize (Decoder, Source'Access);
+         Outcome := Jpeglib.Decoding.Decode_Image (Decoder, View);
+      exception
+         when Storage_Error =>
+            Raised := True;
+      end Decode_On_Small_Stack;
+   begin
+      while not Decode_On_Small_Stack'Terminated loop
+         delay 0.01;
+      end loop;
+
+      Assert (not Raised, "12-megapixel progressive decode overflowed an 8 MB stack");
+      Assert (Jpeglib.Results.Succeeded (Outcome), "12-megapixel progressive decode failed");
+      for Item of Points loop
+         declare
+            Offset : constant Positive := (Item.Y * Large_Width + Item.X) * 3 + 1;
+         begin
+            Assert
+              (Pixels (Offset) = Item.Red
+               and then Pixels (Offset + 1) = Item.Green
+               and then Pixels (Offset + 2) = Item.Blue,
+               "12-megapixel progressive sample at" & Natural'Image (Item.X) & "," & Natural'Image (Item.Y)
+               & " differs from libjpeg");
+         end;
+      end loop;
+   end Decodes_Large_Progressive;
 
    procedure Replicates_When_Asked (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);

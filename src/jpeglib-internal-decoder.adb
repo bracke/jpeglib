@@ -1513,7 +1513,13 @@ package body Jpeglib.Internal.Decoder is
       AC_Bins : Arithmetic.Probability_Bin_Array (0 .. 245) :=
         [others => Arithmetic.Initial_Probability_Bin];
       DC_Contexts : Arithmetic.DC_Context_Array := [others => 0];
-      Decoded_Coefficients : Arithmetic.Decoded_Coefficient_Map (Blocks'Range, Coefficient_Index) :=
+      --  Only arithmetic scans keep track of the coefficients decoded; for
+      --  Huffman scans the map is empty. It lives on the stack, where a map
+      --  for every block of a 12-megapixel picture (1.5 million blocks, 96 MB)
+      --  overflowed it.
+      Decoded_Coefficients : Arithmetic.Decoded_Coefficient_Map
+        (Blocks'First .. (if Header.Entropy = Jpeglib.Arithmetic then Blocks'Last else Blocks'First - 1),
+         Coefficient_Index) :=
         [others => [others => False]];
 
       function Read_Following_Scan (First_Marker : Markers.Marker_Result) return Results.Result is

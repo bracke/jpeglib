@@ -2,6 +2,12 @@
 
 ## 0.1.0-dev
 
+- A 12-megapixel progressive JPEG (4000x3000 4:2:0, as a phone or PIL
+  writes it) decodes on an ordinary stack. The progressive decoder kept a
+  map of the arithmetic coefficients decoded, one Boolean per coefficient
+  of every block, on the stack for Huffman pictures too: 96 MB for this
+  size, so the decode died of a stack overflow. Huffman scans now get an
+  empty map.
 - Arithmetic-coded scans decode without a result record for every
   decision, byte and block: the decisions are procedures that build a
   `Results.Result` only when one fails, the decoder takes its data bytes
