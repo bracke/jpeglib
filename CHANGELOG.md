@@ -2,6 +2,12 @@
 
 ## 0.1.0-dev
 
+- `Decoding.Options.Color_Model` names the colour model `Decode_Image`
+  converts from, for a container that knows it better than the stream's
+  component identifiers say: TIFF's photometric tag says whether a
+  three-component JPEG strip is YCbCr or RGB, and writes neither a JFIF nor an
+  Adobe marker. `Unknown`, the default, infers the model as before; a model
+  whose component count is not the frame's is ignored.
 - A Huffman code is decoded from its length's first code, first entry and
   count, one comparison a bit, instead of by scanning the whole table for
   every bit read: a crafted 256-symbol table with 16-bit codes made each

@@ -3426,6 +3426,24 @@ package body Jpeglib.Decoding is
 
       Components := Internal.Frames.Components (Header.Frame);
       Header_Color_Model := Internal.Decoding_Support.Infer_Color_Model (Header);
+      --  A model the caller names overrides the inference when it has the
+      --  frame's component count.
+      case Object.Decode_Options.Color_Model is
+         when Unknown =>
+            null;
+         when Grayscale =>
+            if Components = 1 then
+               Header_Color_Model := Grayscale;
+            end if;
+         when YCbCr | RGB =>
+            if Components = 3 then
+               Header_Color_Model := Object.Decode_Options.Color_Model;
+            end if;
+         when CMYK | YCCK =>
+            if Components = 4 then
+               Header_Color_Model := Object.Decode_Options.Color_Model;
+            end if;
+      end case;
       if Object.Decode_Options.Apply_Exif_Orientation
         and then Header.Has_Exif_Orientation
         and then Swaps_Dimensions (Header.Exif_Orientation)

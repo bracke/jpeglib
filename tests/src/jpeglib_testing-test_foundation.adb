@@ -957,6 +957,7 @@ package body Jpeglib_Testing.Test_Foundation is
    procedure Public_Decoder_Decodes_Progressive_RGB_Image (T : in out AUnit.Test_Cases.Test_Case'Class);
    procedure Public_Decoder_Decodes_Image_Output_Layouts (T : in out AUnit.Test_Cases.Test_Case'Class);
    procedure Public_Decoder_Applies_Exif_Orientation (T : in out AUnit.Test_Cases.Test_Case'Class);
+   procedure Public_Decoder_Takes_Named_Color_Model (T : in out AUnit.Test_Cases.Test_Case'Class);
    procedure Public_Image_Descriptor_Validation_Rejects_Overflow
      (T : in out AUnit.Test_Cases.Test_Case'Class);
    procedure Public_Decoder_Rejects_Invalid_Image_View (T : in out AUnit.Test_Cases.Test_Case'Class);
@@ -1661,6 +1662,10 @@ package body Jpeglib_Testing.Test_Foundation is
         (T,
          Public_Decoder_Applies_Exif_Orientation'Access,
          "foundation.decoder.decode_exif_orientation");
+      Register_Routine
+        (T,
+         Public_Decoder_Takes_Named_Color_Model'Access,
+         "foundation.decoder.decode_named_color_model");
       Register_Routine
         (T,
          Public_Image_Descriptor_Validation_Rejects_Overflow'Access,
@@ -29564,6 +29569,74 @@ package body Jpeglib_Testing.Test_Foundation is
          end loop;
       end loop;
    end Public_Decoder_Applies_Exif_Orientation;
+
+   --  A three-component frame with identifiers 1, 2, 3 is inferred YCbCr;
+   --  named RGB it is copied as it is stored, named YCbCr it converts as
+   --  inferred, and a model for another component count is ignored.
+   procedure Public_Decoder_Takes_Named_Color_Model (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      Input_Storage : aliased Jpeglib.Streams.Byte_Array := [1 .. 8 * 8 * 3 => 0];
+      Encoded_Storage : aliased Jpeglib.Streams.Byte_Array := [1 .. 4096 => 0];
+      Destination : aliased Jpeglib.Streams.Fixed_Buffer_Destination;
+      Encoder : Jpeglib.Encoding.Encoder;
+      Input : constant Jpeglib.Images.Image_View :=
+        (Descriptor =>
+           (Width => 8,
+            Height => 8,
+            Format => Jpeglib.Images.RGB_24,
+            Stride => 24,
+            Accessible_Bytes => 8 * 8 * 3),
+         Storage => Input_Storage'Unchecked_Access);
+      Outcome : Jpeglib.Results.Result;
+
+      type Pixel is array (1 .. 3) of Integer;
+
+      --  The first pixel of the image decoded with Model named.
+      function First_Pixel (Model : Jpeglib.Encoded_Color_Model) return Pixel is
+         Source : aliased Jpeglib.Streams.Memory_Source;
+         Decoder : Jpeglib.Decoding.Decoder;
+         Storage : aliased Jpeglib.Streams.Byte_Array := [1 .. 8 * 8 * 3 => 0];
+         Output : Jpeglib.Images.Mutable_Image_View :=
+           (Descriptor =>
+              (Width => 8,
+               Height => 8,
+               Format => Jpeglib.Images.RGB_24,
+               Stride => 24,
+               Accessible_Bytes => 8 * 8 * 3),
+            Storage => Storage'Unchecked_Access);
+         Result : Jpeglib.Results.Result;
+      begin
+         Jpeglib.Streams.Open (Source, Encoded_Storage'Unchecked_Access);
+         Jpeglib.Decoding.Initialize
+           (Decoder, Source'Access, (Output_Format => Jpeglib.Images.RGB_24, Color_Model => Model, others => <>));
+         Result := Jpeglib.Decoding.Decode_Image (Decoder, Output);
+         Assert (Jpeglib.Results.Succeeded (Result), "named colour model decode failed");
+         return [Integer (Storage (1)), Integer (Storage (2)), Integer (Storage (3))];
+      end First_Pixel;
+
+      function Near (Left, Right : Pixel) return Boolean is
+        (for all I in Pixel'Range => abs (Left (I) - Right (I)) <= 3);
+   begin
+      for I in 0 .. 8 * 8 - 1 loop
+         Input_Storage (Input_Storage'First + 3 * I) := 200;
+         Input_Storage (Input_Storage'First + 3 * I + 1) := 60;
+         Input_Storage (Input_Storage'First + 3 * I + 2) := 30;
+      end loop;
+      Jpeglib.Streams.Open (Destination, Encoded_Storage'Unchecked_Access);
+      Jpeglib.Encoding.Initialize (Encoder, Destination'Access);
+      Outcome := Jpeglib.Encoding.Encode_Image (Encoder, Input);
+      Assert (Jpeglib.Results.Succeeded (Outcome), "named colour model test encode failed");
+
+      declare
+         Inferred : constant Pixel := First_Pixel (Jpeglib.Unknown);
+      begin
+         Assert (Near (Inferred, [200, 60, 30]), "inferred YCbCr frame did not convert to RGB");
+         Assert (First_Pixel (Jpeglib.YCbCr) = Inferred, "named YCbCr differs from the inferred model");
+         Assert (First_Pixel (Jpeglib.CMYK) = Inferred, "a model for four components was not ignored");
+         --  The stored samples: Y, Cb, Cr of (200, 60, 30).
+         Assert (Near (First_Pixel (Jpeglib.RGB), [98, 89, 200]), "named RGB frame was converted");
+      end;
+   end Public_Decoder_Takes_Named_Color_Model;
 
    procedure Public_Image_Descriptor_Validation_Rejects_Overflow
      (T : in out AUnit.Test_Cases.Test_Case'Class)

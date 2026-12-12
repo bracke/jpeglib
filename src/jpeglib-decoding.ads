@@ -43,6 +43,14 @@ package Jpeglib.Decoding is
       Metadata_Callback : Jpeglib.Metadata.Callback_Access := null;
       Metadata_Buffer : Streams.Byte_Array_Access := null;
       Apply_Exif_Orientation : Boolean := False;
+      --  The colour model Decode_Image converts from. Unknown infers it, as a
+      --  JPEG reader must, from the component identifiers and any Adobe
+      --  marker. A container that knows better -- TIFF says in its own tags
+      --  whether a three-component stream is YCbCr or RGB -- names it: a model
+      --  with the frame's component count (Grayscale 1; YCbCr, RGB 3; CMYK,
+      --  YCCK 4) overrides the inference, any other is ignored. Header still
+      --  reports the inferred model.
+      Color_Model : Encoded_Color_Model := Unknown;
       IDCT_Scaling : IDCT_Scaling_Mode := Full_Size;
       Output_Format : Images.Pixel_Format := Images.RGB_24;
       Alpha_Fill : Byte := 255;
