@@ -163,6 +163,28 @@ package body Jpeglib_Testing.Test_Headers_Metadata is
       1, 16#00#,
       0, 63, 0,
       16#00#];
+   --  As a phone writes it: big-endian, the orientation after the make and
+   --  model.
+   Exif_Later_Orientation_Header_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+     [16#FF#, 16#D8#,
+      16#FF#, 16#E1#, 0, 58,
+      16#45#, 16#78#, 16#69#, 16#66#, 0, 0,
+      16#4D#, 16#4D#, 0, 16#2A#, 0, 0, 0, 8,
+      0, 3,
+      1, 16#0F#, 0, 2, 0, 0, 0, 6, 0, 0, 0, 16#9E#,
+      1, 16#10#, 0, 2, 0, 0, 0, 10, 0, 0, 0, 16#A4#,
+      1, 16#12#, 0, 3, 0, 0, 0, 1, 0, 3, 0, 0,
+      0, 0, 0, 0,
+      16#FF#, 16#C0#,
+      0, 11,
+      8, 0, 8, 0, 4, 1,
+      1, 16#11#, 0,
+      16#FF#, 16#DA#,
+      0, 8,
+      1,
+      1, 16#00#,
+      0, 63, 0,
+      16#00#];
    ICC_Duplicate_Header_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
      [16#FF#, 16#D8#,
       16#FF#, 16#E2#, 0, 16,
@@ -1676,6 +1698,22 @@ package body Jpeglib_Testing.Test_Headers_Metadata is
       Assert
         (Header.Exif_Orientation = Jpeglib.Metadata.Orientation_Rotate_90,
          "Exif orientation value mismatch");
+
+      --  The orientation need not be the directory's first entry.
+      declare
+         Later_Source  : aliased Jpeglib.Streams.Memory_Source;
+         Later_Decoder : Jpeglib.Decoding.Decoder;
+      begin
+         Jpeglib.Streams.Open (Later_Source, Exif_Later_Orientation_Header_Storage'Access);
+         Jpeglib.Decoding.Initialize (Later_Decoder, Later_Source'Access);
+         Outcome := Jpeglib.Decoding.Read_Header (Later_Decoder);
+         Assert (Jpeglib.Results.Succeeded (Outcome), "Exif later orientation header read failed");
+         Header := Jpeglib.Decoding.Header (Later_Decoder);
+         Assert (Header.Has_Exif_Orientation, "Exif orientation after other entries was not detected");
+         Assert
+           (Header.Exif_Orientation = Jpeglib.Metadata.Orientation_Rotate_180,
+            "Exif later orientation value mismatch");
+      end;
    end Decoder_Parses_Exif_Orientation;
 
    procedure Decoder_Caps_Metadata_Summaries (T : in out AUnit.Test_Cases.Test_Case'Class) is

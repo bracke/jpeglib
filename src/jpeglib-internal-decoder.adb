@@ -14,7 +14,10 @@ package body Jpeglib.Internal.Decoder is
    use type Metadata.Metadata_Policy;
    use type Streams.Byte_Array_Access;
 
-   Max_Metadata_Prefix : constant := 35;
+   --  Enough of a metadata segment to tell its kind and, in an Exif block,
+   --  to reach the orientation among the first directory's entries: a
+   --  camera writes its make, model and more before it.
+   Max_Metadata_Prefix : constant := 512;
    ICC_APP2_Header_Length : constant Byte_Count := 14;
    Exif_Header_Length : constant Natural := 6;
    Adobe_APP14_Header_Length : constant Natural := 12;
