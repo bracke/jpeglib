@@ -95,6 +95,24 @@ package body Jpeglib.Internal.Transforms is
       return Result;
    end Dequantize;
 
+   function Dequantize_Low
+     (Block : Jpeglib.Coefficients.DCT_Block;
+      Table : Quantization.Quantization_Table;
+      Columns : Positive;
+      Rows : Positive) return Dequantized_Block
+   is
+      Result : Dequantized_Block := [others => 0];
+      Index : Coefficient_Index;
+   begin
+      for V in 0 .. Rows - 1 loop
+         for U in 0 .. Columns - 1 loop
+            Index := Coefficient_Index (V * 8 + U);
+            Result (Index) := Dequantized_Coefficient (Block (Index)) * Dequantized_Coefficient (Table (Index));
+         end loop;
+      end loop;
+      return Result;
+   end Dequantize_Low;
+
    function Rounded_Divide_By_Quantization
      (Value : Wide_Coefficient;
       Divisor : Wide_Coefficient) return Wide_Coefficient is

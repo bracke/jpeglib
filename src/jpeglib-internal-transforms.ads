@@ -24,6 +24,21 @@ package Jpeglib.Internal.Transforms is
    --  @param Samples See package contract for this parameter.
    --  @param Table See package contract for this parameter.
    --  @return Operation result.
+   --  Dequantize's lowest Columns x Rows frequencies, all a reduced
+   --  transform of that size reads; the others are left zero.
+   --
+   --  @param Block The quantized coefficients.
+   --  @param Table The component's quantization table.
+   --  @param Columns The frequencies wanted across.
+   --  @param Rows The frequencies wanted down.
+   --  @return The dequantized low frequencies.
+   function Dequantize_Low
+     (Block : Jpeglib.Coefficients.DCT_Block;
+      Table : Quantization.Quantization_Table;
+      Columns : Positive;
+      Rows : Positive) return Dequantized_Block
+   with Pre => Columns <= 8 and then Rows <= 8;
+
    function Forward_DC_Only
      (Samples : Sample_Block;
       Table : Quantization.Quantization_Table) return Jpeglib.Coefficients.DCT_Block;

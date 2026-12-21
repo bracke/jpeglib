@@ -2376,12 +2376,14 @@ package body Jpeglib.Decoding is
       begin
          for MCU_R in MCU_Row range 0 .. Internal.Frames.MCU_Rows (Header.Frame) - 1 loop
             for MCU_C in MCU_Column range 0 .. Internal.Frames.MCU_Columns (Header.Frame) - 1 loop
-               Dequantized := Internal.Transforms.Dequantize (Blocks (Block_Number), Table);
                Placement :=
                  Internal.Sampling.Placement
                    (Header.Frame, 1, MCU_C, MCU_R, Horizontal_Block => 0, Vertical_Block => 0);
 
                if Reduction_Factor > 1 then
+                  Dequantized :=
+                    Internal.Transforms.Dequantize_Low
+                      (Blocks (Block_Number), Table, 8 / Reduction_Factor, 8 / Reduction_Factor);
                   --  Only the samples wanted are worked out: the block at
                   --  its reduced size, one sample to each pixel written.
                   Samples :=
@@ -2399,6 +2401,7 @@ package body Jpeglib.Decoding is
                      end loop;
                   end loop;
                else
+                  Dequantized := Internal.Transforms.Dequantize (Blocks (Block_Number), Table);
                   Samples :=
                     Internal.Transforms.Reconstruct_Block
                       (Dequantized, Internal.Frames.Precision (Header.Frame));
@@ -2661,7 +2664,6 @@ package body Jpeglib.Decoding is
          begin
             Component := Internal.Frames.Component (Header.Frame, Component_Index_Value);
             Table := Internal.Quantization.Table (Header.Quantization_State, Component.Quantization_Table);
-            Dequantized := Internal.Transforms.Dequantize (Blocks (Block_Number), Table);
             Placement :=
               Internal.Sampling.Placement
                 (Header.Frame, Component_Index_Value, MCU_C, MCU_R, H, V);
@@ -2677,6 +2679,8 @@ package body Jpeglib.Decoding is
                     + (Natural (Placement.Row) / Down) * Reduced_Width
                     + Natural (Placement.Column) / Across;
                begin
+                  Dequantized :=
+                    Internal.Transforms.Dequantize_Low (Blocks (Block_Number), Table, 8 / Across, 8 / Down);
                   Samples :=
                     Internal.Transforms.Reconstruct_Reduced
                       (Dequantized, 8 / Across, 8 / Down, Internal.Frames.Precision (Header.Frame));
@@ -2687,6 +2691,7 @@ package body Jpeglib.Decoding is
                   end loop;
                end;
             else
+               Dequantized := Internal.Transforms.Dequantize (Blocks (Block_Number), Table);
                Samples :=
                  Internal.Transforms.Reconstruct_Block
                    (Dequantized, Internal.Frames.Precision (Header.Frame));
