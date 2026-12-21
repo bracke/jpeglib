@@ -21,6 +21,13 @@ package Jpeglib.Decoding is
       Failed,
       Finalized);
 
+   --  The size Decode_Image decodes at. Reduced, a grey or three-component
+   --  picture is decoded at that size itself (each block's inverse
+   --  transform taken over its lowest frequencies only, a subsampled
+   --  component's over as many more as bring it to the picture's reduced
+   --  size), which is the picture averaged down at a fraction of the work;
+   --  other pictures are decoded whole and every second, fourth or eighth
+   --  pixel kept. The output view is the size rounded up.
    type IDCT_Scaling_Mode is (Full_Size, Half_Size, Quarter_Size, Eighth_Size);
    --  How Decode_Image brings a subsampled component up to the picture's
    --  resolution. Fancy_Upsampling is libjpeg's default (do_fancy_upsampling):

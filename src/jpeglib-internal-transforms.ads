@@ -71,17 +71,28 @@ package Jpeglib.Internal.Transforms is
      (Block : Dequantized_Block;
       Precision : Sample_Precision := 8) return Sample_Block;
 
-   --  Reconstruct block values.
-   --  @param Block See package contract for this parameter.
-   --  @param Precision See package contract for this parameter.
-   --  @return Operation result.
+   subtype Reduced_Side is Positive range 1 .. 8
+   with Static_Predicate => Reduced_Side in 1 | 2 | 4 | 8;
+
+   --  The block at a reduced size: the inverse transform of its lowest
+   --  Columns x Rows frequencies alone, which is the block averaged down to
+   --  that many samples and costs a fraction of the whole transform.
+   --
+   --  @param Block The dequantized coefficients.
+   --  @param Columns The samples wanted across: 8, 4, 2 or 1.
+   --  @param Rows The samples wanted down: 8, 4, 2 or 1.
+   --  @param Precision The frame's sample precision.
+   --  @return The samples in the top left Columns x Rows of the block
+   --  (sample (X, Y) at Y * 8 + X); the others are zero.
+   function Reconstruct_Reduced
+     (Block : Dequantized_Block;
+      Columns : Reduced_Side;
+      Rows : Reduced_Side;
+      Precision : Sample_Precision := 8) return Sample_Block;
+
    function Reconstruct_Block_Values
      (Block : Dequantized_Block;
       Precision : Sample_Precision := 8) return Sample_Value_Block;
-   --  Reconstruct dc only values.
-   --  @param Block See package contract for this parameter.
-   --  @param Precision See package contract for this parameter.
-   --  @return Operation result.
    function Reconstruct_DC_Only_Values
      (Block : Dequantized_Block;
       Precision : Sample_Precision := 8) return Sample_Value_Block;

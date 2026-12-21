@@ -2377,14 +2377,34 @@ package body Jpeglib.Decoding is
          for MCU_R in MCU_Row range 0 .. Internal.Frames.MCU_Rows (Header.Frame) - 1 loop
             for MCU_C in MCU_Column range 0 .. Internal.Frames.MCU_Columns (Header.Frame) - 1 loop
                Dequantized := Internal.Transforms.Dequantize (Blocks (Block_Number), Table);
-               Samples :=
-                 Internal.Transforms.Reconstruct_Block
-                   (Dequantized, Internal.Frames.Precision (Header.Frame));
                Placement :=
                  Internal.Sampling.Placement
                    (Header.Frame, 1, MCU_C, MCU_R, Horizontal_Block => 0, Vertical_Block => 0);
 
-               if Placement.Visible_Width > 0 and then Placement.Visible_Height > 0 then
+               if Reduction_Factor > 1 then
+                  --  Only the samples wanted are worked out: the block at
+                  --  its reduced size, one sample to each pixel written.
+                  Samples :=
+                    Internal.Transforms.Reconstruct_Reduced
+                      (Dequantized,
+                       8 / Reduction_Factor,
+                       8 / Reduction_Factor,
+                       Internal.Frames.Precision (Header.Frame));
+                  for Y in Natural range 0 .. Reduced_Dimension (Natural (Placement.Visible_Height)) - 1 loop
+                     for X in Natural range 0 .. Reduced_Dimension (Natural (Placement.Visible_Width)) - 1 loop
+                        Write_Gray_Pixel
+                          (Natural (Placement.Column) + X * Reduction_Factor,
+                           Natural (Placement.Row) + Y * Reduction_Factor,
+                           Samples (Coefficient_Index (Y * 8 + X)));
+                     end loop;
+                  end loop;
+               else
+                  Samples :=
+                    Internal.Transforms.Reconstruct_Block
+                      (Dequantized, Internal.Frames.Precision (Header.Frame));
+               end if;
+
+               if Reduction_Factor = 1 and then Placement.Visible_Width > 0 and then Placement.Visible_Height > 0 then
                   for Y in Natural range 0 .. Natural (Placement.Visible_Height) - 1 loop
                      for X in Natural range 0 .. Natural (Placement.Visible_Width) - 1 loop
                         Write_Gray_Pixel
@@ -2597,6 +2617,38 @@ package body Jpeglib.Decoding is
          Samples : Internal.Transforms.Sample_Block;
          Placement : Internal.Sampling.Block_Placement;
          Block_Number : Positive := Blocks'First;
+         --  Decoded at the reduced size itself, not at full size with the
+         --  pixels between dropped.
+         Reduced : constant Boolean := Reduction_Factor > 1;
+
+         Most_Across : constant Positive :=
+           Positive'Max
+             (Positive (C1_Component.Horizontal_Sampling),
+              Positive'Max
+                (Positive (C2_Component.Horizontal_Sampling), Positive (C3_Component.Horizontal_Sampling)));
+         Most_Down : constant Positive :=
+           Positive'Max
+             (Positive (C1_Component.Vertical_Sampling),
+              Positive'Max (Positive (C2_Component.Vertical_Sampling), Positive (C3_Component.Vertical_Sampling)));
+
+         --  By how much a component's own samples are reduced: a
+         --  subsampled one, already that much smaller than the picture, by
+         --  that much less, so its samples lie under the picture's reduced
+         --  pixels one to one and nothing has to be repeated. The whole
+         --  factor where the sampling does not divide it.
+         function Own_Factor (Sampling : Positive; Most : Positive) return Positive is
+           (if Most mod Sampling = 0 and then Reduction_Factor mod (Most / Sampling) = 0
+            then Reduction_Factor / (Most / Sampling)
+            else Reduction_Factor);
+
+         function Across_Factor (Item : Internal.Frames.Frame_Component) return Positive is
+           (Own_Factor (Positive (Item.Horizontal_Sampling), Most_Across));
+
+         function Down_Factor (Item : Internal.Frames.Frame_Component) return Positive is
+           (Own_Factor (Positive (Item.Vertical_Sampling), Most_Down));
+
+         function Part (Value : Natural; Factor : Positive) return Natural is
+           ((Value + Factor - 1) / Factor);
 
          procedure Store_Component_Block
            (Component_Index_Value : Component_Index;
@@ -2610,13 +2662,36 @@ package body Jpeglib.Decoding is
             Component := Internal.Frames.Component (Header.Frame, Component_Index_Value);
             Table := Internal.Quantization.Table (Header.Quantization_State, Component.Quantization_Table);
             Dequantized := Internal.Transforms.Dequantize (Blocks (Block_Number), Table);
-            Samples :=
-              Internal.Transforms.Reconstruct_Block
-                (Dequantized, Internal.Frames.Precision (Header.Frame));
             Placement :=
               Internal.Sampling.Placement
                 (Header.Frame, Component_Index_Value, MCU_C, MCU_R, H, V);
-            Store_Block_In_Plane (Target, Target_Width, Placement, Samples);
+            if Reduced then
+               --  The block at its reduced size, into a plane laid out at
+               --  the component's reduced width (in the same storage).
+               declare
+                  Across : constant Positive := Across_Factor (Component);
+                  Down : constant Positive := Down_Factor (Component);
+                  Reduced_Width : constant Natural := Part (Target_Width, Across);
+                  First : constant Natural :=
+                    Target'First
+                    + (Natural (Placement.Row) / Down) * Reduced_Width
+                    + Natural (Placement.Column) / Across;
+               begin
+                  Samples :=
+                    Internal.Transforms.Reconstruct_Reduced
+                      (Dequantized, 8 / Across, 8 / Down, Internal.Frames.Precision (Header.Frame));
+                  for Y in Natural range 0 .. Part (Natural (Placement.Visible_Height), Down) - 1 loop
+                     for X in Natural range 0 .. Part (Natural (Placement.Visible_Width), Across) - 1 loop
+                        Target (First + Y * Reduced_Width + X) := Samples (Coefficient_Index (Y * 8 + X));
+                     end loop;
+                  end loop;
+               end;
+            else
+               Samples :=
+                 Internal.Transforms.Reconstruct_Block
+                   (Dequantized, Internal.Frames.Precision (Header.Frame));
+               Store_Block_In_Plane (Target, Target_Width, Placement, Samples);
+            end if;
             Block_Number := Block_Number + 1;
          end Store_Component_Block;
 
@@ -2703,7 +2778,72 @@ package body Jpeglib.Decoding is
             end loop;
          end if;
 
-         if Can_Write_Direct_Color_Rows then
+         if Reduced then
+            --  Each pixel written takes the sample of each reduced plane
+            --  that lies under it: a subsampled component's is repeated.
+            declare
+               type Component_Columns is array (Natural range <>) of Natural;
+               Out_Width : constant Natural := Reduced_Dimension (Width);
+               Out_Height : constant Natural := Reduced_Dimension (Height);
+               W1 : constant Natural :=
+                 Part (Natural (C1_Component.Component_Width), Across_Factor (C1_Component));
+               W2 : constant Natural :=
+                 Part (Natural (C2_Component.Component_Width), Across_Factor (C2_Component));
+               W3 : constant Natural :=
+                 Part (Natural (C3_Component.Component_Width), Across_Factor (C3_Component));
+               X1, X2, X3 : Component_Columns (0 .. Natural'Max (Out_Width, 1) - 1) := [others => 0];
+               R1, R2, R3 : Natural;
+
+               function Column_Under
+                 (Which : Component_Index;
+                  Column : Natural;
+                  Plane_Width : Natural;
+                  Item : Internal.Frames.Frame_Component) return Natural is
+                 (Natural'Min
+                    (Natural'Max (Plane_Width, 1) - 1,
+                     Natural
+                       (Internal.Sampling.Component_Column_For_Image
+                          (Header.Frame, Which, Internal.Sampling.Sample_Column (Column * Reduction_Factor)))
+                     / Across_Factor (Item)));
+
+               function Row_Under
+                 (Which : Component_Index; Row : Natural; Item : Internal.Frames.Frame_Component) return Natural is
+                 (Natural'Min
+                    (Natural'Max (Part (Natural (Item.Component_Height), Down_Factor (Item)), 1) - 1,
+                     Natural
+                       (Internal.Sampling.Component_Row_For_Image
+                          (Header.Frame, Which, Internal.Sampling.Sample_Row (Row * Reduction_Factor)))
+                     / Down_Factor (Item)));
+            begin
+               for Column in 0 .. Out_Width - 1 loop
+                  X1 (Column) := Column_Under (1, Column, W1, C1_Component);
+                  X2 (Column) := Column_Under (2, Column, W2, C2_Component);
+                  X3 (Column) := Column_Under (3, Column, W3, C3_Component);
+               end loop;
+               for Row in 0 .. Out_Height - 1 loop
+                  R1 := C1_Plane'First + Row_Under (1, Row, C1_Component) * W1;
+                  R2 := C2_Plane'First + Row_Under (2, Row, C2_Component) * W2;
+                  R3 := C3_Plane'First + Row_Under (3, Row, C3_Component) * W3;
+                  for Column in 0 .. Out_Width - 1 loop
+                     if Header_Color_Model = YCbCr then
+                        Write_YCbCr_Pixel
+                          (Column * Reduction_Factor,
+                           Row * Reduction_Factor,
+                           C1_Plane (R1 + X1 (Column)),
+                           C2_Plane (R2 + X2 (Column)),
+                           C3_Plane (R3 + X3 (Column)));
+                     else
+                        Write_RGB_Pixel
+                          (Column * Reduction_Factor,
+                           Row * Reduction_Factor,
+                           C1_Plane (R1 + X1 (Column)),
+                           C2_Plane (R2 + X2 (Column)),
+                           C3_Plane (R3 + X3 (Column)));
+                     end if;
+                  end loop;
+               end loop;
+            end;
+         elsif Can_Write_Direct_Color_Rows then
             for Row in Natural range 0 .. Height - 1 loop
                declare
                   Row_Offset : constant Natural := Row * Width;

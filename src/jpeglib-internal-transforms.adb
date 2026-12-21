@@ -387,6 +387,108 @@ package body Jpeglib.Internal.Transforms is
       return Result;
    end Reconstruct_Block;
 
+   --  The 8-point transform's weights (1 / (2 * sqrt (2)) for the DC term,
+   --  1 / 2 for the others) times the cosines of an N-point grid, scaled by
+   --  2 ** Const_Bits: Basis (M, K) is frequency K's share of sample M.
+   type Reduced_Basis is array (Natural range 0 .. 7, Natural range 0 .. 7) of Wide_Coefficient;
+   Basis_1 : constant Reduced_Basis :=
+     [[2896, 0, 0, 0, 0, 0, 0, 0],
+      [0, 0, 0, 0, 0, 0, 0, 0],
+      [0, 0, 0, 0, 0, 0, 0, 0],
+      [0, 0, 0, 0, 0, 0, 0, 0],
+      [0, 0, 0, 0, 0, 0, 0, 0],
+      [0, 0, 0, 0, 0, 0, 0, 0],
+      [0, 0, 0, 0, 0, 0, 0, 0],
+      [0, 0, 0, 0, 0, 0, 0, 0]];
+   Basis_2 : constant Reduced_Basis :=
+     [[2896, 2896, 0, 0, 0, 0, 0, 0],
+      [2896, -2896, 0, 0, 0, 0, 0, 0],
+      [0, 0, 0, 0, 0, 0, 0, 0],
+      [0, 0, 0, 0, 0, 0, 0, 0],
+      [0, 0, 0, 0, 0, 0, 0, 0],
+      [0, 0, 0, 0, 0, 0, 0, 0],
+      [0, 0, 0, 0, 0, 0, 0, 0],
+      [0, 0, 0, 0, 0, 0, 0, 0]];
+   Basis_4 : constant Reduced_Basis :=
+     [[2896, 3784, 2896, 1567, 0, 0, 0, 0],
+      [2896, 1567, -2896, -3784, 0, 0, 0, 0],
+      [2896, -1567, -2896, 3784, 0, 0, 0, 0],
+      [2896, -3784, 2896, -1567, 0, 0, 0, 0],
+      [0, 0, 0, 0, 0, 0, 0, 0],
+      [0, 0, 0, 0, 0, 0, 0, 0],
+      [0, 0, 0, 0, 0, 0, 0, 0],
+      [0, 0, 0, 0, 0, 0, 0, 0]];
+   Basis_8 : constant Reduced_Basis :=
+     [[2896, 4017, 3784, 3406, 2896, 2276, 1567, 799],
+      [2896, 3406, 1567, -799, -2896, -4017, -3784, -2276],
+      [2896, 2276, -1567, -4017, -2896, 799, 3784, 3406],
+      [2896, 799, -3784, -2276, 2896, 3406, -1567, -4017],
+      [2896, -799, -3784, 2276, 2896, -3406, -1567, 4017],
+      [2896, -2276, -1567, 4017, -2896, -799, 3784, -3406],
+      [2896, -3406, 1567, 799, -2896, 4017, -3784, 2276],
+      [2896, -4017, 3784, -3406, 2896, -2276, 1567, -799]];
+
+   function Reconstruct_Reduced
+     (Block : Dequantized_Block;
+      Columns : Reduced_Side;
+      Rows : Reduced_Side;
+      Precision : Sample_Precision := 8) return Sample_Block
+   is
+      Level : constant Dequantized_Coefficient := Dequantized_Coefficient (2 ** (Natural (Precision) - 1));
+
+      function Basis_Of (Side : Reduced_Side) return Reduced_Basis is
+        (case Side is when 1 => Basis_1, when 2 => Basis_2, when 4 => Basis_4, when others => Basis_8);
+
+      function Sample (Value : Wide_Coefficient) return Byte is
+        (Scale_To_Output_Byte
+           (Dequantized_Coefficient
+              (Clamp_To_Sample_Value
+                 (Dequantized_Coefficient
+                    (Wide_Coefficient'Max
+                       (-65536, Wide_Coefficient'Min (65536, Descale (Value, 2 * Const_Bits)))) + Level,
+                  Precision)),
+            Precision));
+   begin
+      if Columns = 8 and then Rows = 8 then
+         return Reconstruct_Block (Block, Precision);
+      end if;
+
+      declare
+         Across : constant Reduced_Basis := Basis_Of (Columns);
+         Down : constant Reduced_Basis := Basis_Of (Rows);
+         --  Columns first: Work (Y, U) is frequency column U at sample row Y.
+         Work : array (0 .. 7, 0 .. 7) of Wide_Coefficient;
+         Sum : Wide_Coefficient;
+         --  The DC term's share of every sample is an eighth of it, exactly:
+         --  kept out of the table's rounding, so a flat block comes out as
+         --  the whole transform gives it.
+         DC : constant Wide_Coefficient := Wide_Coefficient (Block (0)) * 2 ** (2 * Const_Bits - 3);
+         Result : Sample_Block := [others => 0];
+      begin
+         for U in 0 .. Columns - 1 loop
+            for Y in 0 .. Rows - 1 loop
+               Sum := 0;
+               for V in 0 .. Rows - 1 loop
+                  if U /= 0 or else V /= 0 then
+                     Sum := Sum + Down (Y, V) * Wide_Coefficient (Block (Coefficient_Index (V * 8 + U)));
+                  end if;
+               end loop;
+               Work (Y, U) := Sum;
+            end loop;
+         end loop;
+         for Y in 0 .. Rows - 1 loop
+            for X in 0 .. Columns - 1 loop
+               Sum := 0;
+               for U in 0 .. Columns - 1 loop
+                  Sum := Sum + Across (X, U) * Work (Y, U);
+               end loop;
+               Result (Coefficient_Index (Y * 8 + X)) := Sample (Sum + DC);
+            end loop;
+         end loop;
+         return Result;
+      end;
+   end Reconstruct_Reduced;
+
    function Reconstruct_DC_Only_Values
      (Block : Dequantized_Block;
       Precision : Sample_Precision := 8) return Sample_Value_Block
