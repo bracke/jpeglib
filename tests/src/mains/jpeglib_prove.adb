@@ -59,7 +59,7 @@ procedure Jpeglib_Prove is
             Project_Tools.Processes.Argument ("-u"),
             Project_Tools.Processes.Argument (Unit),
             Project_Tools.Processes.Argument ("--level=0"),
-            Project_Tools.Processes.Argument ("-j0"),
+            Project_Tools.Processes.Argument ("-j4"),   --  every core at once exhausts memory
             Project_Tools.Processes.Argument ("--prover=z3,cvc5,altergo")]);
       Status : Integer;
       Output : Unbounded_String;
