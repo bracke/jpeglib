@@ -2,6 +2,14 @@
 
 ## 0.1.0-dev
 
+- A decode can be cancelled while it runs: `Decoding.Options.Continue`, a
+  caller function, is called at least once per 4,096 bytes of input read by
+  `Decode_Image`, `Decode_Coefficients` and `Decode_Raw_Components`, and in
+  `Decode_Image` once per MCU row and output row of reconstruction. When it
+  answers False the call ends with `Operation_Cancelled` and the decoder is
+  `Cancelled`; it is never called again in that call. Without it nothing
+  changes. `decoder.continue.*` stops a baseline, progressive, arithmetic
+  and lossless decode at every poll.
 - Arithmetic coding follows T.81 as libjpeg does, in the decoder and the
   encoder; it was a private dialect that read libjpeg's files wrongly and
   wrote files libjpeg refused. Signs, DC correction bits and newly

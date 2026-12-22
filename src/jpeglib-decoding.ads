@@ -36,6 +36,9 @@ package Jpeglib.Decoding is
    --  as libjpeg decodes it. Replicate_Samples repeats each sample, the
    --  cheaper method libjpeg uses when fancy upsampling is turned off.
    type Upsampling_Method is (Fancy_Upsampling, Replicate_Samples);
+
+   --  A caller's answer to "go on decoding?"; see Options.Continue.
+   type Continue_Function is access function return Boolean;
    --  Raw component output precision handling. Byte-oriented image decode always
    --  returns public image formats, but Decode_Raw_Components can either scale,
    --  clamp, preserve, or reject source/output precision mismatches.
@@ -81,6 +84,13 @@ package Jpeglib.Decoding is
       --  Byte order for two-byte raw component samples written by
       --  Decode_Raw_Components and read by the options-based raw sample helpers.
       Raw_Byte_Order : Raw_Sample_Byte_Order := Most_Significant_Byte_First;
+      --  Cooperative cancellation. When set, Decode_Image, Decode_Coefficients
+      --  and Decode_Raw_Components call it at least once per 4,096 bytes of
+      --  input read and, in Decode_Image, once per MCU row and output row of
+      --  reconstruction. On False the call ends with Operation_Cancelled, the
+      --  decoder is Cancelled, and the output's contents are unspecified. It
+      --  runs on the decoding task and must not call this decoder.
+      Continue : Continue_Function := null;
    end record;
 
    type Image_Info is record
@@ -346,5 +356,7 @@ private
       Header_Info : Image_Info;
       Saved_Header : Internal.Decoder.Header_Result;
       First_Error : Errors.Error := Errors.Make (Errors.No_Error);
+      --  Options.Continue answered False during the current Decode_Image.
+      Halted : Boolean := False;
    end record;
 end Jpeglib.Decoding;

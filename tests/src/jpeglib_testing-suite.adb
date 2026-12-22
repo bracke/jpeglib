@@ -3,6 +3,7 @@ with Jpeglib_Testing.Test_Arithmetic;
 with Jpeglib_Testing.Test_Capabilities_Release;
 with Jpeglib_Testing.Test_Coefficient_Scans;
 with Jpeglib_Testing.Test_Coefficient_Encoding;
+with Jpeglib_Testing.Test_Continue;
 with Jpeglib_Testing.Test_Core;
 with Jpeglib_Testing.Test_Entropy_Tables;
 with Jpeglib_Testing.Test_Foundation;
@@ -21,6 +22,7 @@ package body Jpeglib_Testing.Suite is
         new Jpeglib_Testing.Test_Coefficient_Scans.Test;
       Coefficient_Encoding : constant AUnit.Test_Cases.Test_Case_Access :=
         new Jpeglib_Testing.Test_Coefficient_Encoding.Test;
+      Continue : constant AUnit.Test_Cases.Test_Case_Access := new Jpeglib_Testing.Test_Continue.Test;
       Core : constant AUnit.Test_Cases.Test_Case_Access := new Jpeglib_Testing.Test_Core.Test;
       Entropy_Tables : constant AUnit.Test_Cases.Test_Case_Access :=
         new Jpeglib_Testing.Test_Entropy_Tables.Test;
@@ -38,6 +40,7 @@ package body Jpeglib_Testing.Suite is
       Suite.Add_Test (Capabilities_Release);
       Suite.Add_Test (Coefficient_Scans);
       Suite.Add_Test (Coefficient_Encoding);
+      Suite.Add_Test (Continue);
       Suite.Add_Test (Core);
       Suite.Add_Test (Entropy_Tables);
       Suite.Add_Test (Headers_Metadata);

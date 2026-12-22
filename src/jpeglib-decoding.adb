@@ -726,7 +726,67 @@ package body Jpeglib.Decoding is
       return Object.Header_Info;
    end Header;
 
-   function Decode_Coefficients
+   --  The decoder's input, polling Options.Continue as it is read.
+   Poll_Bytes : constant Byte_Count := 4_096;
+
+   type Polling_Source is limited new Streams.Source with record
+      Inner : Source_Access;
+      Continue : Continue_Function;
+      Since : Byte_Count := 0;
+      Stopped : Boolean := False;
+   end record;
+
+   overriding function Read (Object : in out Polling_Source; Buffer : out Streams.Byte_Array)
+                             return Streams.Source_Result;
+   overriding function Offset (Object : Polling_Source) return Source_Offset;
+   overriding function Skip (Object : in out Polling_Source; Count : Byte_Count) return Streams.Source_Result;
+
+   --  Counts Amount bytes; polls each Poll_Bytes. False once stopped.
+   function Go_On (Object : in out Polling_Source; Amount : Byte_Count) return Boolean is
+   begin
+      if not Object.Stopped then
+         if Amount >= Poll_Bytes - Object.Since then
+            Object.Since := 0;
+            Object.Stopped := not Object.Continue.all;
+         else
+            Object.Since := Object.Since + Amount;
+         end if;
+      end if;
+      return not Object.Stopped;
+   end Go_On;
+
+   overriding function Read (Object : in out Polling_Source; Buffer : out Streams.Byte_Array)
+                             return Streams.Source_Result is
+   begin
+      if not Go_On (Object, Byte_Count (Buffer'Length)) then
+         Buffer := [others => 0];
+         return (Result => Errors.Make (Errors.Operation_Cancelled), Count => 0, End_Of_Input => False);
+      end if;
+      return Streams.Read (Object.Inner.all, Buffer);
+   end Read;
+
+   overriding function Offset (Object : Polling_Source) return Source_Offset is (Streams.Offset (Object.Inner.all));
+
+   overriding function Skip (Object : in out Polling_Source; Count : Byte_Count) return Streams.Source_Result is
+   begin
+      if not Go_On (Object, Count) then
+         return (Result => Errors.Make (Errors.Operation_Cancelled), Count => 0, End_Of_Input => False);
+      end if;
+      return Streams.Skip (Object.Inner.all, Count);
+   end Skip;
+
+   --  The outcome of a guarded decode: cancelled when Continue said so.
+   function Settle (Object : in out Decoder; Outcome : Results.Result; Stopped : Boolean) return Results.Result is
+   begin
+      if not Stopped then
+         return Outcome;
+      end if;
+      Object.First_Error := Errors.Make (Errors.Operation_Cancelled);
+      Object.Current_State := Cancelled;
+      return Results.Failure (Object.First_Error);
+   end Settle;
+
+   function Decode_Coefficients_Work
      (Object : in out Decoder;
       Blocks : in out Jpeglib.Coefficients.DCT_Block_Array;
       Blocks_Decoded : out Block_Count) return Results.Result
@@ -1640,9 +1700,9 @@ package body Jpeglib.Decoding is
       Blocks_Decoded := Result.Blocks_Decoded;
       Object.Current_State := Completed;
       return Results.Success;
-   end Decode_Coefficients;
+   end Decode_Coefficients_Work;
 
-   function Decode_Raw_Components
+   function Decode_Raw_Components_Work
      (Object : in out Decoder;
       Components : in out Raw_Component_View_Array) return Results.Result
    is
@@ -1950,7 +2010,7 @@ package body Jpeglib.Decoding is
          declare
             Blocks_Room : Jpeglib.Internal.Block_Heap.Holder (Positive (Required));
             Blocks : Jpeglib.Coefficients.DCT_Block_Array renames Blocks_Room.Data.all;
-            Outcome : constant Results.Result := Decode_Coefficients (Object, Blocks, Blocks_Decoded);
+            Outcome : constant Results.Result := Decode_Coefficients_Work (Object, Blocks, Blocks_Decoded);
             Block_Number : Positive := Blocks'First;
          begin
             if not Results.Succeeded (Outcome) then
@@ -2104,9 +2164,22 @@ package body Jpeglib.Decoding is
 
       Object.Current_State := Completed;
       return Results.Success;
-   end Decode_Raw_Components;
+   end Decode_Raw_Components_Work;
 
-   function Decode_Image (Object : in out Decoder; Output : in out Images.Mutable_Image_View) return Results.Result is
+   function Decode_Image_Work (Object : in out Decoder; Output : in out Images.Mutable_Image_View)
+                               return Results.Result
+   is
+      --  Polls Options.Continue: once per MCU row and output row.
+      function Halted return Boolean is
+      begin
+         if not Object.Halted and then Object.Decode_Options.Continue /= null
+           and then not Object.Decode_Options.Continue.all
+         then
+            Object.Halted := True;
+         end if;
+         return Object.Halted;
+      end Halted;
+
       Header_Outcome : Results.Result;
       Header : Internal.Decoder.Header_Result;
       Frame_Component : Internal.Frames.Frame_Component;
@@ -2375,6 +2448,7 @@ package body Jpeglib.Decoding is
          Placement : Internal.Sampling.Block_Placement;
       begin
          for MCU_R in MCU_Row range 0 .. Internal.Frames.MCU_Rows (Header.Frame) - 1 loop
+            exit when Halted;
             for MCU_C in MCU_Column range 0 .. Internal.Frames.MCU_Columns (Header.Frame) - 1 loop
                Placement :=
                  Internal.Sampling.Placement
@@ -2496,6 +2570,7 @@ package body Jpeglib.Decoding is
                else Natural (Frame_Item.Block_Columns));
          begin
             for Row in Natural range 0 .. Block_Rows - 1 loop
+               exit when Halted;
                for Column in Natural range 0 .. Block_Columns - 1 loop
                   Store_Component_Block
                     (Component_Index_Value,
@@ -2514,6 +2589,7 @@ package body Jpeglib.Decoding is
             Store_Separate_Component (2, C2_Component, C2_Plane);
          else
             for MCU_R in MCU_Row range 0 .. Internal.Frames.MCU_Rows (Header.Frame) - 1 loop
+               exit when Halted;
                for MCU_C in MCU_Column range 0 .. Internal.Frames.MCU_Columns (Header.Frame) - 1 loop
                   for V in Internal.Sampling.Block_Offset range 0
                     .. Internal.Sampling.Block_Offset (C1_Component.Vertical_Sampling - 1)
@@ -2552,6 +2628,7 @@ package body Jpeglib.Decoding is
          begin
             if Can_Write_Direct_Rows then
                for Row in Natural range 0 .. Height - 1 loop
+                  exit when Halted;
                   declare
                      Row_Offset : constant Natural := Row * Width;
                      Written : Natural;
@@ -2572,6 +2649,7 @@ package body Jpeglib.Decoding is
                end loop;
             else
                for Row in Natural range 0 .. Height - 1 loop
+                  exit when Halted;
                   for Column in Natural range 0 .. Width - 1 loop
                      declare
                         C1_C : constant Natural :=
@@ -2717,6 +2795,7 @@ package body Jpeglib.Decoding is
                else Natural (Frame_Item.Block_Columns));
          begin
             for Row in Natural range 0 .. Block_Rows - 1 loop
+               exit when Halted;
                for Column in Natural range 0 .. Block_Columns - 1 loop
                   Store_Component_Block
                     (Component_Index_Value,
@@ -2746,6 +2825,7 @@ package body Jpeglib.Decoding is
             Store_Separate_Component (3, C3_Component, C3_Plane);
          else
             for MCU_R in MCU_Row range 0 .. Internal.Frames.MCU_Rows (Header.Frame) - 1 loop
+               exit when Halted;
                for MCU_C in MCU_Column range 0 .. Internal.Frames.MCU_Columns (Header.Frame) - 1 loop
                   for V in Internal.Sampling.Block_Offset range 0
                     .. Internal.Sampling.Block_Offset (C1_Component.Vertical_Sampling - 1)
@@ -2826,6 +2906,7 @@ package body Jpeglib.Decoding is
                   X3 (Column) := Column_Under (3, Column, W3, C3_Component);
                end loop;
                for Row in 0 .. Out_Height - 1 loop
+                  exit when Halted;
                   R1 := C1_Plane'First + Row_Under (1, Row, C1_Component) * W1;
                   R2 := C2_Plane'First + Row_Under (2, Row, C2_Component) * W2;
                   R3 := C3_Plane'First + Row_Under (3, Row, C3_Component) * W3;
@@ -2850,6 +2931,7 @@ package body Jpeglib.Decoding is
             end;
          elsif Can_Write_Direct_Color_Rows then
             for Row in Natural range 0 .. Height - 1 loop
+               exit when Halted;
                declare
                   Row_Offset : constant Natural := Row * Width;
                   Written : Natural;
@@ -2919,6 +3001,7 @@ package body Jpeglib.Decoding is
                Written : Natural;
             begin
                for Row in Natural range 0 .. Height - 1 loop
+                  exit when Halted;
                   if Direct or else Row mod Reduction_Factor = 0 then
                      Internal.Upsampling.Upsample_Row (C1_Geometry, C1_Plane, Row, C1_Row);
                      Internal.Upsampling.Upsample_Row (C2_Geometry, C2_Plane, Row, C2_Row);
@@ -2980,7 +3063,7 @@ package body Jpeglib.Decoding is
                         Stride => Row_Stride (C1_Width),
                         Accessible_Bytes => Byte_Count (C1_Width * C1_Height),
                         Storage => C1'Unchecked_Access)];
-                  Outcome : constant Results.Result := Decode_Raw_Components (Object, Raw);
+                  Outcome : constant Results.Result := Decode_Raw_Components_Work (Object, Raw);
                begin
                   if not Results.Succeeded (Outcome) then
                      return Outcome;
@@ -2991,6 +3074,7 @@ package body Jpeglib.Decoding is
                     and then C1_Height = Height
                   then
                      for Row in Natural range 0 .. Height - 1 loop
+                        exit when Halted;
                         declare
                            Written : Natural := 0;
                         begin
@@ -3012,6 +3096,7 @@ package body Jpeglib.Decoding is
                      end loop;
                   else
                      for Row in Natural range 0 .. Height - 1 loop
+                        exit when Halted;
                         for Column in Natural range 0 .. Width - 1 loop
                            declare
                               C1_C : constant Natural :=
@@ -3056,7 +3141,7 @@ package body Jpeglib.Decoding is
                         Stride => Row_Stride (C2_Width),
                         Accessible_Bytes => Byte_Count (C2_Width * C2_Height),
                         Storage => C2'Unchecked_Access)];
-                  Outcome : constant Results.Result := Decode_Raw_Components (Object, Raw);
+                  Outcome : constant Results.Result := Decode_Raw_Components_Work (Object, Raw);
                begin
                   if not Results.Succeeded (Outcome) then
                      return Outcome;
@@ -3069,6 +3154,7 @@ package body Jpeglib.Decoding is
                     and then C2_Height = Height
                   then
                      for Row in Natural range 0 .. Height - 1 loop
+                        exit when Halted;
                         declare
                            Written : Natural := 0;
                         begin
@@ -3093,6 +3179,7 @@ package body Jpeglib.Decoding is
                      end loop;
                   else
                      for Row in Natural range 0 .. Height - 1 loop
+                        exit when Halted;
                         for Column in Natural range 0 .. Width - 1 loop
                            declare
                               C1_C : constant Natural :=
@@ -3159,13 +3246,14 @@ package body Jpeglib.Decoding is
                         Stride => Row_Stride (C3_Width),
                         Accessible_Bytes => Byte_Count (C3_Width * C3_Height),
                         Storage => C3'Unchecked_Access)];
-                  Outcome : constant Results.Result := Decode_Raw_Components (Object, Raw);
+                  Outcome : constant Results.Result := Decode_Raw_Components_Work (Object, Raw);
                begin
                   if not Results.Succeeded (Outcome) then
                      return Outcome;
                   end if;
 
                   for Row in Natural range 0 .. Height - 1 loop
+                     exit when Halted;
                      for Column in Natural range 0 .. Width - 1 loop
                         declare
                            C1_C : constant Natural :=
@@ -3260,7 +3348,7 @@ package body Jpeglib.Decoding is
                         Stride => Row_Stride (C4_Width),
                         Accessible_Bytes => Byte_Count (C4_Width * C4_Height),
                         Storage => C4'Unchecked_Access)];
-                  Outcome : constant Results.Result := Decode_Raw_Components (Object, Raw);
+                  Outcome : constant Results.Result := Decode_Raw_Components_Work (Object, Raw);
                begin
                   if not Results.Succeeded (Outcome) then
                      return Outcome;
@@ -3278,6 +3366,7 @@ package body Jpeglib.Decoding is
                     and then C4_Height = Height
                   then
                      for Row in Natural range 0 .. Height - 1 loop
+                        exit when Halted;
                         declare
                            Row_Offset : constant Natural := Row * Width;
                            Written : Natural := 0;
@@ -3323,6 +3412,7 @@ package body Jpeglib.Decoding is
                      end loop;
                   else
                      for Row in Natural range 0 .. Height - 1 loop
+                        exit when Halted;
                         for Column in Natural range 0 .. Width - 1 loop
                            declare
                               C1_C : constant Natural :=
@@ -3405,7 +3495,7 @@ package body Jpeglib.Decoding is
                      end;
                   end loop;
 
-                  Outcome := Decode_Raw_Components (Object, Raw);
+                  Outcome := Decode_Raw_Components_Work (Object, Raw);
                   if not Results.Succeeded (Outcome) then
                      Release_Planes;
                      return Outcome;
@@ -3426,6 +3516,7 @@ package body Jpeglib.Decoding is
                      C4_Width : constant Natural := Natural (C4_Component.Component_Width);
                   begin
                      for Row in Natural range 0 .. Height - 1 loop
+                        exit when Halted;
                         for Column in Natural range 0 .. Width - 1 loop
                            declare
                               C1_C : constant Natural :=
@@ -3786,6 +3877,7 @@ package body Jpeglib.Decoding is
                      else Natural (Frame_Item.Block_Columns));
                begin
                   for Row in Natural range 0 .. Block_Rows - 1 loop
+                     exit when Halted;
                      for Column in Natural range 0 .. Block_Columns - 1 loop
                         Store_Component_Block
                           (Component_Index_Value,
@@ -3818,6 +3910,7 @@ package body Jpeglib.Decoding is
                   Store_Separate_Component (4, K_Component, K_Plane);
                else
                   for MCU_R in MCU_Row range 0 .. Internal.Frames.MCU_Rows (Header.Frame) - 1 loop
+                     exit when Halted;
                      for MCU_C in MCU_Column range 0 .. Internal.Frames.MCU_Columns (Header.Frame) - 1 loop
                         Store_Component (1, C_Component, C_Plane, MCU_C, MCU_R);
                         Store_Component (2, M_Component, M_Plane, MCU_C, MCU_R);
@@ -3832,6 +3925,7 @@ package body Jpeglib.Decoding is
 
                if Can_Write_Direct_Four_Component_Rows then
                   for Row in Natural range 0 .. Height - 1 loop
+                     exit when Halted;
                      declare
                         Row_Offset : constant Natural := Row * Width;
                         Written : Natural;
@@ -3893,6 +3987,7 @@ package body Jpeglib.Decoding is
                      Written : Natural;
                   begin
                      for Row in Natural range 0 .. Height - 1 loop
+                        exit when Halted;
                         Internal.Upsampling.Upsample_Row (C_Geometry, C_Plane, Row, C_Row);
                         Internal.Upsampling.Upsample_Row (M_Geometry, M_Plane, Row, M_Row);
                         Internal.Upsampling.Upsample_Row (Y_Geometry, Y_Plane, Row, Y_Row);
@@ -3954,6 +4049,7 @@ package body Jpeglib.Decoding is
                      K_Row : Jpeglib.Streams.Byte_Array (1 .. Width);
                   begin
                      for Row in Natural range 0 .. Height - 1 loop
+                        exit when Halted;
                         if Row mod Reduction_Factor = 0 then
                            Internal.Upsampling.Upsample_Row (C_Geometry, C_Plane, Row, C_Row);
                            Internal.Upsampling.Upsample_Row (M_Geometry, M_Plane, Row, M_Row);
@@ -4023,7 +4119,82 @@ package body Jpeglib.Decoding is
 
       Object.Current_State := Completed;
       return Results.Success;
+   end Decode_Image_Work;
+
+   --  Guarded entry points: with Options.Continue set, the input is read
+   --  through a Polling_Source for the length of the call.
+
+   function Decode_Coefficients
+     (Object : in out Decoder;
+      Blocks : in out Jpeglib.Coefficients.DCT_Block_Array;
+      Blocks_Decoded : out Block_Count) return Results.Result
+   is
+      Saved : constant Source_Access := Object.Input;
+   begin
+      if Object.Decode_Options.Continue = null or else Saved = null then
+         return Decode_Coefficients_Work (Object, Blocks, Blocks_Decoded);
+      end if;
+      declare
+         Guard : aliased Polling_Source := (Inner => Saved, Continue => Object.Decode_Options.Continue, others => <>);
+         Outcome : Results.Result;
+      begin
+         Object.Input := Guard'Unchecked_Access;
+         Outcome := Decode_Coefficients_Work (Object, Blocks, Blocks_Decoded);
+         Object.Input := Saved;
+         return Settle (Object, Outcome, Guard.Stopped);
+      exception
+         when others =>
+            Object.Input := Saved;
+            raise;
+      end;
+   end Decode_Coefficients;
+
+   function Decode_Raw_Components
+     (Object : in out Decoder;
+      Components : in out Raw_Component_View_Array) return Results.Result
+   is
+      Saved : constant Source_Access := Object.Input;
+   begin
+      if Object.Decode_Options.Continue = null or else Saved = null then
+         return Decode_Raw_Components_Work (Object, Components);
+      end if;
+      declare
+         Guard : aliased Polling_Source := (Inner => Saved, Continue => Object.Decode_Options.Continue, others => <>);
+         Outcome : Results.Result;
+      begin
+         Object.Input := Guard'Unchecked_Access;
+         Outcome := Decode_Raw_Components_Work (Object, Components);
+         Object.Input := Saved;
+         return Settle (Object, Outcome, Guard.Stopped);
+      exception
+         when others =>
+            Object.Input := Saved;
+            raise;
+      end;
+   end Decode_Raw_Components;
+
+   function Decode_Image (Object : in out Decoder; Output : in out Images.Mutable_Image_View) return Results.Result is
+      Saved : constant Source_Access := Object.Input;
+   begin
+      Object.Halted := False;
+      if Object.Decode_Options.Continue = null or else Saved = null then
+         return Decode_Image_Work (Object, Output);
+      end if;
+      declare
+         Guard : aliased Polling_Source := (Inner => Saved, Continue => Object.Decode_Options.Continue, others => <>);
+         Outcome : Results.Result;
+      begin
+         Object.Input := Guard'Unchecked_Access;
+         Outcome := Decode_Image_Work (Object, Output);
+         Object.Input := Saved;
+         return Settle (Object, Outcome, Guard.Stopped or else Object.Halted);
+      exception
+         when others =>
+            Object.Input := Saved;
+            raise;
+      end;
    end Decode_Image;
+
 
    function Last_Error (Object : Decoder) return Errors.Error is
    begin

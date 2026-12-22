@@ -58,6 +58,14 @@ The public decoder also enforces configured output byte limits before pixel
 writes through `foundation.decoder.decode_output_limit`. The public encoder
 enforces output destination limits through `foundation.encoder.encode_output_limit`.
 
+Cancellation is cooperative. With `Decoding.Options.Continue` set, a decode
+calls it at least once per 4,096 input bytes and, in `Decode_Image`, once per
+MCU row and output row of reconstruction, so the time from a False answer to the
+return is at most one such interval of work. `decoder.continue.image_every_poll`
+stops baseline, progressive, arithmetic and lossless decodes at every poll and
+checks the `Operation_Cancelled` result, the `Cancelled` state and that the
+function is not called again.
+
 Metadata retention is bounded separately from image output. Segment count,
 per-segment byte, retained buffer, callback count, and ICC profile byte limits
 remain runtime-checked in the metadata invariants.
@@ -68,7 +76,10 @@ The library-facing tests and command-line tools use `Unchecked_Access` only to
 bind stack-allocated test buffers to the public view and stream APIs. Those
 objects outlive the call using the view or stream. Production library code must
 not use `Unchecked_Access` to bypass caller-buffer validation; public entry
-points must validate descriptors and configured limits before writing.
+points must validate descriptors and configured limits before writing. The one
+production use binds the decoder's input, for the length of one guarded decode
+call, to a local source that polls `Options.Continue`; the decoder's own input is
+restored before the call returns, on success, failure or exception.
 
 ## External Tools
 
