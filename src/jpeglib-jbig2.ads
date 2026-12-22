@@ -74,8 +74,9 @@ package Jpeglib.JBIG2 is
    --  before every segment, for every region row, symbol, symbol instance and
    --  pattern, and at least once per 2,048 arithmetic decisions, MMR codes,
    --  Huffman prefix bits or bytes of Huffman range bits, each of which reads
-   --  at most two bytes, so at least once per 4,096 bytes of input. On False the decode ends with Operation_Cancelled,
-   --  and the output's contents are unspecified. It runs on the decoding task
+   --  at most two bytes, so at least once per 4,096 bytes of input. On False
+   --  the decode ends with Operation_Cancelled, and the output's contents are
+   --  unspecified. It runs on the decoding task
    --  and must not call this package.
    type Options is record
       Max_Page_Pixels           : Pixel_Count := 2 ** 30;
