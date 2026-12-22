@@ -70,6 +70,32 @@ Metadata retention is bounded separately from image output. Segment count,
 per-segment byte, retained buffer, callback count, and ICC profile byte limits
 remain runtime-checked in the metadata invariants.
 
+## JPEG 2000
+
+`Jpeglib.JPEG2000` takes its limits from `JPEG2000.Options`, each checked
+before the allocation or loop it bounds: `Max_Components` (Csiz, at most 256),
+`Max_Samples` (output samples summed over the channels, default 2**28),
+`Max_Tiles`, `Max_Layers`, `Max_Code_Blocks` and `Max_Precincts` (per tile),
+`Max_Packets` (packet positions a tile's progression visits, which bounds the
+work of progression order changes), `Max_Working_Bytes` (coefficients,
+wavelet planes, code-block data and packed headers held at once, default
+1 GiB) and `Max_Box_Depth` (JP2 superbox nesting, default 8). A count limit
+fails with `Pixel_Count_Exceeded`, memory with `Output_Limit_Exceeded`, box
+depth with `Metadata_Limit_Exceeded`. Every offset and length read from a box
+or marker segment is checked against its enclosing box or segment, canvas
+arithmetic is done in 64 bits with checked additions and multiplications, and
+the tier-1 decoder refuses more coding passes than the bit-planes allow, so no
+input drives a loop past its data. Malformed input returns a failed result;
+a failed run-time check inside the decoder (a programming error) is reported as
+`Internal_Invariant_Failed` and storage exhaustion as `Output_Limit_Exceeded`, never propagated. Output goes
+only into the caller's array after `Required_Length` was checked against it.
+`Options.Continue` is called at least once per 4,096 input bytes, per
+code-block and per output row; a False answer ends the call with
+`Operation_Cancelled` and the function is not called again. The JPEG 2000
+tests truncate fixtures at every byte, corrupt them deterministically, set
+each limit just below what an image needs and cancel at every call of
+`Continue`; `jpeglib_fuzz` mutates test-encoder codestreams and JP2 files.
+
 ## `Unchecked_Access` Usage
 
 The library-facing tests and command-line tools use `Unchecked_Access` only to

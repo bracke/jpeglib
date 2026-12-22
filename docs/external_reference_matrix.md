@@ -47,3 +47,24 @@ is validated during bootstrap with:
 ```sh
 alr exec -- tests/bin/jpeglib_external_matrix
 ```
+
+## JPEG 2000
+
+The JPEG 2000 decoder is checked against decodes by other tools, recorded as
+files so that the gate needs no external tool:
+`tests/fixtures/jpeg2000/MANIFEST.md` lists each fixture, the command and tool
+version that encoded it (OpenJPEG 2.5.0 through Pillow 10.2.0, the ffmpeg
+6.1.1 native encoder, ImageMagick 7.1.1-43), the command that decoded its
+oracle (ffmpeg or ImageMagick/OpenJPEG) and SHA-256 digests.
+`Jpeglib_Testing.Test_JPEG2000` requires reversible (5/3) decodes to equal the
+oracle and 9/7 decodes to be within 1. Features no installed encoder writes
+(code-block styles, ROI, PPM/PPT, POC, interleaved tile-parts, signed and
+high-precision components, sub-sampling grids) come from the test encoder
+`Jpeglib_Testing.J2K_Writer`; its committed outputs decoded exactly with
+OpenJPEG 2.5.0 or ffmpeg when they were made, and the test requires the
+encoder to reproduce them byte for byte and jpeglib to return the encoded
+samples. During development about 500 further OpenJPEG and ffmpeg encodes
+(every progression order, tiles, precincts, layers, offsets, 4:2:0, 4:2:2,
+4:1:0, 4:1:1, palettes, 8/12/16-bit) matched the same way; ffmpeg's decoder
+differs from OpenJPEG and jpeglib by 1 on some 12-bit reversible samples,
+where jpeglib agrees with OpenJPEG.

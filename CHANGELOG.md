@@ -2,6 +2,25 @@
 
 ## 0.1.0-dev
 
+- JPEG 2000 Part 1 decoding (ISO/IEC 15444-1 / ITU-T T.800), new public
+  package `Jpeglib.JPEG2000`: `Read_Header`, `Copy_ICC_Profile`,
+  `Required_Length`, `Channel_Offset`, `Decode` (Integer_32 samples) and
+  `Decode_Wide` (Integer_64, for precisions above 31 bits). Raw codestreams
+  and JP2 files: colr (enumerated and ICC, the profile bytes copied out),
+  pclr/cmap applied, cdef reported (opacity for PDF `/SMaskInData`), bpcc
+  and res ignored (SIZ gives the precisions), superboxes bounded by `Max_Box_Depth`, XLBox and to-the-end box lengths.
+  Every Part 1 marker (SIZ, COD/COC, QCD/QCC, RGN, POC, TLM, PLM, PLT, PPM,
+  PPT, CRG, COM, SOT/SOD tile-parts in any order, SOP, EPH), tier-2 packet
+  headers, EBCOT tier-1 with all code-block styles, ROI max-shift,
+  dequantization, the 5/3 and 9/7 wavelets, RCT/ICT, DC shift and clamping.
+  Limits for components, samples, tiles, layers, code-blocks, precincts,
+  packets, working memory and box depth are checked before allocating;
+  `Options.Continue` is polled per 4,096 input bytes, code-block and output
+  row. Reversible decodes match OpenJPEG 2.5.0 and ffmpeg exactly; 9/7
+  decodes within 1. `Capabilities.JPEG2000_Decode` advertises it. The test
+  crate gains a lossless test encoder (`Jpeglib_Testing.J2K_Writer`) for the
+  features no installed encoder writes, fixtures with oracle decodes in
+  `tests/fixtures/jpeg2000`, and JPEG 2000 cases in `jpeglib_fuzz`.
 - A decode can be cancelled while it runs: `Decoding.Options.Continue`, a
   caller function, is called at least once per 4,096 bytes of input read by
   `Decode_Image`, `Decode_Coefficients` and `Decode_Raw_Components`, and in

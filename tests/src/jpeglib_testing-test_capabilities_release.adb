@@ -52,6 +52,7 @@ package body Jpeglib_Testing.Test_Capabilities_Release is
       Assert (Jpeglib.Capabilities.ICC_Preservation, "ICC preservation must be advertised");
       Assert (Jpeglib.Capabilities.Coefficient_Transforms, "coefficient transforms must be advertised");
       Assert (Jpeglib.Capabilities.SIMD_Acceleration, "SIMD acceleration must be advertised");
+      Assert (Jpeglib.Capabilities.JPEG2000_Decode, "JPEG 2000 decode must be advertised");
    end Capability_Surface_Advertises_Complete_Library;
 
    procedure Release_Digest_Uses_SHA256 (T : in out AUnit.Test_Cases.Test_Case'Class) is

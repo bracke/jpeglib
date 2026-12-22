@@ -63,6 +63,19 @@ use exact caller block geometry, then validate them against DNL.
 Known-height post-scan DNL markers are accepted only when they match the parsed
 frame height.
 
+JPEG 2000 Part 1 (ISO/IEC 15444-1) decoding is provided by
+`Jpeglib.JPEG2000`, separate from the JPEG decoder: raw codestreams and JP2
+files (colour specification with the ICC profile bytes, palette and component
+mapping applied, channel definitions reported for opacity), every Part 1
+coding tool (5/3 and 9/7 wavelets, all progression orders and progression
+changes, layers, precincts, tiles and tile-parts, all code-block styles, ROI,
+PPM/PPT packed headers, SOP/EPH), 1- to 38-bit signed and unsigned
+components with sub-sampling. It reads the header first, then decodes every
+channel's samples as integers into caller storage, bounded by
+`JPEG2000.Options` limits and cancellable through `Options.Continue`. Part 2
+(JPX) extensions are refused with `Unsupported_Feature`; there is no JPEG
+2000 encoder.
+
 ## Crates
 
 - Root crate: `jpeglib`
