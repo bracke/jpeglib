@@ -63,6 +63,19 @@ use exact caller block geometry, then validate them against DNL.
 Known-height post-scan DNL markers are accepted only when they match the parsed
 frame height.
 
+`Jpeglib.JBIG2` decodes a JBIG2 page (ITU-T T.88, generic decoding
+procedures, bi-level) from PDF's `/JBIG2Decode` embedded stream with optional
+globals or from a `.jb2` file: generic regions (arithmetic templates 0-3 with
+TPGDON and adaptive pixels, and MMR), refinement regions, symbol dictionaries
+and text regions (arithmetic and Huffman, with refinement and aggregation),
+pattern dictionaries and halftone regions, standard and user Huffman tables,
+and page composition including striped pages of unknown height.
+`Read_Page_Info` reports the page and `Decode` writes packed rows, 1 = black,
+into a caller buffer of `Required_Length` bytes. The extended template,
+colour palettes and colour extensions return `Unsupported_Feature`. The
+tests crate holds a T.88 test encoder; `jpeglib_jbig2_oracle` cross-checks its
+streams with Poppler and MuPDF.
+
 ## Crates
 
 - Root crate: `jpeglib`
@@ -87,6 +100,7 @@ alr exec -- tests/bin/jpeglib_check
 alr exec -- tests/bin/jpeglib_generate
 alr exec -- tests/bin/jpeglib_conformance
 alr exec -- tests/bin/jpeglib_fuzz
+alr exec -- tests/bin/jpeglib_jbig2_oracle
 alr exec -- tests/bin/jpeglib_benchmark
 alr exec -- tests/bin/jpeglib_docs
 alr exec -- tests/bin/jpeglib_prove
@@ -107,7 +121,8 @@ and tests crate builds through Alire, verifies the coefficient and image fixture
 corpora, runs the ImageMagick-backed conformance check, including generated
 baseline/progressive gray and RGB JPEGs decoded by `jpeglib` across 2x2, 4x3,
 5x2, 5x3, 4x4, 17x9, 9x17, 17x1, and 2x17 samples with varied quality and
-sampling, runs the deterministic fuzz corpus, checks documentation policy, and
+sampling, runs the JBIG2 external oracles (`pdfimages` and `mutool` on
+`PATH`), runs the deterministic fuzz corpus, checks documentation policy, and
 then runs the AUnit suite. The conformance step requires the `magick` command on
 `PATH`.
 The external reference policy is tracked in `docs/external_reference_matrix.md`;

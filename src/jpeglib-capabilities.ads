@@ -26,4 +26,6 @@ package Jpeglib.Capabilities is
    ICC_Preservation : constant Boolean := True;
    Coefficient_Transforms : constant Boolean := True;
    SIMD_Acceleration : constant Boolean := True;
+   --  JBIG2 page decoding, Jpeglib.JBIG2.
+   JBIG2_Decode : constant Boolean := True;
 end Jpeglib.Capabilities;

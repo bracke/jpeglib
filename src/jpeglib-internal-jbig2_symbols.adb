@@ -69,6 +69,10 @@ package body Jpeglib.Internal.JBIG2_Symbols is
                   RDX := Huffman.Decode_Number (S, R, Aggregate_Tables.RDX);
                   RDY := Huffman.Decode_Number (S, R, Aggregate_Tables.RDY);
                   Size := Huffman.Decode_Number (S, R, Aggregate_Tables.RSIZE);
+                  if Size < 0 then
+                     --  A user RSIZE table may hold negative values.
+                     Support.Fail (S, Errors.Entropy_Invalid_Category, "refinement.negative_rsize", Size);
+                  end if;
                else
                   ID := Arith.Decode_Symbol_ID (S, C);
                   RDX := Number (No_Codes, Arith.IARDX, "rdx");
@@ -119,6 +123,7 @@ package body Jpeglib.Internal.JBIG2_Symbols is
                   Support.Fail (S, Errors.Source_Unexpected_EOI, "symbols.uncompressed_size");
                end if;
                for Row in 0 .. Bitmap.Height - 1 loop
+                  Support.Poll (S);
                   for K in 1 .. Bitmap.Stride loop
                      Bitmap.Data (Row * Bitmap.Stride + K) := R.Data (R.Next + Row * Bitmap.Stride + K - 1);
                   end loop;

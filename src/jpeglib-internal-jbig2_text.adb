@@ -183,6 +183,10 @@ package body Jpeglib.Internal.JBIG2_Text is
                      begin
                         if P.Huffman_Coded then
                            Size := Huffman.Decode_Number (S, R, Tables.RSIZE);
+                           if Size < 0 then
+                              --  A user RSIZE table may hold negative values.
+                              Support.Fail (S, Errors.Entropy_Invalid_Category, "refinement.negative_rsize", Size);
+                           end if;
                         end if;
                         Instance := Refine_Symbol
                           (S, C, R, Size, P.R_Template, P.R_Pixels, Base,

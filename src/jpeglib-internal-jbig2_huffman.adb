@@ -183,15 +183,21 @@ package body Jpeglib.Internal.JBIG2_Huffman is
    function Decode (S : in out Support.Session; R : in out Support.Reader; T : Table) return Value is
       Code : Long_Long_Integer := 0;
    begin
-      Support.Tick (S);
+      --  One tick per prefix bit and per (part) byte of range bits: at
+      --  most eight bits of input per tick.
       for Length in 1 .. T.Max_Length loop
+         Support.Tick (S);
          Code := Code * 2 + Support.Read_Bits (S, R, 1);
          if T.Count (Length) > 0 and then Code - T.First_Code (Length) in 0 .. T.Count (Length) - 1 then
             declare
                Item   : constant Line :=
                  T.Lines (T.Order (T.Start (Length) + Natural (Code - T.First_Code (Length))));
-               Offset : constant Long_Long_Integer := Support.Read_Bits (S, R, Item.Range_Length);
+               Offset : Long_Long_Integer;
             begin
+               for K in 1 .. (Item.Range_Length + 7) / 8 loop
+                  Support.Tick (S);
+               end loop;
+               Offset := Support.Read_Bits (S, R, Item.Range_Length);
                case Item.Kind is
                   when Out_Of_Band =>
                      return (OOB => True, Value => 0);

@@ -10,3 +10,4 @@ arithmetic-dct-third-party|arithmetic sequential/progressive DCT encode|required
 cmyk-ycck-imagemagick|CMYK/YCCK four-channel encode|required native oracle plus ffmpeg RGB conversion oracle|required positive oracle|closed|jpeglib_conformance
 lossless-huffman-imagemagick|lossless Huffman grayscale/RGB encode including restarted artifacts|required native oracle plus ffmpeg raw-byte oracle|required positive oracle|closed|jpeglib_conformance
 differential-hierarchical-third-party|differential DCT hierarchical DCT and hierarchical lossless encode|required native oracle plus required ffmpeg/ImageMagick compatibility-boundary check|required compatibility boundary check|closed|jpeglib_conformance
+jbig2-decode-poppler-mupdf|JBIG2 decode (T.88 generic procedures) of the test encoder's known-answer streams in a PDF /JBIG2Decode image|required positive oracle per case with pinned known divergences|required positive oracle|closed|jpeglib_jbig2_oracle

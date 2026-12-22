@@ -2,31 +2,34 @@ with Jpeglib.Decoding;
 with Jpeglib.Results;
 with Jpeglib.Streams;
 
---  @summary
---  JBIG2 (ITU-T T.88 | ISO/IEC 14492) bi-level page decoding.
---  @description
---  Decodes one page of a JBIG2 data stream with the generic decoding
---  procedures of T.88: generic regions (arithmetic templates 0-3 with typical
---  prediction and adaptive template pixels, and MMR), generic refinement
---  regions, symbol dictionaries and text regions (arithmetic and Huffman, with
---  refinement and aggregation), pattern dictionaries and halftone regions,
---  standard and user-supplied Huffman tables, and page composition with the
---  five combination operators, striped pages and intermediate regions.
---
---  Decoding is two-phase and writes into caller storage: Read_Page_Info
---  reports the page size, Required_Length says how many bytes Decode needs,
---  and Decode writes the page as packed rows, most significant bit first,
---  Row_Stride bytes per row, with 1 for a black (foreground) pixel as T.88
---  defines it. A PDF consumer, whose /JBIG2Decode filter yields 1 for black
---  as well but whose image samples are 0 for black, inverts the bytes.
---
---  Every count, length, offset, size and index read from the data is checked
---  before use, every limit in Options before the memory it bounds is
---  allocated, and malformed or unsupported input ends with a failed result:
---  no exception reaches the caller. The extended generic template (T.88
---  Amendment 2), colour palettes and colour extensions (Amendment 3) and
---  "necessary" extension segments end with Unsupported_Feature.
 package Jpeglib.JBIG2 is
+
+   --  @summary
+   --  JBIG2 (ITU-T T.88 | ISO/IEC 14492) bi-level page decoding.
+   --  @description
+   --  Decodes one page of a JBIG2 data stream with the generic decoding
+   --  procedures of T.88: generic regions (arithmetic templates 0-3 with typical
+   --  prediction and adaptive template pixels, and MMR), generic refinement
+   --  regions, symbol dictionaries and text regions (arithmetic and Huffman, with
+   --  refinement and aggregation), pattern dictionaries and halftone regions,
+   --  standard and user-supplied Huffman tables, and page composition with the
+   --  five combination operators, striped pages and intermediate regions.
+   --
+   --  Decoding is two-phase and writes into caller storage: Read_Page_Info
+   --  reports the page size, Required_Length says how many bytes Decode needs,
+   --  and Decode writes the page as packed rows, most significant bit first,
+   --  Row_Stride bytes per row, with 1 for a black (foreground) pixel as T.88
+   --  defines it. PDF's /JBIG2Decode filter delivers 0 for black (PDF's 1-bit
+   --  DeviceGray convention; Poppler inverts T.88's bits), so a PDF consumer
+   --  inverts the bytes.
+   --
+   --  Every count, length, offset, size and index read from the data is checked
+   --  before use, every limit in Options before the memory it bounds is
+   --  allocated, and malformed or unsupported input ends with a failed result:
+   --  no exception reaches the caller. Features added to T.88 after its
+   --  2000 edition (the extended generic template, the colour extension
+   --  region flag, colour palette segments) and "necessary" extension
+   --  segments end with Unsupported_Feature.
 
    --  How the segments are stored.
    --  @enum Embedded The organisation of T.88 D.3 that PDF uses: segments
@@ -69,9 +72,9 @@ package Jpeglib.JBIG2 is
    --  Ignored for Embedded.
    --  @field Continue Cooperative cancellation. When set, the decode calls it
    --  before every segment, for every region row, symbol, symbol instance and
-   --  pattern, and at least once per 2,048 arithmetic decisions, Huffman codes
-   --  or MMR codes, each of which reads at most two bytes, so at least once per
-   --  4,096 bytes of input. On False the decode ends with Operation_Cancelled,
+   --  pattern, and at least once per 2,048 arithmetic decisions, MMR codes,
+   --  Huffman prefix bits or bytes of Huffman range bits, each of which reads
+   --  at most two bytes, so at least once per 4,096 bytes of input. On False the decode ends with Operation_Cancelled,
    --  and the output's contents are unspecified. It runs on the decoding task
    --  and must not call this package.
    type Options is record
