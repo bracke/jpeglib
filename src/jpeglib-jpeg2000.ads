@@ -85,6 +85,7 @@ package Jpeglib.JPEG2000 is
    type Subsampling_Factor is range 1 .. 255;
 
    --  A caller's answer to "go on decoding?"; see Options.Continue.
+   --  @return True to go on, False to cancel.
    type Continue_Function is access function return Boolean;
 
    --  Resource limits and cancellation. Every limit is checked before the
@@ -136,11 +137,17 @@ package Jpeglib.JPEG2000 is
 
    --  Enumerated colour spaces (EnumCS) of ISO/IEC 15444-1 and -2; other
    --  codes may appear in Header_Info.Colour_Space.
+   --  EnumCS 12: CMYK.
    Colour_Space_CMYK      : constant := 12;
+   --  EnumCS 16: sRGB.
    Colour_Space_SRGB      : constant := 16;
+   --  EnumCS 17: greyscale.
    Colour_Space_Greyscale : constant := 17;
+   --  EnumCS 18: sYCC.
    Colour_Space_SYCC      : constant := 18;
+   --  EnumCS 20: e-sRGB (JPX).
    Colour_Space_ESRGB     : constant := 20;
+   --  EnumCS 21: ROMM-RGB (JPX).
    Colour_Space_ROMM_RGB  : constant := 21;
 
    --  A channel's type from the channel definition box (cdef Typ).
