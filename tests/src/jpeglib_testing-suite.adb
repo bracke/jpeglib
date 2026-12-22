@@ -9,6 +9,7 @@ with Jpeglib_Testing.Test_Entropy_Tables;
 with Jpeglib_Testing.Test_Foundation;
 with Jpeglib_Testing.Test_Headers_Metadata;
 with Jpeglib_Testing.Test_Image_Pipeline;
+with Jpeglib_Testing.Test_JBIG2;
 with Jpeglib_Testing.Test_Libjpeg_Parity;
 with Jpeglib_Testing.Test_MQ;
 with Jpeglib_Testing.Test_Writers_Streams;
@@ -32,6 +33,7 @@ package body Jpeglib_Testing.Suite is
         new Jpeglib_Testing.Test_Headers_Metadata.Test;
       Image_Pipeline : constant AUnit.Test_Cases.Test_Case_Access :=
         new Jpeglib_Testing.Test_Image_Pipeline.Test;
+      JBIG2_Decoder : constant AUnit.Test_Cases.Test_Case_Access := new Jpeglib_Testing.Test_JBIG2.Test;
       Libjpeg_Parity : constant AUnit.Test_Cases.Test_Case_Access :=
         new Jpeglib_Testing.Test_Libjpeg_Parity.Test;
       MQ_Decoder : constant AUnit.Test_Cases.Test_Case_Access := new Jpeglib_Testing.Test_MQ.Test;
@@ -47,6 +49,7 @@ package body Jpeglib_Testing.Suite is
       Suite.Add_Test (Entropy_Tables);
       Suite.Add_Test (Headers_Metadata);
       Suite.Add_Test (Image_Pipeline);
+      Suite.Add_Test (JBIG2_Decoder);
       Suite.Add_Test (Libjpeg_Parity);
       Suite.Add_Test (MQ_Decoder);
       Suite.Add_Test (Writers_Streams);

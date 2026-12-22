@@ -475,7 +475,15 @@ package body Jpeglib.Internal.JBIG2_Decoder is
       return Support.Combination_Operator'Val (Code);
    end Operator_Of;
 
-   procedure Read_Region_Info (S : in out Support.Session; R : in out Support.Reader; Info : out Region_Info) is
+   --  Reads the region segment information field (7.4.1). The size is
+   --  checked against the limits unless Check is False (a generic region of
+   --  unknown length, whose row count comes last).
+   procedure Read_Region_Info
+     (S     : in out Support.Session;
+      R     : in out Support.Reader;
+      Info  : out Region_Info;
+      Check : Boolean := True)
+   is
       Flags : Long_Long_Integer;
    begin
       Info.Width := Support.Read_U32 (S, R);
@@ -487,7 +495,9 @@ package body Jpeglib.Internal.JBIG2_Decoder is
          Support.Fail (S, Errors.Unsupported_Feature, "region.colour_extension");
       end if;
       Info.Operator := Operator_Of (S, Flags mod 8);
-      Support.Check_Region (S, Info.Width, Info.Height, "region");
+      if Check then
+         Support.Check_Region (S, Info.Width, Info.Height, "region");
+      end if;
    end Read_Region_Info;
 
    function Read_AT (S : in out Support.Session; R : in out Support.Reader; Count : Natural)
@@ -809,7 +819,7 @@ package body Jpeglib.Internal.JBIG2_Decoder is
          Pixels  : Generic_Region.AT_Pixels;
       begin
          R := Support.Make_Reader (Item.Data, Item.First, Item.Last);
-         Read_Region_Info (S, R, Region);
+         Read_Region_Info (S, R, Region, Check => not Item.Unknown);
          Flags := Support.Read_U8 (S, R);
          MMR := Flags mod 2 = 1;
          Template := Natural (Flags / 2 mod 4);
@@ -870,8 +880,6 @@ package body Jpeglib.Internal.JBIG2_Decoder is
                Support.Fail (S, Errors.Table_Invalid_Definition, "refinement.reference");
             end if;
             Base := Results (Other).Buffer;
-         elsif Item.Kind = Intermediate_Refinement then
-            Support.Fail (S, Errors.Table_Invalid_Definition, "refinement.no_reference");
          else
             Base := Support.Extract (S, Page, Region.X, Region.Y, Region.Width, Region.Height);
          end if;
