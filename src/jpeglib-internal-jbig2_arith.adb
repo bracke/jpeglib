@@ -90,7 +90,7 @@ package body Jpeglib.Internal.JBIG2_Arith is
          if Prev < 256 then
             Prev := Prev * 2 + Bit;
          else
-            Prev := ((Prev * 2 + Bit) mod 512) + 256;
+            Prev := ((Prev * 2 + Bit) mod 256) + 256;  --  ((PREV << 1) | D) & 511) | 256
          end if;
          return Bit;
       end Next_Bit;

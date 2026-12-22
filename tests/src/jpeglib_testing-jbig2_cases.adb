@@ -449,6 +449,25 @@ package body Jpeglib_Testing.JBIG2_Cases is
                     Page, Globals => Segment (1, Symbol_Dictionary_Type, 0, Dict));
             end;
          end loop;
+         --  Large coordinates: integer values with 8-, 12- and 32-bit
+         --  payloads (A.2, PREV beyond 8 bits), in a wide, sparse page.
+         declare
+            O    : Text_Options;
+            Inst : Instance_Vectors.Vector;
+         begin
+            Inst.Append (Instance'(ID => 0, S => 2, T => 3, others => <>));
+            Inst.Append (Instance'(ID => 1, S => 90, T => 3, others => <>));
+            Inst.Append (Instance'(ID => 2, S => 500, T => 3, others => <>));
+            Inst.Append (Instance'(ID => 3, S => 5_100, T => 3, others => <>));
+            Inst.Append (Instance'(ID => 4, S => 17, T => 95, others => <>));
+            Inst.Append (Instance'(ID => 5, S => 4_000, T => 400, others => <>));
+            Inst.Append (Instance'(ID => 2, S => 5_150, T => 4_500, others => <>));
+            Add ("text.arith.large_coordinates",
+                 Page_Stream (5_200, 4_520,
+                              Segment (11, Immediate_Text_Type, 1,
+                                       Text_Region_Data (5_200, 4_520, 0, 0, 0, O, Syms, Inst), [1 => 1])),
+                 Render_Text (5_200, 4_520, O, Syms, Inst), Globals => Segment (1, Symbol_Dictionary_Type, 0, Dict));
+         end;
       end;
 
       --  Dictionaries: every template with AT pixels, height classes, export

@@ -1,8 +1,6 @@
-with Ada.Containers;
 
 package body Jpeglib_Testing.JBIG2_Encoder is
 
-   use type Ada.Containers.Count_Type;
    use type Interfaces.Unsigned_8;
    use type Interfaces.Unsigned_32;
    use type Jpeglib.Byte;
@@ -322,7 +320,7 @@ package body Jpeglib_Testing.JBIG2_Encoder is
             if Prev < 256 then
                Prev := Prev * 2 + D;
             else
-               Prev := ((Prev * 2 + D) mod 512) + 256;
+               Prev := ((Prev * 2 + D) mod 256) + 256;
             end if;
          end;
       end loop;
@@ -768,7 +766,7 @@ package body Jpeglib_Testing.JBIG2_Encoder is
             return;
          end if;
       end loop;
-      raise Constraint_Error with "value not in table:" & Value'Image & T.Lines.First_Element.Range_Low'Image & T.Lines.Length'Image;
+      raise Constraint_Error with "value not in table:" & Value'Image;
    end Put_Value;
 
    procedure Put_OOB (W : in out Bit_Writer; T : Table) is
@@ -1018,7 +1016,8 @@ package body Jpeglib_Testing.JBIG2_Encoder is
       Put_U32 (Result, Height);
       Put_U32 (Result, 0);
       Put_U32 (Result, 0);
-      Put_U8 (Result, (if Lossless then 1 else 0) + (if Refinements then 2 else 0) + Long_Long_Integer (Default_Pixel) * 4
+      Put_U8 (Result, (if Lossless then 1 else 0) + (if Refinements then 2 else 0)
+                       + Long_Long_Integer (Default_Pixel) * 4
                        + Long_Long_Integer (Default_Op) * 8 + (if Aux_Buffers then 32 else 0)
                        + (if Override then 64 else 0));
       Put_U16 (Result, (if Striped then 2 ** 15 else 0) + Long_Long_Integer (Max_Stripe));
