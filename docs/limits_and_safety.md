@@ -66,6 +66,26 @@ stops baseline, progressive, arithmetic and lossless decodes at every poll and
 checks the `Operation_Cancelled` result, the `Cancelled` state and that the
 function is not called again.
 
+The JBIG2 decoder (`Jpeglib.JBIG2`) bounds every decode by
+`Jpeglib.JBIG2.Options`: page pixels, region pixels (symbols, collective
+bitmaps, grey-scale images), symbols, symbol instances, segments and
+referred-to segments, user Huffman table lines, patterns, aggregation
+instances, working bytes (bitmaps, contexts, tables and copies of the input
+together) and pixel operations (time). Each is checked before the memory or
+the work it bounds; the page bitmap goes into caller storage whose length is
+checked before the decode starts. Every length, offset, count, dimension,
+symbol ID and referred-to segment read from the data is checked before use,
+with overflow-checked arithmetic; aggregation does not recurse, MMR and
+Huffman loops consume input or end, and a striped page of unknown height is
+bounded by its end-of-stripe rows. Malformed input ends with a failed result
+and no exception reaches the caller (`Storage_Error` becomes
+`Output_Limit_Exceeded`, anything else `Internal_Invariant_Failed`).
+`Options.Continue` is polled at least once per 4,096 bytes of coded data
+decoded and once per region row, symbol and symbol instance.
+`Jpeglib_Testing.Test_JBIG2` stops a decode at every poll, trips every limit,
+truncates and damages streams at every byte, and `jpeglib_fuzz` adds
+deterministic random damage.
+
 Metadata retention is bounded separately from image output. Segment count,
 per-segment byte, retained buffer, callback count, and ICC profile byte limits
 remain runtime-checked in the metadata invariants.
@@ -109,7 +129,8 @@ restored before the call returns, on success, failure or exception.
 
 ## External Tools
 
-ImageMagick and `ffmpeg` are conformance oracles only. They are not production
+ImageMagick and `ffmpeg` are conformance oracles only, as are Poppler's
+`pdfimages` and MuPDF's `mutool` for JBIG2. They are not production
 dependencies and do not define library safety boundaries. Required versus
 diagnostic external oracle coverage is tracked in
 `docs/external_reference_matrix.md`.

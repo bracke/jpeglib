@@ -1,5 +1,6 @@
 with Ada.Command_Line;
 with Ada.Exceptions;
+with Ada.Strings.Unbounded;
 with Ada.Text_IO;
 
 with Jpeglib.Decoding;
@@ -7,11 +8,14 @@ with Jpeglib.Encoding;
 with Jpeglib.Errors;
 with Jpeglib.Images;
 with Jpeglib.JPEG2000;
+with Jpeglib.JBIG2;
 with Jpeglib.Results;
 with Jpeglib.Streams;
 
 with Interfaces;
 with Jpeglib_Testing.J2K_Writer;
+with Jpeglib_Testing.JBIG2_Cases;
+with Jpeglib_Testing.JBIG2_Encoder;
 with Jpeglib_Tools;
 
 procedure Jpeglib_Fuzz is
@@ -295,6 +299,88 @@ procedure Jpeglib_Fuzz is
       0, 11,
       8, 0, 8, 0, 8, 1,
       1, 16#11#, 0];
+   --  JBIG2: every known-answer stream of the test encoder (and its
+   --  globals) with deterministic damage: truncations, overwritten bytes
+   --  and zeroed or saturated length fields. Every decode must end in a
+   --  result, never an exception and never an internal invariant failure.
+   procedure Fuzz_JBIG2 is
+      use type Jpeglib.Byte;
+      Limits : constant Jpeglib.JBIG2.Options :=
+        (Max_Page_Pixels => 30_000_000, Max_Region_Pixels => 30_000_000, Max_Symbols => 10_000,
+         Max_Symbol_Instances => 10_000, Max_Segments => 1_000, Max_Table_Lines => 1_000, Max_Patterns => 1_000,
+         Max_Aggregation_Instances => 1_000, Max_Working_Bytes => 128 * 1024 * 1024,
+         Max_Pixel_Operations => 100_000_000, others => <>);
+      State : Long_Long_Integer := 16#2545_F491#;
+
+      function Next (Bound : Positive) return Natural is
+      begin
+         State := (State * 1_103_515_245 + 12_345) mod 2 ** 31;
+         return Natural ((State / 65_536) mod Long_Long_Integer (Bound));
+      end Next;
+
+      procedure Run (Label : String; Data, Globals : Jpeglib.Streams.Byte_Array) is
+         Info   : Jpeglib.JBIG2.Page_Info;
+         Result : Jpeglib.Results.Result;
+         Height : Natural;
+      begin
+         Cases_Run := Cases_Run + 1;
+         Jpeglib.JBIG2.Read_Page_Info (Data, Globals, Limits, Info, Result);
+         if Jpeglib.Results.Succeeded (Result) then
+            declare
+               Output : Jpeglib.Streams.Byte_Array (1 .. Natural (Jpeglib.JBIG2.Required_Length (Info)));
+            begin
+               Jpeglib.JBIG2.Decode (Data, Globals, Limits, Info, Output, Height, Result);
+            end;
+         end if;
+         if not Jpeglib.Results.Succeeded (Result)
+           and then Result.First_Error.Code in Jpeglib.Errors.No_Error | Jpeglib.Errors.Internal_Invariant_Failed
+         then
+            Fail (Label, "failed with " & Result.First_Error.Code'Image);
+         end if;
+      exception
+         when E : others =>
+            Fail (Label, "raised " & Ada.Exceptions.Exception_Information (E));
+      end Run;
+   begin
+      for Item of Jpeglib_Testing.JBIG2_Cases.All_Cases loop
+         declare
+            Name    : constant String := Ada.Strings.Unbounded.To_String (Item.Name);
+            Data    : constant Jpeglib.Streams.Byte_Array := Jpeglib_Testing.JBIG2_Encoder.To_Array (Item.Data);
+            Globals : constant Jpeglib.Streams.Byte_Array := Jpeglib_Testing.JBIG2_Encoder.To_Array (Item.Globals);
+         begin
+            Run ("jbig2 " & Name, Data, Globals);
+            for Round in 1 .. 100 loop
+               declare
+                  Changed : Jpeglib.Streams.Byte_Array := Data;
+                  Cut     : constant Natural := Next (Data'Length + 1);
+               begin
+                  for Count in 1 .. 1 + Next (4) loop
+                     declare
+                        K : constant Positive := Changed'First + Next (Changed'Length);
+                     begin
+                        Changed (K) := (case Next (4) is
+                                          when 0 => 0, when 1 => 16#FF#,
+                                          when 2 => Changed (K) xor 2 ** Next (8),
+                                          when others => Jpeglib.Byte (Next (256)));
+                     end;
+                  end loop;
+                  Run ("jbig2 " & Name & " round" & Round'Image, Changed, Globals);
+                  Run ("jbig2 " & Name & " cut" & Cut'Image, Data (Data'First .. Data'First + Cut - 1), Globals);
+                  if Globals'Length > 0 then
+                     declare
+                        Damaged : Jpeglib.Streams.Byte_Array := Globals;
+                        K       : constant Positive := Damaged'First + Next (Damaged'Length);
+                     begin
+                        Damaged (K) := Jpeglib.Byte (Next (256));
+                        Run ("jbig2 " & Name & " globals round" & Round'Image, Data, Damaged);
+                     end;
+                  end if;
+               end;
+            end loop;
+         end;
+      end loop;
+   end Fuzz_JBIG2;
+
 begin
    Fuzz_Header ("one-byte", One_Byte);
    Fuzz_Header ("not-jpeg", Not_JPEG);
@@ -343,6 +429,7 @@ begin
       (Mode => Jpeglib.Encoding.Arithmetic_Lossless,
        Lossless_Predictor => 1,
        others => <>));
+   Fuzz_JBIG2;
 
    for Variant in 1 .. 3 loop
       Run_JPEG2000_Seed ("jpeg2000-seed-" & Natural'Image (Variant), JPEG2000_Seed (Variant));

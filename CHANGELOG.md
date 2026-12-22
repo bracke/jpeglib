@@ -21,6 +21,31 @@
   crate gains a lossless test encoder (`Jpeglib_Testing.J2K_Writer`) for the
   features no installed encoder writes, fixtures with oracle decodes in
   `tests/fixtures/jpeg2000`, and JPEG 2000 cases in `jpeglib_fuzz`.
+- JBIG2 decoding: `Jpeglib.JBIG2` decodes one page of a JBIG2 stream (ITU-T
+  T.88 | ISO/IEC 14492, generic decoding procedures, bi-level) in the
+  embedded organisation PDF's `/JBIG2Decode` uses, with optional globals, or
+  from a sequential or random-access file. It covers generic regions
+  (arithmetic templates 0-3 with TPGDON and AT pixels, MMR through a new T.6
+  decoder, unknown data length), generic refinement regions (templates 0 and
+  1, TPGRON), symbol dictionaries (arithmetic and Huffman, height classes,
+  collective bitmaps, refinement and aggregation, export flags, input
+  dictionaries), text regions (every corner, transposition, strips,
+  combination operator, refinement, symbol ID code tables), pattern
+  dictionaries and halftone regions (Gray-coded planes, HSKIP, grid vectors),
+  tables B.1-B.15 and user tables, and page composition (five combination
+  operators, clipping, default pixel, intermediate regions, striped pages of
+  unknown height). `Read_Page_Info` reports the page; `Decode` writes packed
+  rows, MSB first, 1 = black, into caller storage of `Required_Length` bytes.
+  `Options` bounds pages, regions, symbols, instances, segments, table lines,
+  patterns, aggregation, working memory and work, and `Continue` cancels.
+  The extended template, colour palettes and colour extensions and
+  necessary extension segments return `Unsupported_Feature`.
+  `Jpeglib.Capabilities.JBIG2_Decode` advertises it. The tests crate gets a
+  T.88 encoder and 72 known-answer streams, organisation, API, malformed
+  input, limit and cancellation tests, JBIG2 streams in `jpeglib_fuzz`, and
+  `jpeglib_jbig2_oracle`, which `jpeglib_check` runs: it decodes every
+  stream with Poppler and MuPDF and pins the defects found in each (see
+  `docs/external_reference_matrix.md`).
 - A decode can be cancelled while it runs: `Decoding.Options.Continue`, a
   caller function, is called at least once per 4,096 bytes of input read by
   `Decode_Image`, `Decode_Coefficients` and `Decode_Raw_Components`, and in

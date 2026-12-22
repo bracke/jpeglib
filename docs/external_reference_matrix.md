@@ -16,6 +16,7 @@ check that pins the behavior of host tools that cannot decode a JPEG family.
 | CMYK/YCCK four-channel encode | `tests/bin/jpeglib_decode_raw`; `ffmpeg`; ImageMagick `magick` | Required native process oracle; required third-party `ffmpeg` RGB-conversion oracle | Encoded artifacts must decode through the separate raw-decoder process and compare to source channels; `ffmpeg` must decode baseline/progressive CMYK/YCCK artifacts to stable RGB bytes derived from the source channels; ImageMagick raw `cmyk:-` output is recorded as tool-specific telemetry. |
 | Lossless Huffman grayscale/RGB encode, including restarted artifacts | `tests/bin/jpeglib_decode_raw`; `ffmpeg`; ImageMagick `magick` | Required native process oracle; required third-party `ffmpeg` oracle | Encoded artifacts must decode through the separate raw-decoder process and `ffmpeg` raw gray/RGB output; restarted artifacts must contain emitted restart markers before the raw-byte oracles run; external ImageMagick acceptance is recorded as tool-specific telemetry. |
 | Differential DCT, hierarchical DCT, and hierarchical lossless encode | `tests/bin/jpeglib_decode_raw`; `ffmpeg`; ImageMagick `magick` | Required native process oracle; required compatibility-boundary check | Encoded artifacts must decode through the separate raw-decoder process and compare to source pixels. Installed third-party tools do not provide a stable raw-byte oracle for these marker families, so conformance requires the documented external rejection or mismatch behavior. |
+| JBIG2 decode (T.88 generic procedures) | Poppler `pdfimages`; MuPDF `mutool draw` (jbig2dec) | Required positive oracle per case, with pinned known divergences | `jpeglib_jbig2_oracle` puts each known-answer stream of the test encoder into a PDF image with `/JBIG2Decode` (and `/JBIG2Globals`), decodes it with both tools to PBM and compares the rows with the expected page. |
 
 Advanced rows fail if `jpeglib` cannot encode, in-process self-decode, or decode
 through the separate `jpeglib_decode_raw` process oracle. CMYK/YCCK rows also
@@ -37,6 +38,26 @@ artifacts, including restarted artifacts with emitted restart markers, the gate
 also launches `ffmpeg` and requires matching raw gray/RGB bytes. Arithmetic,
 differential, and hierarchical rows launch `ffmpeg` as a required compatibility
 boundary check, not a positive oracle.
+
+The JBIG2 row is a decode oracle: the streams come from the test encoder
+(`Jpeglib_Testing.JBIG2_Encoder`), whose expected pages are the bitmaps it
+encoded, and `jpeglib_jbig2_oracle` (run by `jpeglib_check`) requires both
+Poppler 24.02 and MuPDF 1.23.10 to decode every case to that page, except
+where `Jpeglib_Testing.JBIG2_Cases` records a known defect of that decoder;
+then it requires a different page, so a fixed or changed tool fails the gate
+until the record is updated. The defects recorded, each checked against T.88
+and the tool's source: Poppler codes a white run after MMR pass modes in the
+reference line's colour, decodes the TPGRON bit before every pixel, adds the
+pattern size to the HSKIP test in 1/256-pixel units, loses an AND-combined
+overlapping symbol instance, and composes a 32-pixel-wide REPLACE region at
+x = 0 wrongly; MuPDF's jbig2dec ignores the reference offset when refining the
+page, does not keep intermediate generic regions, uses the wrong SLTP context
+for TPGRON template 1, does not restart the arithmetic decoder for Huffman
+text refinements, ignores SDRAT in aggregate refinement, and fills HDEFPIXEL 1
+with 0x01 bytes. Every case agrees with at least one of the two tools except
+refinement with TPGRON template 1 and refinement of the page at an offset with
+TPGRON, which rest on the T.88 text (Figures 14 and 15) alone. Both tools must
+be on `PATH`.
 
 The executable LC1 manifest is closed: every row is required positive evidence
 or required compatibility-boundary evidence, and tool behavior changes must be

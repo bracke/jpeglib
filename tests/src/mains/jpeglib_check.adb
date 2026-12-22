@@ -148,6 +148,19 @@ begin
    declare
       Status : Integer;
    begin
+      Status := Run ("JBIG2 external oracles", Root, Root & "/tests/bin/jpeglib_jbig2_oracle", No_Args);
+
+      if Status /= 0 then
+         Ada.Text_IO.Put_Line ("jpeglib_check: JBIG2 external oracles failed");
+         Ada.Command_Line.Set_Exit_Status
+           (Ada.Command_Line.Exit_Status (Jpeglib_Tools.Code (Jpeglib_Tools.Conformance_Failure)));
+         return;
+      end if;
+   end;
+
+   declare
+      Status : Integer;
+   begin
       Status := Run ("deterministic fuzz", Root, Root & "/tests/bin/jpeglib_fuzz", No_Args);
 
       if Status /= 0 then

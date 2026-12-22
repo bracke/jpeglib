@@ -1111,3 +1111,30 @@ staging future rows before their evidence is complete.
   internal packages, moved capability/release and coefficient-encoding limit
   coverage into separate AUnit cases, and made coefficient encoding enforce
   caller-supplied limits rather than leaving that argument dormant.
+
+## JBIG2 Decoding
+
+`Jpeglib.JBIG2` decodes one page of a JBIG2 stream (ITU-T T.88 | ISO/IEC
+14492, generic decoding procedures, bi-level) for PDF's `/JBIG2Decode`
+filter (embedded organisation with optional globals) and for `.jb2` files
+(sequential and random-access organisations). It is two-phase and writes the
+page into caller storage. The private units are
+`Jpeglib.Internal.JBIG2_Support` (session, limits, bounded readers, bitmaps
+and composition), `JBIG2_Huffman` (tables B.1-B.15 and user tables),
+`JBIG2_Arith` (the integer and symbol ID decoders of Annex A over
+`Jpeglib.Internal.MQ`), `JBIG2_MMR` (T.6), `JBIG2_Generic` (6.2 and 6.3),
+`JBIG2_Text` (6.4), `JBIG2_Symbols` (6.5), `JBIG2_Halftone` (6.6 and 6.7)
+and `JBIG2_Decoder` (segments and pages, clause 7 and 8).
+
+- The tests crate carries a JBIG2 encoder written from T.88
+  (`Jpeglib_Testing.JBIG2_Encoder`) and the known-answer page streams made
+  with it (`Jpeglib_Testing.JBIG2_Cases`); the AUnit package
+  `Jpeglib_Testing.Test_JBIG2` decodes them, checks organisations, the
+  two-phase API, malformed input, every limit and cancellation at every poll.
+- `jpeglib_jbig2_oracle` wraps each known-answer stream in a PDF image with
+  `/JBIG2Decode` and decodes it with Poppler (`pdfimages`) and MuPDF
+  (`mutool draw`), requiring the expected page from each, except for the
+  known defects of either decoder that the cases record, for which it
+  requires a different page. `jpeglib_check` runs it.
+- `jpeglib_fuzz` decodes every known-answer stream with deterministic
+  truncations and damaged bytes.

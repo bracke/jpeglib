@@ -28,4 +28,6 @@ package Jpeglib.Capabilities is
    SIMD_Acceleration : constant Boolean := True;
    --  JPEG 2000 Part 1 decoding through Jpeglib.JPEG2000.
    JPEG2000_Decode : constant Boolean := True;
+   --  JBIG2 page decoding, Jpeglib.JBIG2.
+   JBIG2_Decode : constant Boolean := True;
 end Jpeglib.Capabilities;
