@@ -6,9 +6,12 @@ with Jpeglib.Decoding;
 with Jpeglib.Encoding;
 with Jpeglib.Errors;
 with Jpeglib.Images;
+with Jpeglib.JPEG2000;
 with Jpeglib.Results;
 with Jpeglib.Streams;
 
+with Interfaces;
+with Jpeglib_Testing.J2K_Writer;
 with Jpeglib_Tools;
 
 procedure Jpeglib_Fuzz is
@@ -164,6 +167,112 @@ procedure Jpeglib_Fuzz is
       end if;
    end Run_Generated_Seed;
 
+   --  JPEG 2000: decode, expecting success for Should_Succeed and otherwise
+   --  any clean failure; never an exception or an internal invariant failure.
+   procedure Fuzz_JPEG2000 (Label : String; Data : Jpeglib.Streams.Byte_Array; Should_Succeed : Boolean := False) is
+      use type Jpeglib.JPEG2000.Sample_Count;
+      Opts    : constant Jpeglib.JPEG2000.Options :=
+        (Max_Samples => 2 ** 16, Max_Working_Bytes => 2 ** 24, others => <>);
+      Info    : Jpeglib.JPEG2000.Header_Info;
+      Outcome : Jpeglib.Results.Result;
+   begin
+      Cases_Run := Cases_Run + 1;
+      Jpeglib.JPEG2000.Read_Header (Data, Opts, Info, Outcome);
+      if Jpeglib.Results.Succeeded (Outcome) then
+         declare
+            Output : Jpeglib.JPEG2000.Wide_Sample_Array
+              (1 .. Jpeglib.JPEG2000.Sample_Count'Max (1, Jpeglib.JPEG2000.Required_Length (Info)));
+         begin
+            Jpeglib.JPEG2000.Decode_Wide (Data, Opts, Output, Info, Outcome);
+         end;
+      end if;
+      if Should_Succeed and then not Jpeglib.Results.Succeeded (Outcome) then
+         Fail (Label, "valid JPEG 2000 input rejected");
+      elsif Outcome.First_Error.Code = Jpeglib.Errors.Internal_Invariant_Failed then
+         Fail (Label, "internal invariant failed");
+      elsif not Jpeglib.Results.Succeeded (Outcome) and then Outcome.First_Error.Code = Jpeglib.Errors.No_Error then
+         Fail (Label, "failed without an error code");
+      end if;
+   exception
+      when Error : others =>
+         Fail (Label, "raised " & Ada.Exceptions.Exception_Name (Error));
+   end Fuzz_JPEG2000;
+
+   --  Mutates a test-encoder codestream (and its JP2 wrapping) deterministically.
+   procedure Run_JPEG2000_Seed (Label : String; P : Jpeglib_Testing.J2K_Writer.Params) is
+      package W renames Jpeglib_Testing.J2K_Writer;
+      use type Interfaces.Unsigned_32;
+      use type Jpeglib.Byte;
+      Code  : constant Jpeglib.Streams.Byte_Array := W.Encode (P, W.Test_Image (P, 7));
+      File  : constant Jpeglib.Streams.Byte_Array := W.JP2 (P, Code, W.Colour_Enumerated (16));
+      State : Interfaces.Unsigned_32 := 16#9E37_79B9#;
+      function Next return Natural is
+      begin
+         State := State xor Interfaces.Shift_Left (State, 13);
+         State := State xor Interfaces.Shift_Right (State, 17);
+         State := State xor Interfaces.Shift_Left (State, 5);
+         return Natural (State mod 2 ** 30);
+      end Next;
+   begin
+      Fuzz_JPEG2000 (Label & "-valid", Code, Should_Succeed => True);
+      Fuzz_JPEG2000 (Label & "-jp2", File, Should_Succeed => True);
+      for Prefix in 0 .. Code'Length - 1 loop
+         Fuzz_JPEG2000 (Label & "-prefix-" & Natural'Image (Prefix), Code (Code'First .. Code'First + Prefix - 1));
+      end loop;
+      for Round in 1 .. 400 loop
+         declare
+            Data : Jpeglib.Streams.Byte_Array := (if Round mod 2 = 0 then Code else File);
+         begin
+            for Change in 1 .. 1 + Next mod 3 loop
+               declare
+                  Where : constant Positive := Data'First + Next mod Data'Length;
+               begin
+                  Data (Where) := (case Next mod 3 is
+                                     when 0 => Jpeglib.Byte (Next mod 256),
+                                     when 1 => Data (Where) xor 16#FF#,
+                                     when others => 16#FF#);
+               end;
+            end loop;
+            Fuzz_JPEG2000 (Label & "-mutation-" & Natural'Image (Round), Data);
+         end;
+      end loop;
+   end Run_JPEG2000_Seed;
+
+   function JPEG2000_Seed (Variant : Natural) return Jpeglib_Testing.J2K_Writer.Params is
+      P : Jpeglib_Testing.J2K_Writer.Params;
+   begin
+      P.Width := 21;
+      P.Height := 17;
+      case Variant is
+         when 1 =>
+            P.Components := 3;
+            P.MCT := True;
+            P.Style := 63;
+            P.Layers := 3;
+            P.SOP := True;
+            P.EPH := True;
+         when 2 =>
+            P.Components := 2;
+            P.Comp (2).XR := 2;
+            P.Comp (2).ROI := True;
+            P.Packed := Jpeglib_Testing.J2K_Writer.PPM_Headers;
+            P.Tile_W := 8;
+            P.Tile_H := 8;
+            P.Order := Jpeglib_Testing.J2K_Writer.CPRL;
+         when others =>
+            P.Packed := Jpeglib_Testing.J2K_Writer.PPT_Headers;
+            P.Parts_Per_Tile := 2;
+            P.Interleave_Parts := True;
+            P.Tile_W := 12;
+            P.Tile_H := 10;
+            P.Extra_Markers := True;
+            P.Changes := 1;
+            P.Change_Table (1) := (RS => 0, CS => 0, LYE => 1, RE => 3, CE => 1,
+                                   Order => Jpeglib_Testing.J2K_Writer.RPCL);
+      end case;
+      return P;
+   end JPEG2000_Seed;
+
    One_Byte : constant Jpeglib.Streams.Byte_Array := [1 => 16#FF#];
    Not_JPEG : constant Jpeglib.Streams.Byte_Array := [16#00#, 16#11#, 16#22#, 16#33#];
    SOI_Only : constant Jpeglib.Streams.Byte_Array := [16#FF#, 16#D8#];
@@ -234,6 +343,12 @@ begin
       (Mode => Jpeglib.Encoding.Arithmetic_Lossless,
        Lossless_Predictor => 1,
        others => <>));
+
+   for Variant in 1 .. 3 loop
+      Run_JPEG2000_Seed ("jpeg2000-seed-" & Natural'Image (Variant), JPEG2000_Seed (Variant));
+   end loop;
+   Fuzz_JPEG2000 ("jpeg2000-not-jpeg", Not_JPEG);
+   Fuzz_JPEG2000 ("jpeg2000-one-byte", One_Byte);
 
    if Failures = 0 then
       Ada.Text_IO.Put_Line ("jpeglib_fuzz: " & Natural'Image (Cases_Run) & " deterministic cases passed");
