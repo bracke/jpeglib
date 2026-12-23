@@ -154,6 +154,28 @@ package body Jpeglib_Testing.Test_JBIG2 is
    end Test_Known_Answers;
 
 
+   --  A case whose expected page is one colour cannot tell a decoder that draws nothing from one that works;
+   --  only "generic.arith.blank", which tests an all-white region, may be one colour.
+   procedure Test_Cases_Not_Blank (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      use Ada.Strings.Unbounded;
+      Problems : Unbounded_String;
+   begin
+      for Item of Cases.All_Cases loop
+         declare
+            Has : array (Enc.Bit) of Boolean := [others => False];
+         begin
+            for P of Item.Expected.Pixels loop
+               Has (P) := True;
+            end loop;
+            if not (Has (0) and Has (1)) and then To_String (Item.Name) /= "generic.arith.blank" then
+               Append (Problems, To_String (Item.Name) & "; ");
+            end if;
+         end;
+      end loop;
+      Assert (Length (Problems) = 0, "expected page has one colour: " & To_String (Problems));
+   end Test_Cases_Not_Blank;
+
    function Code_Of (R : Jpeglib.Results.Result) return Jpeglib.Errors.Error_Code is (R.First_Error.Code);
 
    function Identifier_Of (R : Jpeglib.Results.Result) return String is
@@ -659,6 +681,7 @@ package body Jpeglib_Testing.Test_JBIG2 is
       Register_Routine (T, Test_Encoder_Annex_H2'Access, "test encoder: MQ coder reproduces T.88 Annex H.2");
       Register_Routine (T, Test_Standard_Tables'Access, "test encoder: Tables B.1-B.15 follow B.3");
       Register_Routine (T, Test_Known_Answers'Access, "known-answer streams from the test encoder");
+      Register_Routine (T, Test_Cases_Not_Blank'Access, "JBIG2 test cases are not one colour");
       Register_Routine (T, Test_Organisations'Access, "embedded, sequential and random-access organisations");
       Register_Routine (T, Test_API'Access, "two-phase API: page information, output length, page match");
       Register_Routine (T, Test_Striped'Access, "striped pages of unknown height");

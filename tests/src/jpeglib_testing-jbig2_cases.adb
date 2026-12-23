@@ -698,7 +698,8 @@ package body Jpeglib_Testing.JBIG2_Cases is
                declare
                   P : Image := Blank (Size, Size);
                begin
-                  for J in 0 .. K * Size * Size / Natural'Max (Count - 1, 1) - 1 loop
+                  --  With one pattern (zero bits per grid value) it is half filled, so the page is not blank.
+                  for J in 0 .. (if Count = 1 then Size * Size / 2 else K * Size * Size / (Count - 1)) - 1 loop
                      Set (P, (J * 3) mod Size, J / Size, 1);
                   end loop;
                   Patterns.Append (P);
