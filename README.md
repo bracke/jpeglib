@@ -72,7 +72,12 @@ changes, layers, precincts, tiles and tile-parts, all code-block styles, ROI,
 PPM/PPT packed headers, SOP/EPH), 1- to 38-bit signed and unsigned
 components with sub-sampling. It reads the header first, then decodes every
 channel's samples as integers into caller storage, bounded by
-`JPEG2000.Options` limits and cancellable through `Options.Continue`. Part 2
+`JPEG2000.Options` limits and cancellable through `Options.Continue`.
+`Options.Reduce` discards the highest resolution levels for fast thumbnails
+(like OpenJPEG's `-r`): the discarded subbands' code-blocks are not decoded,
+`Read_Reduced_Header` reports the reduced geometry (ISO/IEC 15444-1 B-15),
+and a reduction beyond the smallest number of decomposition levels of any
+tile-component fails with `Invalid_State`. Part 2
 (JPX) extensions are refused with `Unsupported_Feature`; there is no JPEG
 2000 encoder.
 

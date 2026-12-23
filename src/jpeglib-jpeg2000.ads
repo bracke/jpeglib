@@ -53,10 +53,25 @@ with Jpeglib.Streams;
 --  (a check that failed where the decoder's own validation should have
 --  prevented it) rather than a property of the input.
 --
+--  Resolution reduction: with Options.Reduce = N > 0, Decode discards the N
+--  highest resolution levels of every tile-component and writes the image
+--  at resolution NL - N (ISO/IEC 15444-1 B.5, B.6: a tile-component
+--  tcx0 .. tcx1 - 1 becomes ceil (tcx0 / 2 ** N) .. ceil (tcx1 / 2 ** N) - 1,
+--  equation B-15), like OpenJPEG's reduce parameter: a channel's grid is
+--  ceil (ceil (X1 / XR) / 2 ** N) - ceil (ceil (X0 / XR) / 2 ** N) wide (and
+--  likewise high), possibly 0. The discarded subbands' packets are parsed,
+--  as the packet headers require, but their code-blocks are neither kept
+--  nor decoded. N may not exceed the smallest number of decomposition levels
+--  of any tile-component (Header_Info.Levels as Read_Reduced_Header reports
+--  it); a larger N fails with Invalid_State and writes nothing. Read_Header
+--  ignores Options.Reduce and reports the full geometry; Read_Reduced_Header
+--  reports the geometry Decode writes, which Required_Length and
+--  Channel_Offset then use.
+--
 --  Not decoded: Part 2 (JPX extensions: arbitrary wavelets, multiple
---  component transforms, non-linear transforms, ...), Part 15 (HTJ2K) and
---  resolution reduction. Of a JPX file only the first codestream is decoded,
---  and only when it uses no Part 2 feature.
+--  component transforms, non-linear transforms, ...) and Part 15 (HTJ2K).
+--  Of a JPX file only the first codestream is decoded, and only when it uses
+--  no Part 2 feature.
 package Jpeglib.JPEG2000 is
    pragma Preelaborate;
 
@@ -108,6 +123,9 @@ package Jpeglib.JPEG2000 is
    --  examined, per code-block decoded and per output row written; when it
    --  returns False the operation stops and fails with Operation_Cancelled,
    --  and it is not called again during that operation. Null never cancels.
+   --  @field Reduce Resolution levels to discard (see the package
+   --  description); 0 decodes the full resolution. Used by
+   --  Read_Reduced_Header, Decode and Decode_Wide.
    type Options is record
       Max_Components    : Positive := Max_Channels;
       Max_Samples       : Sample_Count := 2 ** 28;
@@ -119,6 +137,7 @@ package Jpeglib.JPEG2000 is
       Max_Working_Bytes : Byte_Count := 2 ** 30;
       Max_Box_Depth     : Natural := 8;
       Continue          : Continue_Function := null;
+      Reduce            : Natural := 0;
    end record;
 
    --  The input form.
@@ -195,10 +214,13 @@ package Jpeglib.JPEG2000 is
 
    --  What Read_Header reports.
    --  @field Container Raw codestream or JP2 file.
-   --  @field Width Columns of the image area (Xsiz - XOsiz).
-   --  @field Height Rows of the image area (Ysiz - YOsiz).
-   --  @field X_Offset Left edge of the image area on the canvas (XOsiz).
-   --  @field Y_Offset Top edge of the image area on the canvas (YOsiz).
+   --  @field Width Columns of the image area (Xsiz - XOsiz); with Reduce
+   --  N > 0, ceil (Xsiz / 2 ** N) - ceil (XOsiz / 2 ** N).
+   --  @field Height Rows of the image area (Ysiz - YOsiz), reduced likewise.
+   --  @field X_Offset Left edge of the image area on the canvas (XOsiz),
+   --  reduced likewise (ceil (XOsiz / 2 ** N)).
+   --  @field Y_Offset Top edge of the image area on the canvas (YOsiz),
+   --  reduced likewise.
    --  @field Components Codestream components (Csiz).
    --  @field Profile The codestream capabilities (Rsiz).
    --  @field Tiles Tiles in the tile grid.
@@ -211,6 +233,13 @@ package Jpeglib.JPEG2000 is
    --  Restricted_ICC or Any_ICC, else 0.
    --  @field Has_Palette Whether a palette maps components to channels.
    --  @field Palette_Entries Entries of the palette (0 without one).
+   --  @field Reduce The resolution levels discarded from the geometry above
+   --  and the channels': 0 from Read_Header, Options.Reduce from
+   --  Read_Reduced_Header, Decode and Decode_Wide.
+   --  @field Levels The smallest number of decomposition levels of any
+   --  component: from Read_Header, as the main header's COD and COC say; from
+   --  Read_Reduced_Header, Decode and Decode_Wide, over every tile-component,
+   --  tile-part headers included. The largest Options.Reduce accepted.
    type Header_Info is record
       Container       : Container_Kind := Raw_Codestream;
       Width           : Dimension := 0;
@@ -227,6 +256,8 @@ package Jpeglib.JPEG2000 is
       ICC_Length      : Byte_Count := 0;
       Has_Palette     : Boolean := False;
       Palette_Entries : Natural := 0;
+      Reduce          : Natural := 0;
+      Levels          : Natural := 0;
    end record;
 
    --  Parses the container and codestream headers.
@@ -235,6 +266,22 @@ package Jpeglib.JPEG2000 is
    --  @param Info The header, valid when Result succeeds.
    --  @param Result Success, or the first failure.
    procedure Read_Header
+     (Data   : Streams.Byte_Array;
+      Opts   : Options;
+      Info   : out Header_Info;
+      Result : out Results.Result);
+
+   --  Parses the container, the main header and every tile-part header,
+   --  checks Opts.Reduce against the decomposition levels of every
+   --  tile-component, and reports the geometry Decode writes with
+   --  Opts.Reduce levels discarded. With Opts.Reduce = 0 it reports what
+   --  Read_Header reports, Levels taken over the tile-part headers too.
+   --  @param Data The whole JP2 file or codestream.
+   --  @param Opts Limits, cancellation and Reduce.
+   --  @param Info The reduced header, valid when Result succeeds.
+   --  @param Result Success; Invalid_State (Detail: the largest reduction
+   --  accepted) when Opts.Reduce exceeds it; or another failure.
+   procedure Read_Reduced_Header
      (Data   : Streams.Byte_Array;
       Opts   : Options;
       Info   : out Header_Info;
@@ -257,22 +304,24 @@ package Jpeglib.JPEG2000 is
       Result  : out Results.Result);
 
    --  Samples Decode writes for Info: the sum of the channel planes.
-   --  @param Info A header from Read_Header.
+   --  @param Info A header from Read_Header or Read_Reduced_Header.
    --  @return The required Sample_Array length.
    function Required_Length (Info : Header_Info) return Sample_Count;
 
    --  Where channel K's plane starts, counted from the first output sample.
-   --  @param Info A header from Read_Header.
+   --  @param Info A header from Read_Header or Read_Reduced_Header.
    --  @param Channel A channel, 1 .. Info.Channels.
    --  @return The number of samples before the channel's plane.
    function Channel_Offset (Info : Header_Info; Channel : Channel_Index) return Sample_Count
    with Pre => Channel <= Info.Channels;
 
-   --  Decodes every channel into Output (layout in the package description).
-   --  Output must hold at least Required_Length samples, which is checked
-   --  before anything is written; samples past that are left unchanged.
+   --  Decodes every channel into Output (layout in the package description),
+   --  with Opts.Reduce resolution levels discarded. Output must hold at least
+   --  Required_Length samples of the header Read_Reduced_Header reports (that
+   --  of Read_Header when Opts.Reduce is 0), which is checked before anything
+   --  is written; samples past that are left unchanged.
    --  @param Data The whole JP2 file or codestream.
-   --  @param Opts Limits and cancellation.
+   --  @param Opts Limits, cancellation and Reduce.
    --  @param Output Caller storage for the samples.
    --  @param Info The header of the decoded image.
    --  @param Result Success, or the first failure; on failure Output may
@@ -286,7 +335,7 @@ package Jpeglib.JPEG2000 is
 
    --  Decode with 64-bit samples, for any precision up to 38 bits.
    --  @param Data The whole JP2 file or codestream.
-   --  @param Opts Limits and cancellation.
+   --  @param Opts Limits, cancellation and Reduce.
    --  @param Output Caller storage for the samples.
    --  @param Info The header of the decoded image.
    --  @param Result Success, or the first failure.

@@ -15,8 +15,9 @@ package Jpeglib.Internal.J2K.Tiles is
    --  Receives decoded rows.
    type Sink is limited interface;
    --  Row Y of component Component (0-based) on the component's grid
-   --  (canvas coordinates divided by the sub-sampling factors), starting at
-   --  column X0, final (shifted and clamped) sample values.
+   --  (canvas coordinates divided by the sub-sampling factors, then by
+   --  2 ** Opts.Reduce, rounding up: B-15), starting at column X0, final
+   --  (shifted and clamped) sample values.
    procedure Put_Row (Object : in out Sink; Component : Natural; X0, Y : Int64; Values : Sample_Row) is abstract;
 
    --  Decodes tile Tile of Item (the main header with this tile's tile-part

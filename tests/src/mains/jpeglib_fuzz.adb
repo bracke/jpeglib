@@ -173,15 +173,22 @@ procedure Jpeglib_Fuzz is
 
    --  JPEG 2000: decode, expecting success for Should_Succeed and otherwise
    --  any clean failure; never an exception or an internal invariant failure.
-   procedure Fuzz_JPEG2000 (Label : String; Data : Jpeglib.Streams.Byte_Array; Should_Succeed : Boolean := False) is
+   --  With Reduce > 0 the reduced header and a reduced decode.
+   procedure Fuzz_JPEG2000
+     (Label : String; Data : Jpeglib.Streams.Byte_Array; Should_Succeed : Boolean := False; Reduce : Natural := 0)
+   is
       use type Jpeglib.JPEG2000.Sample_Count;
       Opts    : constant Jpeglib.JPEG2000.Options :=
-        (Max_Samples => 2 ** 16, Max_Working_Bytes => 2 ** 24, others => <>);
+        (Max_Samples => 2 ** 16, Max_Working_Bytes => 2 ** 24, Reduce => Reduce, others => <>);
       Info    : Jpeglib.JPEG2000.Header_Info;
       Outcome : Jpeglib.Results.Result;
    begin
       Cases_Run := Cases_Run + 1;
-      Jpeglib.JPEG2000.Read_Header (Data, Opts, Info, Outcome);
+      if Reduce = 0 then
+         Jpeglib.JPEG2000.Read_Header (Data, Opts, Info, Outcome);
+      else
+         Jpeglib.JPEG2000.Read_Reduced_Header (Data, Opts, Info, Outcome);
+      end if;
       if Jpeglib.Results.Succeeded (Outcome) then
          declare
             Output : Jpeglib.JPEG2000.Wide_Sample_Array
@@ -220,6 +227,9 @@ procedure Jpeglib_Fuzz is
    begin
       Fuzz_JPEG2000 (Label & "-valid", Code, Should_Succeed => True);
       Fuzz_JPEG2000 (Label & "-jp2", File, Should_Succeed => True);
+      for Reduce in 1 .. P.Levels loop
+         Fuzz_JPEG2000 (Label & "-reduce-" & Natural'Image (Reduce), File, Should_Succeed => True, Reduce => Reduce);
+      end loop;
       for Prefix in 0 .. Code'Length - 1 loop
          Fuzz_JPEG2000 (Label & "-prefix-" & Natural'Image (Prefix), Code (Code'First .. Code'First + Prefix - 1));
       end loop;
@@ -237,7 +247,7 @@ procedure Jpeglib_Fuzz is
                                      when others => 16#FF#);
                end;
             end loop;
-            Fuzz_JPEG2000 (Label & "-mutation-" & Natural'Image (Round), Data);
+            Fuzz_JPEG2000 (Label & "-mutation-" & Natural'Image (Round), Data, Reduce => Round mod 3);
          end;
       end loop;
    end Run_JPEG2000_Seed;

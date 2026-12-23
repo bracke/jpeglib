@@ -135,9 +135,14 @@ package body Jpeglib.Internal.J2K.Tiles is
    type Int_Buffer_Array is array (Natural range <>) of Int_Buffers.Buffer;
    type Real_Buffer_Array is array (Natural range <>) of Real_Buffers.Buffer;
 
+   --  X0 .. Y1: the tile-component (B-12); RX0 .. RY1: its resolution
+   --  Kept = Levels - Opts.Reduce (B-15), the one decoded and emitted.
    type Component_Tile is record
       X0, X1, Y0, Y1   : Int64 := 0;
+      RX0, RX1         : Int64 := 0;
+      RY0, RY1         : Int64 := 0;
       Levels           : Natural := 0;
+      Kept             : Natural := 0;
       First_Resolution : Int64 := 0;
       Reversible       : Boolean := True;
    end record;
@@ -234,11 +239,20 @@ package body Jpeglib.Internal.J2K.Tiles is
                T.Y0 := Ceil_Div (TY0, Info.YR);
                T.Y1 := Ceil_Div (TY1, Info.YR);
                T.Levels := Style.Levels;
+               if S.Opts.Reduce > Style.Levels then
+                  --  Read_Reduced_Header and Decode check every tile first.
+                  Fail (S, Errors.Invalid_State, Detail => Int64 (Style.Levels));
+               end if;
+               T.Kept := Style.Levels - S.Opts.Reduce;
+               T.RX0 := Ceil_Div (T.X0, Pow2 (S.Opts.Reduce));
+               T.RX1 := Ceil_Div (T.X1, Pow2 (S.Opts.Reduce));
+               T.RY0 := Ceil_Div (T.Y0, Pow2 (S.Opts.Reduce));
+               T.RY1 := Ceil_Div (T.Y1, Pow2 (S.Opts.Reduce));
                T.Reversible := Style.Reversible;
                T.First_Resolution := Total_Resolutions;
                Total_Resolutions := Total_Resolutions + Int64 (Style.Levels) + 1;
                Total_Bands := Total_Bands + 3 * Int64 (Style.Levels) + 1;
-               Data_Length := Add (S, Data_Length, Mul (S, T.X1 - T.X0, T.Y1 - T.Y0));
+               Data_Length := Add (S, Data_Length, Mul (S, T.RX1 - T.RX0, T.RY1 - T.RY0));
             end;
          end loop;
       end Count_Structures;
@@ -546,6 +560,9 @@ package body Jpeglib.Internal.J2K.Tiles is
 
       procedure Decode_Packet (Layer : Natural; C : Natural; RI : Int64; G : Int64) is
          Res    : constant Resolution_Info := Resolutions.Data (RI);
+         --  A discarded resolution's packets are parsed (their headers carry
+         --  the tag tree and code-block state) but their data is not kept.
+         Keep   : constant Boolean := RI - Comps (C).First_Resolution <= Int64 (Comps (C).Kept);
          Style  : constant Natural := Item.Code (C).Coding.Block_Style;
          ROI    : constant Natural := Item.Code (C).ROI_Shift;
          Reader : Bit_Reader;
@@ -665,7 +682,7 @@ package body Jpeglib.Internal.J2K.Tiles is
             if Item_C.Length > Data_Last - Body_Pos + 1 then
                Fail (S, Errors.Source_Unexpected_EOI, Body_Pos, Item_C.Length);
             end if;
-            if Item_C.Length > 0 then
+            if Item_C.Length > 0 and then Keep then
                Take (32);
                Chunks.Append (Chunk_Info'(Next => 0, Offset => Body_Pos, Length => Item_C.Length));
                declare
@@ -679,8 +696,8 @@ package body Jpeglib.Internal.J2K.Tiles is
                   Seg.Last_Chunk := Natural (Chunks.Length);
                   Seg.Length := Seg.Length + Item_C.Length;
                end;
-               Body_Pos := Body_Pos + Item_C.Length;
             end if;
+            Body_Pos := Body_Pos + Item_C.Length;
          end loop;
          Advance (S, Body_Pos - Start + 1);
       end Decode_Packet;
@@ -868,9 +885,9 @@ package body Jpeglib.Internal.J2K.Tiles is
                T     : constant Component_Tile := Comps (C);
                Code  : constant CS.Component_Coding := Item.Code (C);
                Rows  : constant Int64 :=
-                 (if Band.X1 > Band.X0 and then Band.Y1 > Band.Y0
+                 (if Band.X1 > Band.X0 and then Band.Y1 > Band.Y0 and then Band.Resolution <= T.Kept
                   then Ceil_Div (Band.Y1, Pow2 (Band.Cb_H)) - Band.Cb_Y0 else 0);
-               Stride : constant Int64 := T.X1 - T.X0;
+               Stride : constant Int64 := T.RX1 - T.RX0;
             begin
                for CY in 0 .. Rows - 1 loop
                   for CX in 0 .. Band.Cb_Across - 1 loop
@@ -953,31 +970,31 @@ package body Jpeglib.Internal.J2K.Tiles is
          for C in 0 .. Last_Comp loop
             declare
                T      : constant Component_Tile := Comps (C);
-               Levels : WT.Extent_Array (0 .. T.Levels);
-               Longest : constant Int64 := Int64'Max (T.X1 - T.X0, T.Y1 - T.Y0) + 8;
+               Levels : WT.Extent_Array (0 .. T.Kept);
+               Longest : constant Int64 := Int64'Max (T.RX1 - T.RX0, T.RY1 - T.RY0) + 8;
             begin
-               for R in 0 .. T.Levels loop
+               for R in 0 .. T.Kept loop
                   declare
                      Res : constant Resolution_Info := Resolutions.Data (T.First_Resolution + Int64 (R));
                   begin
                      Levels (R) := (U0 => Res.X0, U1 => Res.X1, V0 => Res.Y0, V1 => Res.Y1);
                   end;
                end loop;
-               if T.X1 > T.X0 and then T.Y1 > T.Y0 and then T.Levels > 0 then
+               if T.RX1 > T.RX0 and then T.RY1 > T.RY0 and then T.Kept > 0 then
                   Take (Longest * 8);
                   if T.Reversible then
                      declare
                         Line : Int_Buffers.Buffer;
                      begin
                         Int_Buffers.Allocate (Line, 0, Longest - 1, 0);
-                        WT.Inverse_53 (S, Int_Planes (C).Data.all, T.X1 - T.X0, Levels, Line.Data.all);
+                        WT.Inverse_53 (S, Int_Planes (C).Data.all, T.RX1 - T.RX0, Levels, Line.Data.all);
                      end;
                   else
                      declare
                         Line : Real_Buffers.Buffer;
                      begin
                         Real_Buffers.Allocate (Line, 0, Longest - 1, 0.0);
-                        WT.Inverse_97 (S, Real_Planes (C).Data.all, T.X1 - T.X0, Levels, Line.Data.all);
+                        WT.Inverse_97 (S, Real_Planes (C).Data.all, T.RX1 - T.RX0, Levels, Line.Data.all);
                      end;
                   end if;
                end if;
@@ -986,14 +1003,14 @@ package body Jpeglib.Internal.J2K.Tiles is
          --  Inverse component transform (G.2, G.3).
          if Item.Defaults.MCT and then Last_Comp >= 2 then
             for C in 1 .. 2 loop
-               if Comps (C).X0 /= Comps (0).X0 or else Comps (C).X1 /= Comps (0).X1
-                 or else Comps (C).Y0 /= Comps (0).Y0 or else Comps (C).Y1 /= Comps (0).Y1
+               if Comps (C).RX0 /= Comps (0).RX0 or else Comps (C).RX1 /= Comps (0).RX1
+                 or else Comps (C).RY0 /= Comps (0).RY0 or else Comps (C).RY1 /= Comps (0).RY1
                then
                   Fail (S, Errors.Frame_Invalid_Definition);
                end if;
             end loop;
             if Comps (0).Reversible and then Comps (1).Reversible and then Comps (2).Reversible then
-               for I in 0 .. (Comps (0).X1 - Comps (0).X0) * (Comps (0).Y1 - Comps (0).Y0) - 1 loop
+               for I in 0 .. (Comps (0).RX1 - Comps (0).RX0) * (Comps (0).RY1 - Comps (0).RY0) - 1 loop
                   declare
                      Y0 : constant Int64 := Int_Planes (0).Data (I);
                      Y1 : constant Int64 := Int_Planes (1).Data (I);
@@ -1006,7 +1023,7 @@ package body Jpeglib.Internal.J2K.Tiles is
                   end;
                end loop;
             elsif not (Comps (0).Reversible or else Comps (1).Reversible or else Comps (2).Reversible) then
-               for I in 0 .. (Comps (0).X1 - Comps (0).X0) * (Comps (0).Y1 - Comps (0).Y0) - 1 loop
+               for I in 0 .. (Comps (0).RX1 - Comps (0).RX0) * (Comps (0).RY1 - Comps (0).RY0) - 1 loop
                   declare
                      Y0 : constant Long_Float := Real_Planes (0).Data (I);
                      Y1 : constant Long_Float := Real_Planes (1).Data (I);
@@ -1029,7 +1046,7 @@ package body Jpeglib.Internal.J2K.Tiles is
             declare
                T     : constant Component_Tile := Comps (C);
                Info  : constant CS.Component_Info := Item.Comp (C);
-               W     : constant Int64 := T.X1 - T.X0;
+               W     : constant Int64 := T.RX1 - T.RX0;
                Shift : constant Int64 := (if Info.Signed then 0 else Pow2 (Info.Precision - 1));
                Low   : constant Int64 := (if Info.Signed then -Pow2 (Info.Precision - 1) else 0);
                High  : constant Int64 :=
@@ -1041,7 +1058,7 @@ package body Jpeglib.Internal.J2K.Tiles is
                   begin
                      Take (W * 8);
                      Int_Buffers.Allocate (Row, 0, W - 1, 0);
-                     for Y in 0 .. T.Y1 - T.Y0 - 1 loop
+                     for Y in 0 .. T.RY1 - T.RY0 - 1 loop
                         Poll (S);
                         for X in 0 .. W - 1 loop
                            if T.Reversible then
@@ -1058,7 +1075,7 @@ package body Jpeglib.Internal.J2K.Tiles is
                               end;
                            end if;
                         end loop;
-                        Output.Put_Row (C, T.X0, T.Y0 + Y, Row.Data.all);
+                        Output.Put_Row (C, T.RX0, T.RY0 + Y, Row.Data.all);
                      end loop;
                   end;
                end if;
@@ -1107,7 +1124,7 @@ package body Jpeglib.Internal.J2K.Tiles is
       for C in 0 .. Last_Comp loop
          declare
             T : constant Component_Tile := Comps (C);
-            N : constant Int64 := (T.X1 - T.X0) * (T.Y1 - T.Y0);
+            N : constant Int64 := (T.RX1 - T.RX0) * (T.RY1 - T.RY0);
          begin
             if T.Reversible then
                Int_Buffers.Allocate (Int_Planes (C), 0, N - 1, 0);

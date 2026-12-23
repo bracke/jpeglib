@@ -2,6 +2,23 @@
 
 ## 0.1.0-dev
 
+- JPEG 2000 resolution reduction: `JPEG2000.Options.Reduce` (default 0)
+  discards that many of the highest resolution levels of every
+  tile-component, as OpenJPEG's `-r` does. Each tile-component shrinks to
+  ceil (tcx0 / 2 ** N) .. ceil (tcx1 / 2 ** N) (ISO/IEC 15444-1 B.5, B.6,
+  B-15); the discarded resolutions' packets are parsed for their headers but
+  their code-block data is neither kept nor decoded, and the inverse wavelet
+  runs only over the kept levels. The new `Read_Reduced_Header` parses every
+  tile-part header and reports the reduced geometry, which `Required_Length`
+  and `Channel_Offset` then use; `Read_Header` keeps its meaning.
+  `Header_Info` gains `Reduce` and `Levels` (the smallest number of
+  decomposition levels of any tile-component, the largest reduction
+  accepted); a larger `Reduce` fails with `Invalid_State` (detail: that
+  number) before any sample is written. Every reduction of 16 fixtures
+  (tiles, precincts, offsets, sub-sampling, palette, 9/7, signed 16-bit)
+  matches OpenJPEG 2.5.0 (9/7 within 1). `Capabilities.JPEG2000_Resolution_Reduction`
+  advertises it.
+
 - JBIG2: the extended generic region template of ITU-T T.88 Amendment 2
   (EXTTEMPLATE, GBTEMPLATE 0 with twelve adaptive template pixels; T.88
   (08/2018) 6.2.5.3, 7.4.6.2, 7.4.6.3) in immediate, immediate lossless and

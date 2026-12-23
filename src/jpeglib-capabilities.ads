@@ -28,6 +28,9 @@ package Jpeglib.Capabilities is
    SIMD_Acceleration : constant Boolean := True;
    --  JPEG 2000 Part 1 decoding through Jpeglib.JPEG2000.
    JPEG2000_Decode : constant Boolean := True;
+   --  JPEG 2000 resolution reduction (JPEG2000.Options.Reduce,
+   --  Read_Reduced_Header): the highest resolution levels discarded unread.
+   JPEG2000_Resolution_Reduction : constant Boolean := True;
    --  JBIG2 page decoding, Jpeglib.JBIG2.
    JBIG2_Decode : constant Boolean := True;
    --  The extended generic region template of T.88 Amendment 2 (EXTTEMPLATE,

@@ -34,18 +34,66 @@ package body Jpeglib.JPEG2000 is
      (if S.Error.Code = Errors.No_Error then Results.Failure (Errors.Internal_Invariant_Failed)
       else Results.Failure (S.Error));
 
-   --  Fills Info from the container and the main header.
+   --  The smallest number of decomposition levels of the main header's
+   --  components.
+   function Main_Levels (Item : JC.Header) return Natural is
+      Result : Natural := JC.Max_Levels;
+   begin
+      for C of Item.Code loop
+         Result := Natural'Min (Result, C.Coding.Levels);
+      end loop;
+      return Result;
+   end Main_Levels;
+
+   --  The smallest number of decomposition levels of every tile-component:
+   --  each tile is the main header with its tile-parts' headers applied
+   --  (Parts sorted by tile).
+   function Tile_Levels
+     (S : in out J.Session; Data : Streams.Byte_Array; Item : JC.Header; Parts : JC.Part_Vectors.Vector)
+      return Natural
+   is
+      Result : Natural := JC.Max_Levels;
+      Cursor : Positive := 1;
+   begin
+      for Tile in 0 .. Natural (Item.Tiles_X * Item.Tiles_Y) - 1 loop
+         declare
+            Tile_Parts : JC.Part_Vectors.Vector;
+            T          : JC.Header := Item;
+         begin
+            J.Poll (S);
+            while Cursor <= Natural (Parts.Length) and then Parts (Cursor).Tile = Tile loop
+               Tile_Parts.Append (Parts (Cursor));
+               Cursor := Cursor + 1;
+            end loop;
+            JC.Apply_Tile_Headers (S, Data, Tile_Parts, T);
+            Result := Natural'Min (Result, Main_Levels (T));
+         end;
+      end loop;
+      return Result;
+   end Tile_Levels;
+
+   --  Fills Info from the container and the main header, the geometry with
+   --  Reduce resolution levels discarded.
    procedure Fill_Info
-     (S : in out J.Session; Box : JB.Container; Item : JC.Header; Info : out Header_Info)
+     (S      : in out J.Session;
+      Box    : JB.Container;
+      Item   : JC.Header;
+      Info   : out Header_Info;
+      Reduce : Natural := 0;
+      Levels : Natural := 0)
    is
       Count : constant Natural := Item.Last + 1;
       Total : J.Int64 := 0;
+      D     : constant J.Int64 := J.Pow2 (Natural'Min (Reduce, JC.Max_Levels));
+
+      --  A canvas or component coordinate at the reduced resolution (B-15).
+      function R (V : J.Int64) return J.Int64 is (J.Ceil_Div (V, D));
 
       procedure Describe (K : Channel_Index; Component : Natural) is
          C : constant JC.Component_Info := Item.Comp (Component);
       begin
-         Info.Channel (K).Width := Dimension (J.Ceil_Div (Item.X1, C.XR) - J.Ceil_Div (Item.X0, C.XR));
-         Info.Channel (K).Height := Dimension (J.Ceil_Div (Item.Y1, C.YR) - J.Ceil_Div (Item.Y0, C.YR));
+         Info.Channel (K).Width := Dimension (R (J.Ceil_Div (Item.X1, C.XR)) - R (J.Ceil_Div (Item.X0, C.XR)));
+         Info.Channel (K).Height := Dimension (R (J.Ceil_Div (Item.Y1, C.YR)) - R (J.Ceil_Div (Item.Y0, C.YR)));
          Info.Channel (K).Precision := Precision_Bits (C.Precision);
          Info.Channel (K).Signed := C.Signed;
          Info.Channel (K).X_Subsampling := Subsampling_Factor (C.XR);
@@ -55,10 +103,12 @@ package body Jpeglib.JPEG2000 is
    begin
       Info := (others => <>);
       Info.Container := (if Box.Is_JP2 then JP2_File else Raw_Codestream);
-      Info.Width := Dimension (Item.X1 - Item.X0);
-      Info.Height := Dimension (Item.Y1 - Item.Y0);
-      Info.X_Offset := Dimension (Item.X0);
-      Info.Y_Offset := Dimension (Item.Y0);
+      Info.Width := Dimension (R (Item.X1) - R (Item.X0));
+      Info.Height := Dimension (R (Item.Y1) - R (Item.Y0));
+      Info.X_Offset := Dimension (R (Item.X0));
+      Info.Y_Offset := Dimension (R (Item.Y0));
+      Info.Reduce := Reduce;
+      Info.Levels := Levels;
       Info.Components := Count;
       Info.Profile := Item.Profile;
       Info.Tiles := Natural (Item.Tiles_X * Item.Tiles_Y);
@@ -138,7 +188,7 @@ package body Jpeglib.JPEG2000 is
          Next : J.Int64;
       begin
          JC.Read_Main_Header (S, Data, Box.Codestream_First, Box.Codestream_Last, Item, Next);
-         Fill_Info (S, Box, Item, Info);
+         Fill_Info (S, Box, Item, Info, Levels => Main_Levels (Item));
       end;
       Result := Results.Success;
    exception
@@ -149,6 +199,48 @@ package body Jpeglib.JPEG2000 is
       when Storage_Error =>
          Result := Results.Failure (Errors.Output_Limit_Exceeded);
    end Read_Header;
+
+   procedure Read_Reduced_Header
+     (Data   : Streams.Byte_Array;
+      Opts   : Options;
+      Info   : out Header_Info;
+      Result : out Results.Result)
+   is
+      S     : J.Session;
+      Box   : JB.Container;
+      Count : Positive;
+   begin
+      Info := (others => <>);
+      S.Opts := Opts;
+      JB.Parse (S, Data, Box);
+      JC.Read_Component_Count (S, Data, Box.Codestream_First, Box.Codestream_Last, Count);
+      declare
+         Item   : JC.Header (Count - 1);
+         Next   : J.Int64;
+         Parts  : JC.Part_Vectors.Vector;
+         Levels : Natural;
+      begin
+         JC.Read_Main_Header (S, Data, Box.Codestream_First, Box.Codestream_Last, Item, Next);
+         JC.Read_Tile_Parts (S, Data, Next, Box.Codestream_Last, Item, Parts);
+         JC.Sort_Parts (S, Parts);
+         Levels := Tile_Levels (S, Data, Item, Parts);
+         if Opts.Reduce > Levels then
+            J.Fail (S, Errors.Invalid_State, Detail => J.Int64 (Levels));
+         end if;
+         Fill_Info (S, Box, Item, Info, Opts.Reduce, Levels);
+      end;
+      Result := Results.Success;
+   exception
+      when J.Decode_Failure =>
+         Info := (others => <>);
+         Result := Failure_For (S);
+      when Constraint_Error | Ada.Assertions.Assertion_Error =>
+         Info := (others => <>);
+         Result := Results.Failure (Errors.Internal_Invariant_Failed);
+      when Storage_Error =>
+         Info := (others => <>);
+         Result := Results.Failure (Errors.Output_Limit_Exceeded);
+   end Read_Reduced_Header;
 
    procedure Copy_ICC_Profile
      (Data    : Streams.Byte_Array;
@@ -250,8 +342,9 @@ package body Jpeglib.JPEG2000 is
          is
             pragma Unreferenced (Object);
             CI   : constant JC.Component_Info := Item.Comp (Component);
-            CX0  : constant J.Int64 := J.Ceil_Div (Item.X0, CI.XR);
-            CY0  : constant J.Int64 := J.Ceil_Div (Item.Y0, CI.YR);
+            D    : constant J.Int64 := J.Pow2 (Info.Reduce);
+            CX0  : constant J.Int64 := J.Ceil_Div (J.Ceil_Div (Item.X0, CI.XR), D);
+            CY0  : constant J.Int64 := J.Ceil_Div (J.Ceil_Div (Item.Y0, CI.YR), D);
          begin
             for K in 1 .. Info.Channels loop
                declare
@@ -284,24 +377,6 @@ package body Jpeglib.JPEG2000 is
          Sink : Output_Sink;
       begin
          JC.Read_Main_Header (S, Data, Box.Codestream_First, Box.Codestream_Last, Item, Next);
-         Fill_Info (S, Box, Item, Info);
-         for K in 1 .. Info.Channels loop
-            declare
-               Ch : constant Channel_Info := Info.Channel (K);
-               Bits : constant J.Int64 := J.Int64 (Ch.Precision) + (if Ch.Signed then 0 else 1);
-            begin
-               if Bits > J.Int64 (Sample'Size) then
-                  J.Fail (S, Errors.Unsupported_Feature, Detail => J.Int64 (Ch.Precision));
-               end if;
-            end;
-            if K > 1 then
-               Offsets (K) := Offsets (K - 1)
-                 + Sample_Count (Info.Channel (K - 1).Width) * Sample_Count (Info.Channel (K - 1).Height);
-            end if;
-         end loop;
-         if Output'Length < Required_Length (Info) then
-            J.Fail (S, Errors.Output_Limit_Exceeded, Detail => J.Int64 (Required_Length (Info)));
-         end if;
          JC.Read_Tile_Parts (S, Data, Next, Box.Codestream_Last, Item, Parts);
 
          --  Packed packet headers of the main header (A.7.4): Nppm and
@@ -347,6 +422,31 @@ package body Jpeglib.JPEG2000 is
          end if;
 
          JC.Sort_Parts (S, Parts);
+         declare
+            Levels : constant Natural := Tile_Levels (S, Data, Item, Parts);
+         begin
+            if Opts.Reduce > Levels then
+               J.Fail (S, Errors.Invalid_State, Detail => J.Int64 (Levels));
+            end if;
+            Fill_Info (S, Box, Item, Info, Opts.Reduce, Levels);
+         end;
+         for K in 1 .. Info.Channels loop
+            declare
+               Ch : constant Channel_Info := Info.Channel (K);
+               Bits : constant J.Int64 := J.Int64 (Ch.Precision) + (if Ch.Signed then 0 else 1);
+            begin
+               if Bits > J.Int64 (Sample'Size) then
+                  J.Fail (S, Errors.Unsupported_Feature, Detail => J.Int64 (Ch.Precision));
+               end if;
+            end;
+            if K > 1 then
+               Offsets (K) := Offsets (K - 1)
+                 + Sample_Count (Info.Channel (K - 1).Width) * Sample_Count (Info.Channel (K - 1).Height);
+            end if;
+         end loop;
+         if Output'Length < Required_Length (Info) then
+            J.Fail (S, Errors.Output_Limit_Exceeded, Detail => J.Int64 (Required_Length (Info)));
+         end if;
          declare
             Cursor : Positive := 1;
          begin

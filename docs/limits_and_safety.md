@@ -105,7 +105,12 @@ depth with `Metadata_Limit_Exceeded`. Every offset and length read from a box
 or marker segment is checked against its enclosing box or segment, canvas
 arithmetic is done in 64 bits with checked additions and multiplications, and
 the tier-1 decoder refuses more coding passes than the bit-planes allow, so no
-input drives a loop past its data. Malformed input returns a failed result;
+input drives a loop past its data. `Options.Reduce` is checked against the
+decomposition levels of every tile-component (main and tile-part COD/COC)
+before anything is allocated for a tile or written; a larger value fails with
+`Invalid_State` rather than being clamped. `Max_Samples` counts the reduced output
+and the working-memory charge of a reduced decode is that of the reduced
+planes. Malformed input returns a failed result;
 a failed run-time check inside the decoder (a programming error) is reported as
 `Internal_Invariant_Failed` and storage exhaustion as `Output_Limit_Exceeded`, never propagated. Output goes
 only into the caller's array after `Required_Length` was checked against it.

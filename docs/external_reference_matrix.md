@@ -93,3 +93,11 @@ samples. During development about 500 further OpenJPEG and ffmpeg encodes
 4:1:0, 4:1:1, palettes, 8/12/16-bit) matched the same way; ffmpeg's decoder
 differs from OpenJPEG and jpeglib by 1 on some 12-bit reversible samples,
 where jpeglib agrees with OpenJPEG.
+
+Resolution reduction (`Options.Reduce`) is checked by
+`Jpeglib_Testing.Test_JPEG2000_Reduce` against OpenJPEG 2.5.0's reduced
+decode (`opj_set_decoded_resolution_factor`, what `opj_decompress -r` uses)
+for every reduction of 16 fixtures, and against ffmpeg `-lowres` for the
+16-bit 9/7 file; the oracles and the cross-checks with ffmpeg and Pillow
+(`im.reduce`), which both fail on some of these files, are recorded in
+`tests/fixtures/jpeg2000/MANIFEST.md`.

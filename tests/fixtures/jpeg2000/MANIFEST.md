@@ -53,6 +53,42 @@ other by up to 2 (OpenJPEG computes the 9/7 wavelet in single precision);
 jpeglib is within 1 of ffmpeg and within 2 of OpenJPEG, so the ffmpeg decode
 is the oracle.
 
+## Reduced-resolution oracles (`*.rN.oracle.planar8`, `*.rN.oracle.planar16le`)
+
+The fixture decoded with its N highest resolution levels discarded, for
+`Jpeglib_Testing.Test_JPEG2000_Reduce`. Channel planes in component order,
+each row-major on the reduced grid (ISO/IEC 15444-1 B-15:
+ceil (ceil (X1 / XR) / 2 ** N) - ceil (ceil (X0 / XR) / 2 ** N) columns, likewise
+rows); `.planar8` one byte per sample, `.planar16le` two bytes little-endian
+(two's complement for the signed `writer-signed-16-bit.j2k`).
+
+All but `ffmpeg-gray16-97.jp2` were decoded by OpenJPEG 2.5.0
+(`libopenjp2.so.7` of Ubuntu's libopenjp2-7 2.5.0-2ubuntu0.6, the library Pillow 10.2.0
+links) called directly, as `opj_decompress -r N` does (`opj_decompress` is not
+installed): `opj_create_decompress` (J2K or JP2 codec),
+`opj_set_default_decoder_parameters`, `opj_setup_decoder`,
+`opj_stream_create_default_file_stream`, `opj_read_header`,
+`opj_set_decoded_resolution_factor (codec, N)`, `opj_decode`, then each
+component's `data` written as above (palette applied by OpenJPEG for
+`ffmpeg-pal8.jp2`, whose full-resolution OpenJPEG decode equals
+`ffmpeg-pal8.oracle.rgb`). N runs from 1 to the codestream's number of
+decomposition levels; OpenJPEG refuses N beyond it.
+`ffmpeg-gray16-97.jp2` (9/7, 16-bit) was decoded by ffmpeg 6.1.1 for the
+reason given above: `ffmpeg -lowres N -i ffmpeg-gray16-97.jp2 -f rawvideo
+-pix_fmt gray16le ffmpeg-gray16-97.jp2.rN.oracle.planar16le`; OpenJPEG and
+ffmpeg differ by up to 2 there at N = 1 and 2.
+
+Cross-checks made when the oracles were written: ffmpeg `-lowres N` equals
+every 5/3 oracle it decodes (it refuses images with offsets, "reduction factor
+with image offsets is not fully implemented", and reductions that leave a
+0-wide plane); Pillow (`im = Image.open (f); im.reduce = N; im.load ()`)
+equals every 8-bit oracle without sub-sampling it decodes, but it fails
+("broken data stream") at the largest reduction and on offset images, and
+returns sub-sampled components up-sampled, so it is not the oracle. The 9/7
+`pillow-rgb-97-pcrl-layers.jp2` oracles equal Pillow and are within 1 of
+ffmpeg. The test requires 5/3 decodes to equal the oracle and 9/7 decodes to
+be within 1.
+
 ## Test-encoder codestreams (`writer-*.j2k`)
 
 Written by `Jpeglib_Testing.J2K_Writer.Encode` with the parameters
@@ -108,3 +144,57 @@ nothing here; ffmpeg's decoder lacks ROI and PPT support.
     59e3f9e5da41a789498ab1a8b291c6f86f838bbe2c124de22e6234f7546c7482  writer-subsampled-tiles.j2k
     8453ac826b9be153f1bcc62ba520dd4282f6574363cd474c9be993261a1849a4  writer-terminate-all.j2k
     b537865581ee8787a786b7ac4f40a7087e735f7c6303bf9db804b9244b71fd1c  writer-vertically-causal.j2k
+    f01e557d14db8b7bd4700d0fe65cdcbee20b66b70b946c34b21c28df0ea61d12  ffmpeg-gray16-97.jp2.r1.oracle.planar16le
+    c0cfb51a00027cfaac7cba963fd56c36f2a2c3b99c03128e6d917f4931fc2b49  ffmpeg-gray16-97.jp2.r2.oracle.planar16le
+    55df64c0cb6ee39da8e078d321e92b1e2e43cea408afb3dd5974da03f41a67ad  ffmpeg-gray16-97.jp2.r3.oracle.planar16le
+    c53eab4e835ca0257d02520bef46583b108a82888eeb9714685334a0df534911  ffmpeg-gray16-97.jp2.r4.oracle.planar16le
+    ffe92c4fba69a162781bb971d46e3a9fdd9246e24a7c441a2a7908f57197a3c3  ffmpeg-gray16-97.jp2.r5.oracle.planar16le
+    f87828ac00778f62a63e3e563ae6db488497913ee7257b8374e45efcb964325e  ffmpeg-gray16-97.jp2.r6.oracle.planar16le
+    95a50900482ff5ce2b06548bfdf503c6e964e2a760d955c89b812514f83d70dd  ffmpeg-pal8.jp2.r1.oracle.planar8
+    29d444c1b06fbf35a5783e207bb8e994f153da5fbb7d7c8665a75f9798d5aaac  ffmpeg-pal8.jp2.r2.oracle.planar8
+    e56f0aed80ee59036131b2cc3fae1b9e16563803db5e8017880dd0e2ca4f2ef2  ffmpeg-pal8.jp2.r3.oracle.planar8
+    d7a4e9841dbf0e88d8e09e2e238e317681691af4cb58fab5a7ecc9a296aaf6e1  ffmpeg-pal8.jp2.r4.oracle.planar8
+    e144d4351afcdcf648bb1f35255bff3d1c45f221b77379a71d42c6c8c5edb5b9  ffmpeg-pal8.jp2.r5.oracle.planar8
+    aff786366dde8bf23ed4fa0a2adb739e28b1ff57c94d9670142f216445024348  ffmpeg-pal8.jp2.r6.oracle.planar8
+    78e047ed4b6476b6d1b97b24923744a2a37e9a69d778cf0599caa99c143cf91d  ffmpeg-rgb-53-cprl-tiles.jp2.r1.oracle.planar8
+    0e68d283a388e490ae147c4c24ca3b7670a17ef8498aebb31a1a4879a157f237  ffmpeg-rgb-53-cprl-tiles.jp2.r2.oracle.planar8
+    092f0cc9b8589f71af5a089d390e0b4730637f345a8b44be0d742e2df7fa20b3  ffmpeg-rgb-53-cprl-tiles.jp2.r3.oracle.planar8
+    7f29339b45ccace738f415e29b7ecb2ab2688d65b516fd839e2fb25f20302b3f  ffmpeg-rgb-53-cprl-tiles.jp2.r4.oracle.planar8
+    c7f5f08713370637a892c84c385ab441dd926eba85f85373de88bf64378acaf6  ffmpeg-rgb-53-cprl-tiles.jp2.r5.oracle.planar8
+    506986a1b5146a446ea395f47f120286681dd0c439e880786668aed9f7296e4c  ffmpeg-rgb-53-cprl-tiles.jp2.r6.oracle.planar8
+    0942e57594a0b106dd5df469042b209825d02c6bd8aa18651f340adeb999623e  ffmpeg-yuv410-53-pcrl.jp2.r1.oracle.planar8
+    b57ffc26ccfcc3c44b151f759e9da38fe3757d1b8b68565ecf8943a1c9541c77  ffmpeg-yuv410-53-pcrl.jp2.r2.oracle.planar8
+    90fe4448a9eaec69696a14e35083212a01fbc4293297f151e5a633360a994eda  ffmpeg-yuv410-53-pcrl.jp2.r3.oracle.planar8
+    717018e3f2c0e29ca10289cac1dd5e7047ef6f5dbd40f285b68eea4aa45ab7fe  ffmpeg-yuv410-53-pcrl.jp2.r4.oracle.planar8
+    0d4d8683f7aabf44ae9696eeacd6eb67967dc622babfc40d6eb8305bccea44f3  ffmpeg-yuv410-53-pcrl.jp2.r5.oracle.planar8
+    5e2323ecadc8ff945f4011a1ac2ef1e56cfff74a7dfac755ea748a7a002380f3  ffmpeg-yuv410-53-pcrl.jp2.r6.oracle.planar8
+    5ada481d7da4be6f3a37f061d902db0fa4479e16a950eb450adedab7cf218afd  ffmpeg-yuv420-53-sop-eph.jp2.r1.oracle.planar8
+    ffb5493db471b3b137602f2bc15fcdb18e90b855f901e294da4f01d1e9ed85d4  ffmpeg-yuv420-53-sop-eph.jp2.r2.oracle.planar8
+    74866df38b3cb9a35fd2115c11204a9cc82faed410a8c6fcd6d9e0f4754d6bdf  ffmpeg-yuv420-53-sop-eph.jp2.r3.oracle.planar8
+    c890e92b304aaf2d3309b8ad56091c8b63bdacc0be1991fcbb3efaaab680dac5  ffmpeg-yuv420-53-sop-eph.jp2.r4.oracle.planar8
+    e1e63148689b34dcc61f5aaf8df147a199ee372176119dde2a8746ae36793001  ffmpeg-yuv420-53-sop-eph.jp2.r5.oracle.planar8
+    2dfb3ee5521c08c40a6fc656c8d3d367e7239caf2019cf1004d340916c9f1c0a  ffmpeg-yuv420-53-sop-eph.jp2.r6.oracle.planar8
+    25588bb5b61e48ddcd64c7026377b85368e6d2c2db011d29c2bdb223a0e0811b  magick-rgb-rlcp.jp2.r1.oracle.planar8
+    01bd83d10f06092050f393b6a85fdae8340271c05fc77d89caa704c03dd35787  magick-rgb-rlcp.jp2.r2.oracle.planar8
+    4470f06b9a9a6c602676d2ff37c9d512789e1433affd01ddb7f355e558e0d7ad  magick-rgb-rlcp.jp2.r3.oracle.planar8
+    5acfcba07f3b6afc5897de438ab5435cd30f363b058de11af739c574d68e8b56  pillow-rgb-53-rpcl-tiles.j2k.r1.oracle.planar8
+    aa335a68ec1ef01a3b0aeed260ac30b5b9775f2df7103b47b0b216fec72b7c69  pillow-rgb-53-rpcl-tiles.j2k.r2.oracle.planar8
+    08947821c536ec283107c0e58ddb13a4cef308600272b5d1a5b1522ebc4ea76a  pillow-rgb-97-pcrl-layers.jp2.r1.oracle.planar8
+    ec9a795049b0a233418f617adfb2b1f7584b40eef559a6d1cced348e51845c7b  pillow-rgb-97-pcrl-layers.jp2.r2.oracle.planar8
+    0c56bd970af8cc36efec096c595e8044eb055a29e940d83c057440daff961dce  pillow-rgb-97-pcrl-layers.jp2.r3.oracle.planar8
+    02bfc37d3395f9b3d2b9db070a07b40d768faf2b8a9ce6c0190cf51018c219b4  pillow-rgba-53-cprl.jp2.r1.oracle.planar8
+    81851943ac2a355db9e228f04535626293a3cc0718f02f6e169d2902e2edef6d  pillow-rgba-53-cprl.jp2.r2.oracle.planar8
+    4237b4dcbe358a0a705d58ea0c1028cbcc23da7655dd4030bf70f17851185d3b  writer-mct-markers-offsets.j2k.r1.oracle.planar8
+    c522c4b0eb4d668100efd7a996b49e2ea75aa6e61f5f1c827c7c09ebf47c6848  writer-mct-markers-offsets.j2k.r2.oracle.planar8
+    18a75b58978814a57851fd552b1a6feebafccdd20cc2e9d1308f92893d3faea6  writer-ppm-tiles.j2k.r1.oracle.planar8
+    c4b4ad2d1a1bcaca22cf4f418da19e9fa7ebd4ba028492895c00194955a655e9  writer-ppm-tiles.j2k.r2.oracle.planar8
+    945a590662249f5bb4d6dfdfa0c5b35849f9302b4704b1a26b1feb1947fdf4df  writer-progression-changes.j2k.r1.oracle.planar8
+    74e77def6a4d8509c1c11d9e135592dfe9b6f848c204d2c7bbd2f4560cd02e4f  writer-progression-changes.j2k.r2.oracle.planar8
+    1671de5f726c54a4404652584ad546984840fce8c5470eb89916bd7f8e0159d9  writer-region-of-interest.j2k.r1.oracle.planar8
+    b60bbb2442c12f7cfe2f0a542f5d1b51cd4ae1a8f0a67ac4bb65af5cc21ebf8f  writer-region-of-interest.j2k.r2.oracle.planar8
+    e3b8fa4a2817390cb838344604245a48f7dc1f8493f2b5c240015a270feb7be3  writer-signed-16-bit.j2k.r1.oracle.planar16le
+    cd169074e6944ec2def485502cc887962a4fae53d71b96f66a23e476a57c3406  writer-signed-16-bit.j2k.r2.oracle.planar16le
+    5646290a2ce287b47d0a818826aea59bd046128052e5bb8c5367735cd9278cac  writer-subsampled-411.j2k.r1.oracle.planar8
+    db8f5265037a44bf9af2b7ca31fe81a13b816c82e239695d43bed4a20a11e0f1  writer-subsampled-411.j2k.r2.oracle.planar8
+    9e59058964728c69ff5de05d8ae72e4955d5a98e535e33a49d2c4c1b3300daf8  writer-subsampled-tiles.j2k.r1.oracle.planar8
+    36b27f38d809336de6351aa0200e3f008b795f6401d5bff8d7b4d2a00aa89072  writer-subsampled-tiles.j2k.r2.oracle.planar8
