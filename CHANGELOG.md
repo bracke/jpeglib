@@ -2,6 +2,27 @@
 
 ## 0.1.0-dev
 
+- DCT components are dequantized with the table their destination held when
+  the first scan containing them began (T.81 B.2.2), instead of the frame's
+  first-scan tables (sequential and progressive images) or its last-scan
+  tables (hierarchical images). A destination may be defined or redefined
+  between scans for the components of later scans, which was refused or
+  decoded with the old table, and a redefinition after a component's last
+  scan no longer affects it. A DQT that changes the table of a component
+  another scan of which follows is refused with `Table_Invalid_Definition`;
+  identical repeats are accepted (libjpeg-turbo latches the same way but
+  ignores such changes). The arithmetic sequential decoder now reads DQT
+  segments between scans, which it skipped. The lossless scan writer keeps
+  its two rows of differences on the heap, so wide lossless images encode on
+  small task stacks. `Decode_Arithmetic_DC_EOB_Scan` takes the
+  `Block_Layout` parameter of the other sequential scan decoders.
+  `Decode_Image` of lossless frames with more than four components allocates
+  its planes without aggregate allocators. Duplicate invariant IDs in
+  docs/invariants.md were renumbered.
+- `jpeglib_tests` takes arguments that select test routines: a routine runs
+  when its name ("case : routine", as the report prints it) contains one of
+  them, ignoring case. With no arguments the whole suite runs, as before;
+  arguments that select nothing make the run fail.
 - Fixed: sequential DCT frames (Huffman or arithmetic; baseline, extended,
   differential and hierarchical) whose scans code the components in another
   order or grouping than the frame header, such as C2 before C1, C1+C2 then

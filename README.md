@@ -135,6 +135,7 @@ Use Alire for every build and toolchain command:
 alr build
 alr --chdir tests build
 alr exec -- tests/bin/jpeglib_tests
+alr exec -- tests/bin/jpeglib_tests scan_order   # only routines whose name contains it (any case)
 alr exec -- tests/bin/jpeglib_check
 alr exec -- tests/bin/jpeglib_generate
 alr exec -- tests/bin/jpeglib_conformance
