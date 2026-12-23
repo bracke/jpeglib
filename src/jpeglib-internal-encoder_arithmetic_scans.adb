@@ -1,5 +1,4 @@
 with Jpeglib.Errors;
-with Jpeglib.Internal.Arithmetic;
 with Jpeglib.Internal.Restarts;
 with Jpeglib.Internal.Writers;
 
@@ -7,6 +6,12 @@ package body Jpeglib.Internal.Encoder_Arithmetic_Scans is
    use type Errors.Error_Code;
    use type Jpeglib.Coefficients.Quantized_Coefficient;
    use type Arithmetic.DC_Difference;
+
+   function AC_Conditioning_For (Table : Huffman_Table_Index) return Arithmetic.Conditioning_Value is
+      pragma Unreferenced (Table);
+   begin
+      return 5;
+   end AC_Conditioning_For;
 
    function Write_Arithmetic_Component_Progressive_SOS
      (Output : in out Streams.Destination'Class;
@@ -50,7 +55,9 @@ package body Jpeglib.Internal.Encoder_Arithmetic_Scans is
    function Encode_Arithmetic_Blocks
      (Output : in out Streams.Destination'Class;
       Blocks : Jpeglib.Coefficients.DCT_Block_Array;
-      Restart : Restart_Interval) return Results.Result
+      Restart : Restart_Interval;
+      DC_Table : Huffman_Table_Index := 0;
+      AC_Table : Huffman_Table_Index := 0) return Results.Result
    is
       Restart_State : Restarts.Restart_State;
       Encoded : Block_Count := 0;
@@ -110,8 +117,8 @@ package body Jpeglib.Internal.Encoder_Arithmetic_Scans is
               Fixed_Bin,
               DC_Context,
               Predictor,
-              DC_Conditioning => 16#A5#,
-              AC_Conditioning => 5,
+              DC_Conditioning => DC_Conditioning_For (DC_Table),
+              AC_Conditioning => AC_Conditioning_For (AC_Table),
               Block => Block);
          if not Results.Succeeded (Outcome) then
             return Outcome;
@@ -154,7 +161,7 @@ package body Jpeglib.Internal.Encoder_Arithmetic_Scans is
          return Outcome;
       end if;
 
-      return Encode_Arithmetic_Blocks (Output, Blocks, Restart);
+      return Encode_Arithmetic_Blocks (Output, Blocks, Restart, DC_Table, AC_Table);
    end Encode_Arithmetic_Component_Blocks;
 
    function Encode_Arithmetic_Progressive_Fast_Preview_Blocks
@@ -258,7 +265,7 @@ package body Jpeglib.Internal.Encoder_Arithmetic_Scans is
                    (Arithmetic_Encoder,
                     DC_Bins,
                     DC_Context,
-                    Conditioning => 16#A5#,
+                    Conditioning => DC_Conditioning_For (DC_Table),
                     Difference => Difference);
                if not Results.Succeeded (Outcome) then
                   return Outcome;
@@ -329,7 +336,7 @@ package body Jpeglib.Internal.Encoder_Arithmetic_Scans is
                 (Arithmetic_Encoder,
                  AC_Bins,
                  Fixed_Bin,
-                 AC_Conditioning => 5,
+                 AC_Conditioning => AC_Conditioning_For (AC_Table),
                  Spectral_Start => 1,
                  Spectral_End => 63,
                  Successive_Low => Natural (First_Al),
@@ -479,6 +486,10 @@ package body Jpeglib.Internal.Encoder_Arithmetic_Scans is
          return Arithmetic.Finish (Arithmetic_Encoder);
       end Encode_AC_Refine_Scan;
    begin
+      if not Arithmetic_Blocks_Supported (Blocks, Restart) then
+         return Results.Failure (Errors.Unsupported_Feature);
+      end if;
+
       Outcome :=
         Write_SOS (Spectral_Start => 0, Spectral_End => 0, Al => First_Al);
       if not Results.Succeeded (Outcome) then
@@ -534,6 +545,9 @@ package body Jpeglib.Internal.Encoder_Arithmetic_Scans is
       end loop;
 
       return Results.Success;
+   exception
+      when Constraint_Error =>
+         return Results.Failure (Errors.Internal_Invariant_Failed);
    end Encode_Arithmetic_Progressive_Fast_Preview_Blocks;
 
 
@@ -627,7 +641,7 @@ package body Jpeglib.Internal.Encoder_Arithmetic_Scans is
                      Natural (Al));
             else
                declare
-                  Scale : constant Arithmetic.DC_Difference := 2 ** Natural (First_Al);
+                  Scale : constant Arithmetic.DC_Difference := 2 ** Natural (Al);
                   Signed : constant Arithmetic.DC_Difference :=
                     Arithmetic.DC_Difference (Block (0));
                   DC_Value : constant Arithmetic.DC_Difference :=
@@ -640,7 +654,7 @@ package body Jpeglib.Internal.Encoder_Arithmetic_Scans is
                       (Arithmetic_Encoder,
                        DC_Bins,
                        DC_Contexts (Component_Index_Value),
-                       Conditioning => 16#A5#,
+                       Conditioning => DC_Conditioning_For (0),
                        Difference => Difference);
                   if Results.Succeeded (Scan_Outcome) then
                      Predictors (Component_Index_Value) := DC_Value;
@@ -744,7 +758,7 @@ package body Jpeglib.Internal.Encoder_Arithmetic_Scans is
                    (Arithmetic_Encoder,
                     AC_Bins,
                     Fixed_Bin,
-                    AC_Conditioning => 5,
+                    AC_Conditioning => AC_Conditioning_For (0),
                     Spectral_Start => 1,
                     Spectral_End => 63,
                     Successive_Low => Natural (Al),

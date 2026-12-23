@@ -146,7 +146,8 @@ package body Jpeglib.Internal.Huffman is
    end Standard_Chrominance_AC;
 
    function Optimized_Definition (Frequencies : Symbol_Frequencies) return Huffman_Definition is
-      Max_Nodes : constant Natural := 511;
+      --  Up to 256 symbols and the reserved leaf of T.81 K.2, and the inner nodes joining them.
+      Max_Nodes : constant Natural := 513;
       subtype Node_Range is Natural range 1 .. Max_Nodes;
       type Weight_Array is array (Node_Range) of Symbol_Frequency;
       type Parent_Array is array (Node_Range) of Natural range 0 .. Max_Nodes;
@@ -158,6 +159,7 @@ package body Jpeglib.Internal.Huffman is
       Parents : Parent_Array := [others => 0];
       Symbols : Symbol_By_Node := [others => 0];
       Is_Leaf : Boolean_Array := [others => False];
+      Is_Reserved : Boolean_Array := [others => False];
       Active : Boolean_Array := [others => False];
       Lengths : Length_By_Symbol := [others => 0];
       Leaf_Count : Natural := 0;
@@ -201,6 +203,8 @@ package body Jpeglib.Internal.Huffman is
             return True;
          elsif Weights (Candidate) /= Weights (Current) then
             return Weights (Candidate) < Weights (Current);
+         elsif Is_Reserved (Candidate) /= Is_Reserved (Current) then
+            return Is_Reserved (Candidate);
          elsif Is_Leaf (Candidate) /= Is_Leaf (Current) then
             return Is_Leaf (Candidate);
          elsif Is_Leaf (Candidate) then
@@ -279,6 +283,13 @@ package body Jpeglib.Internal.Huffman is
          end loop;
       end if;
 
+      --  T.81 K.2: a reserved leaf of frequency 1 takes part in the code and gets no symbol, so the
+      --  code space is never used up and no symbol gets the code of all 1 bits, which T.81 C reserves
+      --  (decoders such as libjpeg reject a table that uses it). It is chosen first among equal
+      --  weights, which puts it among the longest codes.
+      Add_Leaf (0, 1);
+      Is_Reserved (Node_Count) := True;
+
       while Active_Count > 1 loop
          Select_Two (First, Second);
          Node_Count := Node_Count + 1;
@@ -292,7 +303,7 @@ package body Jpeglib.Internal.Huffman is
       end loop;
 
       for Node in 1 .. Node_Count loop
-         if Is_Leaf (Node) then
+         if Is_Leaf (Node) and then not Is_Reserved (Node) then
             Length := 0;
             Parent := Parents (Node);
             while Parent /= 0 loop
@@ -312,8 +323,9 @@ package body Jpeglib.Internal.Huffman is
       if Too_Deep then
          Flat_Length := Minimum_Length_For (Leaf_Count);
          Lengths := [others => 0];
+         --  Leaf_Count counts the reserved leaf, so at least one code of Flat_Length stays unused.
          for Node in 1 .. Node_Count loop
-            if Is_Leaf (Node) then
+            if Is_Leaf (Node) and then not Is_Reserved (Node) then
                Lengths (Symbols (Node)) := Natural (Flat_Length);
             end if;
          end loop;

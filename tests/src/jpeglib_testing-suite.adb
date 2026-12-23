@@ -5,6 +5,7 @@ with Jpeglib_Testing.Test_Coefficient_Scans;
 with Jpeglib_Testing.Test_Coefficient_Encoding;
 with Jpeglib_Testing.Test_Continue;
 with Jpeglib_Testing.Test_Core;
+with Jpeglib_Testing.Test_Entropy_Fixes;
 with Jpeglib_Testing.Test_Entropy_Tables;
 with Jpeglib_Testing.Test_Foundation;
 with Jpeglib_Testing.Test_Headers_Metadata;
@@ -31,6 +32,7 @@ package body Jpeglib_Testing.Suite is
         new Jpeglib_Testing.Test_Coefficient_Encoding.Test;
       Continue : constant AUnit.Test_Cases.Test_Case_Access := new Jpeglib_Testing.Test_Continue.Test;
       Core : constant AUnit.Test_Cases.Test_Case_Access := new Jpeglib_Testing.Test_Core.Test;
+      Entropy_Fixes : constant AUnit.Test_Cases.Test_Case_Access := new Jpeglib_Testing.Test_Entropy_Fixes.Test;
       Entropy_Tables : constant AUnit.Test_Cases.Test_Case_Access :=
         new Jpeglib_Testing.Test_Entropy_Tables.Test;
       Foundation : constant AUnit.Test_Cases.Test_Case_Access := new Jpeglib_Testing.Test_Foundation.Test;
@@ -61,6 +63,7 @@ package body Jpeglib_Testing.Suite is
       Suite.Add_Test (Headers_Metadata);
       Suite.Add_Test (Image_Pipeline);
       Suite.Add_Test (Limits_Fixes);
+      Suite.Add_Test (Entropy_Fixes);
       Suite.Add_Test (JBIG2_Decoder);
       Suite.Add_Test (Libjpeg_Parity);
       Suite.Add_Test (JPEG2000);

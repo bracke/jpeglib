@@ -23,6 +23,13 @@ with Jpeglib.Streams;
 package Jpeglib.Internal.Encoder_Progressive_Scans is
    pragma Preelaborate;
 
+   --  The point transform Al of the first DC and AC scans: 2 when the progression refines (two
+   --  refinement passes follow, at Al = 1 and then 0), 0 when it does not.
+   --  @param Refine Whether the progression has refinement scans.
+   --  @return The first scans' Al.
+   function First_Point_Transform (Refine : Boolean) return Successive_Approximation_Value is
+     (if Refine then 2 else 0);
+
    --  Write all scans, SOS headers included, of a single-component progressive frame: DC and AC 1 .. 63
    --  scans, followed when Refine is True by the two refinement passes. Every SOS names component 1 and
    --  Huffman tables 0.
@@ -47,8 +54,8 @@ package Jpeglib.Internal.Encoder_Progressive_Scans is
    --  according to DC_Scan and Refinement.
    --  @param Output Receives the entropy-coded segment.
    --  @param Definition The scan's Huffman table: DC for a DC first scan, AC for AC scans. A DC
-   --  refinement scan writes raw bits and does not use it. Its compile failure is only reported for a
-   --  first scan; an AC refinement scan with a bad definition fails on its first symbol instead.
+   --  refinement scan writes raw bits and ignores it; every other scan, AC refinement included, returns
+   --  the failure to compile it before writing anything.
    --  @param Blocks The component's blocks in scan order (row-major), one an MCU.
    --  @param Restart Blocks between restart markers; 0 for none. No marker follows the last block.
    --  @param DC_Scan True for a DC scan, False for an AC scan of coefficients 1 .. 63.
@@ -122,7 +129,8 @@ package Jpeglib.Internal.Encoder_Progressive_Scans is
    --  @param Output Receives the entropy-coded segment.
    --  @param Definition The scan's Huffman table, as for Encode_Progressive_Component_Scan.
    --  @param Blocks The component's whole block grid in row-major order.
-   --  @param Block_Columns Blocks a row to code; at most Source_Block_Columns.
+   --  @param Block_Columns Blocks a row to code; at most Source_Block_Columns, otherwise
+   --  Internal_Invariant_Failed.
    --  @param Block_Rows Block rows to code.
    --  @param Source_Block_Columns Blocks a row of Blocks.
    --  @param Restart Blocks between restart markers; 0 for none. No marker follows the last block.

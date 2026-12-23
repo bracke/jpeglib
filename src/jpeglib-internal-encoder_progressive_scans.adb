@@ -17,7 +17,7 @@ package body Jpeglib.Internal.Encoder_Progressive_Scans is
         Huffman.Compile (DC_Definition);
       AC_Compile : constant Huffman.Compile_Result :=
         Huffman.Compile (AC_Definition);
-      First_Al : constant Successive_Approximation_Value := (if Refine then 2 else 0);
+      First_Al : constant Successive_Approximation_Value := First_Point_Transform (Refine);
       Outcome : Results.Result;
 
       function Encode_DC_Scan
@@ -257,7 +257,9 @@ package body Jpeglib.Internal.Encoder_Progressive_Scans is
          return Restart_Outcome;
       end Write_Restart_When_Due;
    begin
-      if not Refinement and then not Results.Succeeded (Compile.Outcome) then
+      --  Every scan but a DC refinement scan, which writes raw bits (T.81 G.1.2.1), codes symbols
+      --  with Compile.Table.
+      if not (DC_Scan and then Refinement) and then not Results.Succeeded (Compile.Outcome) then
          return Compile.Outcome;
       end if;
 
@@ -351,7 +353,7 @@ package body Jpeglib.Internal.Encoder_Progressive_Scans is
       DC_Table : Huffman_Table_Index := 0;
       AC_Table : Huffman_Table_Index := 0) return Results.Result
    is
-      First_Al : constant Successive_Approximation_Value := (if Refine then 2 else 0);
+      First_Al : constant Successive_Approximation_Value := First_Point_Transform (Refine);
       Outcome : Results.Result;
 
       function Write_Component_Scan
@@ -443,10 +445,12 @@ package body Jpeglib.Internal.Encoder_Progressive_Scans is
          return Restart_Outcome;
       end Write_Restart_When_Due;
    begin
-      if not Refinement and then not Results.Succeeded (Compile.Outcome) then
+      if not (DC_Scan and then Refinement) and then not Results.Succeeded (Compile.Outcome) then
          return Compile.Outcome;
       elsif Total > Block_Count (Positive'Last) then
          return Results.Failure (Errors.Output_Limit_Exceeded);
+      elsif Block_Columns > Source_Block_Columns then
+         return Results.Failure (Errors.Internal_Invariant_Failed);
       end if;
 
       Restarts.Configure (Restart_State, Restart);
@@ -523,7 +527,7 @@ package body Jpeglib.Internal.Encoder_Progressive_Scans is
    is
       Luma_DC_Compile : constant Huffman.Compile_Result := Huffman.Compile (Luma_DC_Definition);
       Chroma_DC_Compile : constant Huffman.Compile_Result := Huffman.Compile (Chroma_DC_Definition);
-      First_Al : constant Successive_Approximation_Value := (if Refine then 2 else 0);
+      First_Al : constant Successive_Approximation_Value := First_Point_Transform (Refine);
       Y_Predictor : Coefficients.DC_Predictor := 0;
       Cb_Predictor : Coefficients.DC_Predictor := 0;
       Cr_Predictor : Coefficients.DC_Predictor := 0;

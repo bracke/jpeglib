@@ -82,10 +82,12 @@ package Jpeglib.Internal.Huffman is
    --  @return The table.
    function Standard_Chrominance_AC return Huffman_Definition;
    --  A Huffman code built from symbol frequencies, for an encoder's optimized tables.
+   --  As T.81 K.2, a reserved code point of frequency 1 takes part in the construction and is then left
+   --  unassigned, so no code consists of all 1 bits.
    --  @param Frequencies How often each symbol occurs; symbols of frequency 0 get no code, except that a code
    --  always has at least two symbols (padded with unused ones).
-   --  @return The table; when a code would exceed 16 bits, every symbol gets the same, shortest sufficient
-   --  length instead.
+   --  @return The table; when a code would exceed 16 bits, every symbol gets the same, shortest length that
+   --  leaves a code of that length unused.
    function Optimized_Definition (Frequencies : Symbol_Frequencies) return Huffman_Definition;
 
    --  Parses every table of a DHT segment payload and stores each in State as it is read.

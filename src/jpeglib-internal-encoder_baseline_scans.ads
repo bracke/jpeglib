@@ -101,4 +101,24 @@ package Jpeglib.Internal.Encoder_Baseline_Scans is
       Block_Columns : Positive;
       Block_Rows : Positive;
       Restart : Restart_Interval) return Results.Result;
+
+   --  Write an interleaved sequential scan of two unsubsampled components, grey and alpha: each MCU
+   --  is the grey block then the alpha block at the same position (T.81 A.2.3), both coded with the
+   --  same pair of Huffman tables. Each component has its own DC prediction (T.81 F.1.2.1.1); both
+   --  are reset to 0 after every Restart MCUs, an MCU being the two blocks (T.81 E.1.4).
+   --  @param Output Receives the entropy-coded segment.
+   --  @param DC_Definition The DC Huffman table for both components.
+   --  @param AC_Definition The AC Huffman table for both components.
+   --  @param Gray_Blocks The first component's blocks in scan (row-major) order.
+   --  @param Alpha_Blocks The second component's blocks, as many as Gray_Blocks and in the same order.
+   --  @param Restart MCUs between restart markers; 0 for none. No marker follows the last MCU.
+   --  @return Success; Internal_Invariant_Failed when the two arrays differ in length; otherwise as
+   --  Encode_CMYK_Blocks.
+   function Encode_Gray_Alpha_Blocks
+     (Output : in out Streams.Destination'Class;
+      DC_Definition : Huffman.Huffman_Definition;
+      AC_Definition : Huffman.Huffman_Definition;
+      Gray_Blocks : Jpeglib.Coefficients.DCT_Block_Array;
+      Alpha_Blocks : Jpeglib.Coefficients.DCT_Block_Array;
+      Restart : Restart_Interval) return Results.Result;
 end Jpeglib.Internal.Encoder_Baseline_Scans;

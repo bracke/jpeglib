@@ -35,7 +35,7 @@ package Jpeglib.Internal.Baseline_Encoder is
    --  @param Restart The restart interval in MCUs (blocks) written in a DRI segment; 0 writes no DRI.
    --  @param Quality The IJG quality, 1 .. 100, scaling the Annex K luminance table used and written in DQT.
    --  @param Optimize_Huffman True to replace the Annex K luminance DC and AC tables with tables built from
-   --  the statistics of the quantized blocks.
+   --  the statistics of the quantized blocks, and of the zero-residual frame a hierarchical encode adds.
    --  @param Differential True writes the frame as SOF5 (differential sequential) instead of SOF0; the coded
    --  blocks are the same.
    --  @param Hierarchical True writes a DHP segment before the frame and, when Differential is False,
@@ -99,7 +99,7 @@ package Jpeglib.Internal.Baseline_Encoder is
    --  @param Refine True codes the first scans with point transform 2 and adds DC and AC successive
    --  approximation refinement scans for bits 1 and 0; False codes the two first scans at full precision.
    --  @param Optimize_Huffman True to replace the Annex K luminance tables with tables built from the
-   --  sequential statistics of Blocks; ignored when Refine is True.
+   --  symbols the progressive scans code, refinement scans included.
    --  @param Precision The sample precision written in the SOF2 frame header.
    --  @param Encoded_Metadata Segments written in order right after SOI and the JFIF APP0 segment; each
    --  payload must be non-null.
@@ -195,15 +195,17 @@ package Jpeglib.Internal.Baseline_Encoder is
    --  @param Blocks All Y blocks, then all Cb blocks, then all Cr blocks, each component in raster order of
    --  its grid in Layouts; the total must equal the sum of the three grids.
    --  @param Layouts The block grids of Y, Cb and Cr, indexed 1 .. 3; Cb and Cr must be equal and non-empty,
-   --  and Y's grid must be 1, 2 or 4 times as wide and 1 or 2 times as high as theirs. The whole Y grid is
-   --  coded in Y's non-interleaved scans.
+   --  and Y's grid must be 1, 2 or 4 times as wide and 1 or 2 times as high as theirs. The interleaved DC
+   --  scan codes every block of the grids; each non-interleaved scan codes only the ceiling (x / 8) by
+   --  ceiling (y / 8) blocks the component's x by y samples reach (T.81 A.2.2), so the grids must
+   --  cover them, else Frame_Invalid_Definition.
    --  @param Restart The restart interval in MCUs written in a DRI segment; 0 writes no DRI.
    --  @param Quality The IJG quality, 1 .. 100, selecting the scaled Annex K luminance and chrominance
    --  tables written in DQT.
    --  @param Refine True codes the first scans with point transform 2 and adds successive approximation
    --  refinement scans for bits 1 and 0; False codes the first scans at full precision.
-   --  @param Optimize_Huffman True to replace the four Annex K tables with tables built from the sequential
-   --  statistics of Blocks; ignored when Refine is True.
+   --  @param Optimize_Huffman True to replace the four Annex K tables with tables built from the symbols
+   --  the progressive scans code, refinement scans included.
    --  @param Precision The sample precision written in the SOF2 frame header.
    --  @param Encoded_Metadata Segments written in order right after SOI and the JFIF APP0 segment; each
    --  payload must be non-null.
@@ -238,7 +240,7 @@ package Jpeglib.Internal.Baseline_Encoder is
    --  @param Refine True codes each component's first scans with point transform 2 and adds successive
    --  approximation refinement scans for bits 1 and 0; False codes the first scans at full precision.
    --  @param Optimize_Huffman True to replace the shared Annex K tables with tables built from the
-   --  sequential statistics of all four planes; ignored when Refine is True.
+   --  symbols the progressive scans of all four planes code, refinement scans included.
    --  @param Precision The sample precision written in the SOF2 frame header.
    --  @param Adobe_YCCK True writes an Adobe APP14 segment with transform 2 (YCCK) after the metadata
    --  segments; False writes no APP14 segment.
@@ -265,8 +267,8 @@ package Jpeglib.Internal.Baseline_Encoder is
    --  Annex K luminance quantization and Huffman tables.
    --  @param Output The destination; receives the stream, or a partial one after a failure.
    --  @param Input The image; must be a valid Gray_Alpha_16 view.
-   --  @param Restart The restart interval written in a DRI segment; 0 writes no DRI. The coder counts it in
-   --  blocks, two of which make one MCU of the interleaved scan.
+   --  @param Restart The restart interval in MCUs written in a DRI segment; 0 writes no DRI. An MCU of the
+   --  interleaved scan is one gray and one alpha block, each component with its own DC prediction.
    --  @param Quality The IJG quality, 1 .. 100, scaling the Annex K luminance table used for both components
    --  and written in DQT.
    --  @param Differential True writes the frame as SOF5 instead of SOF0; the coded blocks are the same.
@@ -743,7 +745,7 @@ package Jpeglib.Internal.Baseline_Encoder is
    --  @param Refine True codes the first scans with point transform 2 and adds DC and AC refinement scans
    --  for bits 1 and 0; False codes the two first scans at full precision.
    --  @param Optimize_Huffman True to replace the Annex K luminance tables with tables built from the
-   --  sequential statistics of the quantized blocks; ignored when Refine is True.
+   --  symbols the progressive scans code, refinement scans included.
    --  @param Differential True writes the frame as SOF6 instead of SOF2; the coded blocks are the same.
    --  @param Hierarchical True writes a DHP segment before the frame; no further frame is written.
    --  @param Encoded_Metadata Segments written in order right after SOI and the JFIF APP0 segment; each
@@ -803,7 +805,8 @@ package Jpeglib.Internal.Baseline_Encoder is
    --  @param Quality The IJG quality, 1 .. 100, scaling the Annex K luminance (Y) and chrominance (Cb, Cr)
    --  tables used and written in DQT.
    --  @param Optimize_Huffman True to replace the four Annex K tables (luma and chroma, DC and AC) with tables
-   --  built from the statistics of the quantized blocks.
+   --  built from the statistics of the quantized blocks, and of the zero-residual frame a hierarchical
+   --  encode adds.
    --  @param Differential True writes the frame as SOF5 instead of SOF0; the coded blocks are the same.
    --  @param Hierarchical True writes a DHP segment before the frame and, when Differential is False,
    --  appends a second, SOF5, frame whose interleaved scan codes all-zero residual blocks.
@@ -862,8 +865,8 @@ package Jpeglib.Internal.Baseline_Encoder is
    --  tables used and written in DQT.
    --  @param Refine True codes the first scans with point transform 2 and adds successive approximation
    --  refinement scans for bits 1 and 0; False codes the first scans at full precision.
-   --  @param Optimize_Huffman True to replace the four Annex K tables with tables built from the sequential
-   --  statistics of the quantized blocks; ignored when Refine is True.
+   --  @param Optimize_Huffman True to replace the four Annex K tables with tables built from the symbols
+   --  the progressive scans code, refinement scans included.
    --  @param Differential True writes the frame as SOF6 instead of SOF2; the coded blocks are the same.
    --  @param Hierarchical True writes a DHP segment before the frame; no further frame is written.
    --  @param Encoded_Metadata Segments written in order right after SOI and the JFIF APP0 segment; each
