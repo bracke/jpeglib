@@ -2743,7 +2743,7 @@ package body Jpeglib_Testing.Test_Foundation is
       Assert (Header.Mode = Jpeglib.Progressive_DCT, "public arithmetic progressive mode mismatch");
       Assert (Blocks (1) (0) = 0, "public arithmetic progressive DC mismatch");
       for Index in Jpeglib.Coefficient_Index range 1 .. 63 loop
-         Assert (Blocks (1) (Index) = 77, "public arithmetic progressive AC coefficient was modified");
+         Assert (Blocks (1) (Index) = 0, "public arithmetic progressive AC coefficient was not cleared");
       end loop;
    end Public_Decoder_Decodes_Arithmetic_Progressive_Coefficients;
 
@@ -2797,7 +2797,7 @@ package body Jpeglib_Testing.Test_Foundation is
       Assert (Blocks_Decoded = 2, "public arithmetic progressive DC refine scan count mismatch");
       Assert (Blocks (1) (0) = 0, "public arithmetic progressive DC refine coefficient mismatch");
       for Index in Jpeglib.Coefficient_Index range 1 .. 63 loop
-         Assert (Blocks (1) (Index) = 77, "public arithmetic progressive DC refine AC was modified");
+         Assert (Blocks (1) (Index) = 0, "public arithmetic progressive DC refine AC was not cleared");
       end loop;
    end Public_Decoder_Decodes_Arithmetic_Progressive_DC_Refine_Coefficients;
 
@@ -2854,7 +2854,7 @@ package body Jpeglib_Testing.Test_Foundation is
       Assert (Blocks (1) (0) = 0, "public arithmetic progressive AC first DC mismatch");
       Assert (Blocks (1) (1) = 1, "public arithmetic progressive AC first coefficient mismatch");
       for Index in Jpeglib.Coefficient_Index range 2 .. 63 loop
-         Assert (Blocks (1) (Index) = 77, "public arithmetic progressive AC first coefficient was modified");
+         Assert (Blocks (1) (Index) = 0, "public arithmetic progressive AC first coefficient was not cleared");
       end loop;
    end Public_Decoder_Decodes_Arithmetic_Progressive_AC_First_Coefficients;
 
@@ -2993,11 +2993,11 @@ package body Jpeglib_Testing.Test_Foundation is
          if Block_Index = Blocks'First then
             Assert (Blocks (Block_Index) (1) = 1, "public arithmetic progressive YCbCr Y AC mismatch");
             for Index in Jpeglib.Coefficient_Index range 2 .. 63 loop
-               Assert (Blocks (Block_Index) (Index) = 77, "public arithmetic progressive YCbCr Y AC tail modified");
+               Assert (Blocks (Block_Index) (Index) = 0, "public arithmetic progressive YCbCr Y AC tail not cleared");
             end loop;
          else
             for Index in Jpeglib.Coefficient_Index range 1 .. 63 loop
-               Assert (Blocks (Block_Index) (Index) = 77, "public arithmetic progressive YCbCr chroma AC modified");
+               Assert (Blocks (Block_Index) (Index) = 0, "public arithmetic progressive YCbCr chroma AC not cleared");
             end loop;
          end if;
       end loop;
@@ -3121,10 +3121,10 @@ package body Jpeglib_Testing.Test_Foundation is
       Assert (AC_Blocks (6) (0) = 0, "public progressive color AC Cr block 2 DC mismatch");
       Assert (AC_Blocks (1) (16) = 2, "public progressive color AC Y block 1 AC mismatch");
       Assert (AC_Blocks (2) (16) = 2, "public progressive color AC Y block 2 AC mismatch");
-      Assert (AC_Blocks (3) (16) = 77, "public progressive color AC Cb block 1 was modified");
-      Assert (AC_Blocks (4) (16) = 77, "public progressive color AC Cb block 2 was modified");
-      Assert (AC_Blocks (5) (16) = 77, "public progressive color AC Cr block 1 was modified");
-      Assert (AC_Blocks (6) (16) = 77, "public progressive color AC Cr block 2 was modified");
+      Assert (AC_Blocks (3) (16) = 0, "public progressive color AC Cb block 1 was not cleared");
+      Assert (AC_Blocks (4) (16) = 0, "public progressive color AC Cb block 2 was not cleared");
+      Assert (AC_Blocks (5) (16) = 0, "public progressive color AC Cr block 1 was not cleared");
+      Assert (AC_Blocks (6) (16) = 0, "public progressive color AC Cr block 2 was not cleared");
    end Public_Decoder_Decodes_Progressive_Interleaved_Color_Coefficients;
 
    procedure Public_Decoder_Decodes_Generated_Progressive_Coefficients
@@ -21364,11 +21364,11 @@ package body Jpeglib_Testing.Test_Foundation is
             if Block_Index = Blocks'First then
                Assert (Blocks (Block_Index) (1) = 64, Label & " coefficient Y AC mismatch");
                for Index in Jpeglib.Coefficient_Index range 2 .. 63 loop
-                  Assert (Blocks (Block_Index) (Index) = 77, Label & " coefficient Y AC tail modified");
+                  Assert (Blocks (Block_Index) (Index) = 0, Label & " coefficient Y AC tail not cleared");
                end loop;
             else
                for Index in Jpeglib.Coefficient_Index range 1 .. 63 loop
-                  Assert (Blocks (Block_Index) (Index) = 77, Label & " coefficient chroma AC modified");
+                  Assert (Blocks (Block_Index) (Index) = 0, Label & " coefficient chroma AC not cleared");
                end loop;
             end if;
          end loop;
@@ -21399,14 +21399,14 @@ package body Jpeglib_Testing.Test_Foundation is
                Assert (Blocks (Block_Index) (1) = 64, Label & " post-header coefficient Y AC mismatch");
                for Index in Jpeglib.Coefficient_Index range 2 .. 63 loop
                   Assert
-                    (Blocks (Block_Index) (Index) = 77,
-                     Label & " post-header coefficient Y AC tail modified");
+                    (Blocks (Block_Index) (Index) = 0,
+                     Label & " post-header coefficient Y AC tail not cleared");
                end loop;
             else
                for Index in Jpeglib.Coefficient_Index range 1 .. 63 loop
                   Assert
-                    (Blocks (Block_Index) (Index) = 77,
-                     Label & " post-header coefficient chroma AC modified");
+                    (Blocks (Block_Index) (Index) = 0,
+                     Label & " post-header coefficient chroma AC not cleared");
                end loop;
             end if;
          end loop;
@@ -21893,11 +21893,11 @@ package body Jpeglib_Testing.Test_Foundation is
             if Block_Index = Blocks'First then
                Assert (Blocks (Block_Index) (1) = 64, Label & " coefficient R AC mismatch");
                for Index in Jpeglib.Coefficient_Index range 2 .. 63 loop
-                  Assert (Blocks (Block_Index) (Index) = 77, Label & " coefficient R AC tail modified");
+                  Assert (Blocks (Block_Index) (Index) = 0, Label & " coefficient R AC tail not cleared");
                end loop;
             else
                for Index in Jpeglib.Coefficient_Index range 1 .. 63 loop
-                  Assert (Blocks (Block_Index) (Index) = 77, Label & " coefficient G/B AC modified");
+                  Assert (Blocks (Block_Index) (Index) = 0, Label & " coefficient G/B AC not cleared");
                end loop;
             end if;
          end loop;
@@ -21928,14 +21928,14 @@ package body Jpeglib_Testing.Test_Foundation is
                Assert (Blocks (Block_Index) (1) = 64, Label & " post-header coefficient R AC mismatch");
                for Index in Jpeglib.Coefficient_Index range 2 .. 63 loop
                   Assert
-                    (Blocks (Block_Index) (Index) = 77,
-                     Label & " post-header coefficient R AC tail modified");
+                    (Blocks (Block_Index) (Index) = 0,
+                     Label & " post-header coefficient R AC tail not cleared");
                end loop;
             else
                for Index in Jpeglib.Coefficient_Index range 1 .. 63 loop
                   Assert
-                    (Blocks (Block_Index) (Index) = 77,
-                     Label & " post-header coefficient G/B AC modified");
+                    (Blocks (Block_Index) (Index) = 0,
+                     Label & " post-header coefficient G/B AC not cleared");
                end loop;
             end if;
          end loop;
@@ -22504,11 +22504,11 @@ package body Jpeglib_Testing.Test_Foundation is
             if Block_Index = Blocks'First then
                Assert (Blocks (Block_Index) (1) = 64, Label & " coefficient C AC mismatch");
                for Index in Jpeglib.Coefficient_Index range 2 .. 63 loop
-                  Assert (Blocks (Block_Index) (Index) = 77, Label & " coefficient C AC tail modified");
+                  Assert (Blocks (Block_Index) (Index) = 0, Label & " coefficient C AC tail not cleared");
                end loop;
             else
                for Index in Jpeglib.Coefficient_Index range 1 .. 63 loop
-                  Assert (Blocks (Block_Index) (Index) = 77, Label & " coefficient M/Y/K AC modified");
+                  Assert (Blocks (Block_Index) (Index) = 0, Label & " coefficient M/Y/K AC not cleared");
                end loop;
             end if;
          end loop;
@@ -22539,14 +22539,14 @@ package body Jpeglib_Testing.Test_Foundation is
                Assert (Blocks (Block_Index) (1) = 64, Label & " post-header coefficient C AC mismatch");
                for Index in Jpeglib.Coefficient_Index range 2 .. 63 loop
                   Assert
-                    (Blocks (Block_Index) (Index) = 77,
-                     Label & " post-header coefficient C AC tail modified");
+                    (Blocks (Block_Index) (Index) = 0,
+                     Label & " post-header coefficient C AC tail not cleared");
                end loop;
             else
                for Index in Jpeglib.Coefficient_Index range 1 .. 63 loop
                   Assert
-                    (Blocks (Block_Index) (Index) = 77,
-                     Label & " post-header coefficient M/Y/K AC modified");
+                    (Blocks (Block_Index) (Index) = 0,
+                     Label & " post-header coefficient M/Y/K AC not cleared");
                end loop;
             end if;
          end loop;
@@ -29286,7 +29286,7 @@ package body Jpeglib_Testing.Test_Foundation is
          for Block of Blocks loop
             Assert (Block (0) = 0, Label & " coefficient DC mismatch");
             for Index in Jpeglib.Coefficient_Index range 1 .. 63 loop
-               Assert (Block (Index) = 77, Label & " coefficient AC was modified");
+               Assert (Block (Index) = 0, Label & " coefficient AC was not cleared");
             end loop;
          end loop;
 

@@ -1816,6 +1816,11 @@ package body Jpeglib.Internal.Decoder is
          return Result;
       end if;
 
+      --  A progressive frame's scans need not code every coefficient (T.81 G.1.1: a decoder takes the
+      --  coefficients no scan codes as zero), and refinement scans read the bits already decoded, so the
+      --  frame's blocks start from zero whatever the caller's storage held.
+      Blocks (Blocks'First .. Blocks'First + Natural (Required_Blocks) - 1) := [others => [others => 0]];
+
       loop
          Result.Outcome := Latch_Scan_Tables (Result.Frame_Tables, Current_Header);
          if not Results.Succeeded (Result.Outcome) then

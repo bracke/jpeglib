@@ -407,7 +407,8 @@ package Jpeglib.Decoding is
    --  frame's samples, component after component.
    --  @param Object The decoder; Completed on success.
    --  @param Blocks Caller storage for at least Header.Coefficient_Blocks blocks, otherwise
-   --  Output_Limit_Exceeded.
+   --  Output_Limit_Exceeded. Its contents on entry do not matter: every coefficient of the frame's blocks
+   --  is written, those a progressive frame's scans do not code as zero (T.81 G.1.1).
    --  @param Blocks_Decoded The number of blocks written; 0 on failure.
    --  @return Success, or the first error.
    function Decode_Coefficients

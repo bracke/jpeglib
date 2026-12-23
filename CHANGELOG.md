@@ -2,6 +2,12 @@
 
 ## 0.1.0-dev
 
+- `Decode_Coefficients` of a progressive frame now clears the frame's blocks
+  before its first scan, so coefficients no scan codes are zero (T.81 G.1.1)
+  whatever the caller's storage held; they kept the caller's values, and a
+  refinement scan over non-zero storage could fail with
+  `Coefficient_Invalid_Encoding`. Seven tests that asserted the old values
+  were updated.
 - DCT components are dequantized with the table their destination held when
   the first scan containing them began (T.81 B.2.2), instead of the frame's
   first-scan tables (sequential and progressive images) or its last-scan
