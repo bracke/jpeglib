@@ -236,7 +236,9 @@ package body Jpeglib_Testing.Test_Lossless_Decode_Fixes is
          Storage => Pixels);
       Jpeglib.Streams.Open (Source, Constant_View (Data));
       JD.Initialize
-        (Decoder, Source'Access, (Output_Format => Format, Raw_Precision => Raw_Precision, others => <>), Decode_Limits);
+        (Decoder, Source'Access,
+         (Output_Format => Format, Raw_Precision => Raw_Precision, others => <>),
+         Decode_Limits);
       Outcome := JD.Decode_Image (Decoder, View);
    end Decode_Image;
 
