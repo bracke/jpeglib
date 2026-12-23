@@ -97,29 +97,34 @@ jobs:
         shell: bash
         run: |
           sudo apt-get update
-          sudo apt-get install -y ffmpeg imagemagick libaunit-dev \
-            || sudo apt-get install -y ffmpeg imagemagick libaunit22-dev \
-            || sudo apt-get install -y ffmpeg imagemagick libaunit24-dev
+          # poppler-utils (pdfimages) and mupdf-tools (mutool) are the JBIG2 oracles jpeglib_check runs.
+          sudo apt-get install -y ffmpeg imagemagick poppler-utils mupdf-tools libaunit-dev \
+            || sudo apt-get install -y ffmpeg imagemagick poppler-utils mupdf-tools libaunit22-dev \
+            || sudo apt-get install -y ffmpeg imagemagick poppler-utils mupdf-tools libaunit24-dev
           if ! command -v magick >/dev/null 2>&1; then
             convert_path="$(command -v convert)"
             printf '#!/usr/bin/env sh\nexec "%s" "$@"\n' "$convert_path" | sudo tee /usr/local/bin/magick >/dev/null
             sudo chmod +x /usr/local/bin/magick
           fi
           magick -version
+          pdfimages -v
+          mutool -v
 
       - name: Install macOS workflow dependencies
         if: runner.os == 'macOS'
         shell: bash
         run: |
           brew update
-          brew install ffmpeg imagemagick
+          brew install ffmpeg imagemagick poppler mupdf
           magick -version
+          pdfimages -v
+          mutool -v
 
       - name: Install Windows workflow dependencies
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          choco install ffmpeg imagemagick -y --no-progress
+          choco install ffmpeg imagemagick poppler mupdf -y --no-progress
           $magick = Get-ChildItem -Path "${env:ProgramFiles}\ImageMagick-*" -Filter magick.exe -Recurse |
             Select-Object -First 1
           if ($null -eq $magick) {
@@ -127,6 +132,17 @@ jobs:
           }
           $magick.Directory.FullName | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
           & $magick.FullName -version
+          # The JBIG2 oracles jpeglib_check runs: pdfimages (Poppler) and mutool (MuPDF). Put each
+          # one's directory on PATH, wherever its package unpacked it.
+          foreach ($tool in @('pdfimages.exe', 'mutool.exe')) {
+            $found = Get-ChildItem -Path "${env:ChocolateyInstall}\lib", "${env:ProgramFiles}" `
+              -Filter $tool -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($null -eq $found) {
+              throw "$tool was not installed"
+            }
+            $found.Directory.FullName | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+            Write-Output "$tool at $($found.FullName)"
+          }
 
       - name: Build library
         working-directory: jpeglib
