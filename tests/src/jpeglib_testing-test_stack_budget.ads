@@ -1,8 +1,13 @@
 with AUnit.Test_Cases;
 
---  The stack a decode needs: every image and coefficient fixture, and every JPEG 2000 fixture, decodes in a
---  task with a small fixed stack. Large records (frame headers, table sets, scan state, codestream headers)
---  live on the heap or are passed by reference, so a caller's task needs no large stack. With the
+--  The stack a decode or encode needs: in a task with a 64 KiB stack, every image fixture decodes through
+--  Decode_Image and Decode_Raw_Components, every coefficient fixture through Decode_Coefficients, every
+--  JBIG2 known-answer case through Read_Page_Info and Decode, and every JPEG 2000 fixture through Decode,
+--  Decode_Tiles, Working_Bytes_Needed, Copy_ICC_Profile, and Read_Reduced_Header with Decode_Wide at up to
+--  two discarded levels; a small image encodes through Encode_Image in every mode and progressive script
+--  for four input formats, and through Encode_Raw_Lossless. Large records (frame headers, table sets, scan
+--  state, codestream headers) live on the heap or are passed by reference, so a caller's task needs no
+--  large stack. The inputs are allocated before each task starts. With the
 --  environment variable JPEGLIB_STACK_PROBE set, each case runs once in a 4 MiB stack instead; built with the
 --  binder switch -u, the run time then reports each case's peak stack use.
 package Jpeglib_Testing.Test_Stack_Budget is

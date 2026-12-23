@@ -2,6 +2,21 @@
 
 ## 0.1.0-dev
 
+- Decoding and encoding need much less stack: every public decode and encode
+  path (JPEG of every process, JBIG2, JPEG 2000) now runs in a task with a
+  64 KiB stack, with a measured peak of at most 40 KiB on x86_64 Linux. A
+  baseline `Decode_Image` needed about 183 KiB, a hierarchical one 344 KiB
+  and a JPEG 2000 decode 73 KiB, so decoding in a task with an ordinary
+  stack could overflow it. Frame, scan, table and progressive state records
+  inside headers and results are now heap values with value semantics
+  (`Jpeglib.Internal.Heap_Values`); working headers, results and JPEG 2000
+  containers and contexts are heap holders (`Heap_Boxes`); input-sized rows,
+  difference rings, residual blocks, codestream headers and tile planes are
+  heap arrays. They are freed on every exit path and, as fixed-size
+  bookkeeping or width-bounded rows, not charged to `Max_Allocation_Bytes`.
+  Results are unchanged. The `stack_budget` tests hold every path to the
+  64 KiB budget, and `lossless_decode_fix.wide_frame_planes_on_heap` now
+  runs in a 64 KiB task instead of 512 KiB.
 - The test-only arithmetic DC/EOB block decoder (`Decode_DC_EOB_Block`, used
   by `Decode_Arithmetic_DC_EOB_Scan`) now takes an end-of-block decision 1
   as the end of the block, as T.81 Figure F.5 codes it and as the main AC

@@ -160,6 +160,53 @@ tests truncate fixtures at every byte, corrupt them deterministically, set
 each limit just below what an image needs and cancel at every call of
 `Continue`; `jpeglib_fuzz` mutates test-encoder codestreams and JP2 files.
 
+## Stack Use
+
+Every public decode and encode path runs in a task with a 64 KiB stack:
+`Decoding.Read_Header`, `Decode_Image`, `Decode_Coefficients` and
+`Decode_Raw_Components` of every process (baseline, progressive, arithmetic,
+lossless, hierarchical and differential frames), `Encoding.Encode_Image` in
+every mode and progressive script for grey, grey + alpha, RGB and CMYK input,
+with and without Huffman optimisation, `Encode_Raw_Lossless`,
+`JBIG2.Read_Page_Info` and `JBIG2.Decode`, and `JPEG2000.Read_Header`,
+`Read_Reduced_Header`, `Decode`, `Decode_Wide`, `Decode_Tiles`,
+`Working_Bytes_Needed` and `Copy_ICC_Profile`. The
+`stack_budget` tests (`Jpeglib_Testing.Test_Stack_Budget`) run each of them on
+every fixture or generated case in a task with a 64 KiB stack, the inputs
+allocated before the task starts; with `JPEGLIB_STACK_PROBE` set and the test
+program bound with `-u`, they report each case's peak instead. On x86_64 Linux
+with GNAT 15.2 the largest peak is 40 KiB (a hierarchical DCT image through
+`Decode_Image`), most decodes need 25 to 32 KiB, encodes at most 25 KiB,
+JBIG2 21 KiB and JPEG 2000 19 KiB, which leaves room for the larger frames of
+other targets. `lossless_decode_fix.wide_frame_planes_on_heap` decodes six
+1024 x 1024 components (1 MiB a plane) in a 64 KiB task.
+
+Records of several kilobytes are not held on the stack. Inside a header or
+result record, a frame's component table, a scan's components, the Huffman
+tables defined and compiled, the quantization tables and those latched for a
+frame, and a progressive frame's approximation state are each a
+`Jpeglib.Internal.Heap_Values` value: a pointer with value semantics
+(assignment copies, finalization frees). Working records a call needs for its
+duration (a header or coefficient result, a JPEG 2000 box container, header
+or view context, an arithmetic scan's statistics and conditioning) are held in
+`Jpeglib.Internal.Heap_Boxes` holders, which allocate when the scope is
+elaborated and free when it is left, by any path. Arrays whose length the
+input chooses (a lossless decoder's rows and difference rings, an encoder's
+residual blocks, a JPEG 2000 codestream header of up to 256 components, a
+tile's planes, coefficients and code-block flags) use
+`Jpeglib.Internal.Heap_Arrays`, `Plane_Heap`, `Lossless_Heap`, `Block_Heap` or
+the codestream's `Header_Holder`.
+
+Allocation policy: these records are fixed-size bookkeeping (bounded by their
+types, not by the input) or rows bounded by the image width and component
+count, like the lossless scan writer's rows above, and are not charged to
+`Max_Allocation_Bytes`; only the image-sized buffers already described above
+are. JPEG 2000 codestream headers and tile planes stay under the decoder's
+existing checks (`Max_Components`, `Max_Working_Bytes`). Running out of heap
+raises `Storage_Error` where running out of stack did; a JPEG 2000 call
+reports it as `Output_Limit_Exceeded`. A heap value copied in an assignment
+reports an allocation failure as `Program_Error` (RM 7.6.1).
+
 ## `Unchecked_Access` Usage
 
 The library-facing tests and command-line tools use `Unchecked_Access` only to
