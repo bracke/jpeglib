@@ -1,7 +1,9 @@
 with Jpeglib.Internal.Frames;
 with Jpeglib.Streams;
 
+--  @summary
 --  Component upsampling: a decoded component plane to the picture's rows.
+--  @description
 --  The fancy method is libjpeg's default (jdsample.c): a triangle filter for
 --  a component sampled at half the picture's horizontal rate (h2v1), at
 --  half both rates (h2v2) or at half the vertical rate (h1v2), each output
@@ -10,12 +12,27 @@ with Jpeglib.Streams;
 package Jpeglib.Internal.Upsampling is
    pragma Preelaborate;
 
+   --  The upsampling method a caller asks for.
+   --  @enum Fancy libjpeg's triangle filter where the ratio allows it, replication otherwise.
+   --  @enum Replicate Repeat each sample.
    type Method is (Fancy, Replicate);
 
    --  The filter a component's rows are upsampled with.
+   --  @enum Copy The component is sampled at the picture's rate; samples are copied.
+   --  @enum Fancy_H2V1 Triangle filter across, for a component at half the horizontal rate.
+   --  @enum Fancy_H2V2 Triangle filter across and down, for a component at half both rates.
+   --  @enum Fancy_H1V2 Triangle filter down, for a component at half the vertical rate.
+   --  @enum Replicate_Samples Each sample is repeated to cover the picture positions it maps to.
    type Kernel is (Copy, Fancy_H2V1, Fancy_H2V2, Fancy_H1V2, Replicate_Samples);
 
    --  How one component's plane maps onto the picture.
+   --  @field Plane_Width Samples in a plane row (at least 1).
+   --  @field Plane_Height Rows in the plane (at least 1).
+   --  @field Horizontal_Sampling The component's horizontal sampling factor.
+   --  @field Vertical_Sampling The component's vertical sampling factor.
+   --  @field Maximum_Horizontal The largest horizontal sampling factor of the frame.
+   --  @field Maximum_Vertical The largest vertical sampling factor of the frame.
+   --  @field Filter The filter Upsample_Row applies.
    type Component_Geometry is record
       Plane_Width : Positive := 1;
       Plane_Height : Positive := 1;

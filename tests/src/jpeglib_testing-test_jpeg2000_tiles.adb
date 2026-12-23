@@ -527,8 +527,8 @@ package body Jpeglib_Testing.Test_JPEG2000_Tiles is
    --  exceed the bounds.
    procedure Test_Bounds (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
-      procedure Inverse_53 is new WT.Inverse_53 (Int64, WT.Int64_Plane);
-      procedure Inverse_97 is new WT.Inverse_97 (Long_Float, WT.Real_Plane);
+      package Filter_53 is new WT.Filter_53 (Int64, WT.Int64_Plane);
+      package Filter_97 is new WT.Filter_97 (Long_Float, WT.Real_Plane);
       S : Jpeglib.Internal.J2K.Session;
       --  8-bit samples, 2 guard bits, 5 levels: Mb 9 for LL, 11 above (E-2).
       Ordinary : constant JT.Bit_Count_Array := [9, 11, 11, 11, 11, 11];
@@ -571,8 +571,8 @@ package body Jpeglib_Testing.Test_JPEG2000_Tiles is
                                    else Next mod (2 * Max + 1) - Max);
                      Real (K) := Long_Float (Plane (K));
                   end loop;
-                  Inverse_53 (S, Plane, Width, Extents, Line);
-                  Inverse_97 (S, Real, Width, Extents, Real_Line);
+                  Filter_53.Inverse (S, Plane, Width, Extents, Line);
+                  Filter_97.Inverse (S, Real, Width, Extents, Real_Line);
                   for K in Plane'Range loop
                      Assert (abs Plane (K) <= Bound,
                              "5/3 bound, levels" & Levels'Image & " bits" & Bits'Image & " trial" & Trial'Image

@@ -1,9 +1,11 @@
 with Ada.Command_Line;
 with Ada.Directories;
+with Ada.Strings.Fixed;
 with Ada.Text_IO;
 
 with Jpeglib_Tools;
 with Project_Tools.Files;
+with Project_Tools.Processes;
 with Project_Tools.Release_Checks;
 
 procedure Jpeglib_Docs is
@@ -29,6 +31,68 @@ procedure Jpeglib_Docs is
             "jpeglib_docs: " & Path & " does not mention " & Text);
       end if;
    end Require_Text;
+
+   --  GNATdoc over every specification of the library: no warning and no error may remain. Lines that start
+   --  with "<" are gnatdoc's debug dumps of a construct; they report nothing.
+   procedure Require_GNATdoc_Clean is
+      package P renames Project_Tools.Processes;
+      Alr    : constant String := P.Locate_Command ("alr");
+      Status : aliased Integer := -1;
+      Bad    : Natural := 0;
+   begin
+      if Alr = "" then
+         Errors := Errors + 1;
+         Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error, "jpeglib_docs: alr not found for GNATdoc");
+         return;
+      end if;
+      Project_Tools.Files.Delete_Tree (Project_Tools.Files.Join (Root, "obj/gnatdoc"));
+      Ada.Directories.Set_Directory (Root);
+      declare
+         Output : constant String :=
+           P.Command_Output
+             (Alr,
+              P.Arguments
+                ([P.Argument ("-n"), P.Argument ("exec"), P.Argument ("--"), P.Argument ("gnatdoc"),
+                  P.Argument ("-P"), P.Argument ("jpeglib.gpr"), P.Argument ("--style"), P.Argument ("leading"),
+                  P.Argument ("--generate"), P.Argument ("private"), P.Argument ("--backend"),
+                  P.Argument ("html"), P.Argument ("--warnings"), P.Argument ("-O"),
+                  P.Argument ("obj/gnatdoc")]),
+              Status => Status'Access, Err_To_Out => True);
+         First : Positive := Output'First;
+      begin
+         while First <= Output'Last loop
+            declare
+               Last : Natural := Ada.Strings.Fixed.Index (Output (First .. Output'Last), [ASCII.LF]);
+            begin
+               if Last = 0 then
+                  Last := Output'Last + 1;
+               end if;
+               declare
+                  Line : constant String := Output (First .. Last - 1);
+               begin
+                  if not (Line'Length > 0 and then Line (Line'First) = '<')
+                    and then (Ada.Strings.Fixed.Index (Line, ": warning:") > 0
+                              or else Ada.Strings.Fixed.Index (Line, ": error:") > 0
+                              or else Ada.Strings.Fixed.Index (Line, "internal error") > 0)
+                  then
+                     Bad := Bad + 1;
+                     if Bad <= 20 then
+                        Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error, "jpeglib_docs: gnatdoc: " & Line);
+                     end if;
+                  end if;
+               end;
+               First := Last + 1;
+            end;
+         end loop;
+      end;
+      if Status /= 0 or else Bad > 0 then
+         Errors := Errors + 1;
+         Ada.Text_IO.Put_Line
+           (Ada.Text_IO.Standard_Error,
+            "jpeglib_docs: GNATdoc exit" & Integer'Image (Status) & "," & Natural'Image (Bad)
+            & " warning(s) or error(s)");
+      end if;
+   end Require_GNATdoc_Clean;
 
    Stale : constant String :=
      (if Root = "" then "" else Project_Tools.Release_Checks.Stale_Doc_Scaffolding (Root));
@@ -196,6 +260,8 @@ begin
    Require_Text ("docs/implementation_plan.md", "Photoshop APP13");
    Require_Text ("docs/invariants.md", "foundation.encoder.encode_rgb_roundtrip");
    Require_Text ("docs/coefficient_decoding.md", "Jpeglib.Capabilities.Coefficients");
+
+   Require_GNATdoc_Clean;
 
    if Stale /= "" then
       Errors := Errors + 1;

@@ -571,6 +571,8 @@ private
    --  The decoder's state behind a view, defined in the body.
    type View_State;
 
+   --  A decoded tile, valid only during the Sink call that receives it.
+   --  @field State The decoder's state for the tile being delivered.
    type Tile_View (State : not null access constant View_State) is limited null record;
 
 end Jpeglib.JPEG2000;

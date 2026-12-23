@@ -2,102 +2,129 @@ with Jpeglib.Internal.Segments;
 with Jpeglib.Internal.Bit_Streams;
 with Jpeglib.Results;
 
+--  @summary
+--  JPEG Huffman tables: the DHT parser, the Annex K tables, optimized tables, decoding and encoding.
 package Jpeglib.Internal.Huffman is
    pragma Preelaborate;
 
+   --  The table class (Tc).
+   --  @enum DC A DC (or lossless) table, Tc 0.
+   --  @enum AC An AC table, Tc 1.
    type Huffman_Class is (DC, AC);
+   --  A code length in bits.
    type Code_Length is range 1 .. 16;
+   --  A number of symbols in a table.
    type Symbol_Count is range 0 .. 256;
+   --  A position in a table's symbol list, from 1.
    type Symbol_Index is range 1 .. 256;
+   --  The symbols of a table in code order (HUFFVAL).
    type Symbol_Array is array (Symbol_Index) of Byte;
+   --  The number of codes of each length (BITS).
    type Length_Counts is array (Code_Length) of Symbol_Count;
+   --  How often a symbol occurs.
    type Symbol_Frequency is range 0 .. Long_Long_Integer'Last;
+   --  The frequency of every symbol.
    type Symbol_Frequencies is array (Byte) of Symbol_Frequency;
 
+   --  A table as DHT defines it: the code counts per length and the symbols.
    type Huffman_Definition is private;
+   --  A table ready for decoding and encoding.
    type Compiled_Huffman is private;
+   --  The tables defined so far in a decode.
    type Huffman_State is private;
 
-   --  Has table.
-   --  @param State See package contract for this parameter.
-   --  @param Class See package contract for this parameter.
-   --  @param Index See package contract for this parameter.
-   --  @return Operation result.
+   --  Whether a DHT segment has defined a table.
+   --  @param State The defined tables.
+   --  @param Class The table class.
+   --  @param Index The table destination (Th).
+   --  @return True once a table has been defined there.
    function Has_Table
      (State : Huffman_State;
       Class : Huffman_Class;
       Index : Huffman_Table_Index) return Boolean;
 
-   --  Definition.
-   --  @param State See package contract for this parameter.
-   --  @param Class See package contract for this parameter.
-   --  @param Index See package contract for this parameter.
-   --  @return Operation result.
+   --  A defined table.
+   --  @param State The defined tables.
+   --  @param Class The table class.
+   --  @param Index The table destination (Th).
+   --  @return The most recently defined table there.
    function Definition
      (State : Huffman_State;
       Class : Huffman_Class;
       Index : Huffman_Table_Index) return Huffman_Definition
      with Pre => Has_Table (State, Class, Index);
 
-   --  Counts.
-   --  @param Definition See package contract for this parameter.
-   --  @return Operation result.
+   --  The number of codes of each length.
+   --  @param Definition The table.
+   --  @return BITS.
    function Counts (Definition : Huffman_Definition) return Length_Counts;
-   --  Symbol total.
-   --  @param Definition See package contract for this parameter.
-   --  @return Operation result.
+   --  The number of symbols.
+   --  @param Definition The table.
+   --  @return The sum of the code counts.
    function Symbol_Total (Definition : Huffman_Definition) return Symbol_Count;
-   --  Symbol.
-   --  @param Definition See package contract for this parameter.
-   --  @param Index See package contract for this parameter.
-   --  @return Operation result.
+   --  One symbol in code order.
+   --  @param Definition The table.
+   --  @param Index The position, 1 .. Symbol_Total (Definition).
+   --  @return The symbol.
    function Symbol (Definition : Huffman_Definition; Index : Symbol_Index) return Byte
      with Pre => Natural (Index) <= Natural (Symbol_Total (Definition));
 
-   --  Standard luminance dc.
-   --  @return Operation result.
+   --  The luminance DC table of ITU-T T.81 Table K.3.
+   --  @return The table.
    function Standard_Luminance_DC return Huffman_Definition;
-   --  Standard luminance ac.
-   --  @return Operation result.
+   --  The luminance AC table of ITU-T T.81 Table K.5.
+   --  @return The table.
    function Standard_Luminance_AC return Huffman_Definition;
-   --  Standard chrominance dc.
-   --  @return Operation result.
+   --  The chrominance DC table of ITU-T T.81 Table K.4.
+   --  @return The table.
    function Standard_Chrominance_DC return Huffman_Definition;
-   --  Standard chrominance ac.
-   --  @return Operation result.
+   --  The chrominance AC table of ITU-T T.81 Table K.6.
+   --  @return The table.
    function Standard_Chrominance_AC return Huffman_Definition;
-   --  Optimized definition.
-   --  @param Frequencies See package contract for this parameter.
-   --  @return Operation result.
+   --  A Huffman code built from symbol frequencies, for an encoder's optimized tables.
+   --  @param Frequencies How often each symbol occurs; symbols of frequency 0 get no code, except that a code
+   --  always has at least two symbols (padded with unused ones).
+   --  @return The table; when a code would exceed 16 bits, every symbol gets the same, shortest sufficient
+   --  length instead.
    function Optimized_Definition (Frequencies : Symbol_Frequencies) return Huffman_Definition;
 
-   --  Parse dht.
-   --  @param State See package contract for this parameter.
-   --  @param Segment See package contract for this parameter.
-   --  @return Operation result.
+   --  Parses every table of a DHT segment payload and stores each in State as it is read.
+   --  @param State The defined tables; tables read before a failure stay defined.
+   --  @param Segment The DHT segment, read to its end on success.
+   --  @return Success, Huffman_Invalid_Definition for a class above 1, a destination above 3, more than 256
+   --  symbols, no symbols or code counts no prefix code can have, or the failure of reading the segment.
    function Parse_DHT
      (State : in out Huffman_State;
       Segment : in out Segments.Segment_Reader) return Results.Result;
 
+   --  A compiled table, or the reason there is none.
+   --  @field Outcome Success, or Huffman_Invalid_Definition.
+   --  @field Table The compiled table; empty on failure.
    type Compile_Result is record
       Outcome : Results.Result := Results.Success;
       Table : Compiled_Huffman;
    end record;
 
+   --  One symbol decoded, or the reason there is none.
+   --  @field Outcome Success, or the failure Bit_Streams reports.
+   --  @field Source The source offset of the byte holding the code's last bit, or where the read failed.
+   --  @field Symbol The symbol; 0 on failure.
    type Decode_Result is record
       Outcome : Results.Result := Results.Success;
       Source : Source_Offset := 0;
       Symbol : Byte := 0;
    end record;
 
-   --  Compile.
-   --  @param Definition See package contract for this parameter.
-   --  @return Operation result.
+   --  Assigns the canonical codes (T.81 Annex C) and builds the lookahead table.
+   --  @param Definition The table.
+   --  @return The compiled table, or Huffman_Invalid_Definition for a table without symbols or whose counts
+   --  overflow a code length.
    function Compile (Definition : Huffman_Definition) return Compile_Result;
-   --  Decode.
-   --  @param Table See package contract for this parameter.
-   --  @param Bits See package contract for this parameter.
-   --  @return Operation result.
+   --  Decodes one symbol.
+   --  @param Table The compiled table.
+   --  @param Bits The bit reader.
+   --  @return The symbol, or the failure: the bit reader's, or Huffman_Invalid_Definition for a code of
+   --  sixteen bits no entry has.
    function Decode
      (Table : Compiled_Huffman;
       Bits : in out Bit_Streams.Bit_Reader) return Decode_Result;
@@ -113,37 +140,55 @@ package Jpeglib.Internal.Huffman is
       Symbol : out Byte;
       Status : out Bit_Streams.Read_Status)
    with Inline;
-   --  Encode.
-   --  @param Table See package contract for this parameter.
-   --  @param Bits See package contract for this parameter.
-   --  @param Symbol See package contract for this parameter.
-   --  @return Operation result.
+   --  Writes the code of a symbol.
+   --  @param Table The compiled table.
+   --  @param Bits The bit writer.
+   --  @param Symbol The symbol.
+   --  @return Success, Huffman_Invalid_Definition when the table has no code for Symbol, or the writer's
+   --  failure.
    function Encode
      (Table : Compiled_Huffman;
       Bits : in out Bit_Streams.Bit_Writer;
       Symbol : Byte) return Results.Result;
 
 private
+   --  A code value, right-aligned.
    type Huffman_Code is range 0 .. 65_535;
 
+   --  A table as DHT defines it.
+   --  @field Lengths The number of codes of each length (BITS).
+   --  @field Symbols The symbols in code order (HUFFVAL); the first Total are used.
+   --  @field Total The number of symbols.
    type Huffman_Definition is record
       Lengths : Length_Counts := [others => 0];
       Symbols : Symbol_Array := [others => 0];
       Total : Symbol_Count := 0;
    end record;
 
+   --  One code of a compiled table.
+   --  @field Length The code length in bits.
+   --  @field Code The code value.
+   --  @field Symbol The symbol it codes.
    type Compiled_Entry is record
       Length : Code_Length := Code_Length'First;
       Code : Huffman_Code := 0;
       Symbol : Byte := 0;
    end record;
 
+   --  The codes of a compiled table in code order.
    type Compiled_Entries is array (Symbol_Index) of Compiled_Entry;
 
+   --  A value for each code length.
    type Per_Length is array (Code_Length) of Natural;
 
    --  Canonical codes of one length are consecutive and their entries adjacent, so a code is found from its
    --  length's first code, first entry and count without searching.
+   --  @field Entries The codes in code order; the first Total are used.
+   --  @field Total The number of codes.
+   --  @field First_Code The first code of each length.
+   --  @field First_Position The position in Entries of the first code of each length.
+   --  @field Count The number of codes of each length.
+   --  @field Fast The lookahead table the fast decoder uses.
    type Compiled_Huffman is record
       Entries : Compiled_Entries := [others => (others => <>)];
       Total : Symbol_Count := 0;
@@ -153,11 +198,18 @@ private
       Fast : Bit_Streams.Lookahead_Table;
    end record;
 
+   --  Whether each destination of one class is defined.
    type Presence_By_Index is array (Huffman_Table_Index) of Boolean;
+   --  The table at each destination of one class.
    type Definition_By_Index is array (Huffman_Table_Index) of Huffman_Definition;
+   --  Presence per class and destination.
    type Presence_By_Class is array (Huffman_Class) of Presence_By_Index;
+   --  The tables per class and destination.
    type Definition_By_Class is array (Huffman_Class) of Definition_By_Index;
 
+   --  The defined tables.
+   --  @field Present Whether each class and destination has been defined.
+   --  @field Tables Each class and destination's table; empty until defined.
    type Huffman_State is record
       Present : Presence_By_Class := [others => [others => False]];
       Tables : Definition_By_Class := [others => [others => (others => <>)]];

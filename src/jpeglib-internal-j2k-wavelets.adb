@@ -92,37 +92,41 @@ package body Jpeglib.Internal.J2K.Wavelets is
       end loop;
    end Synthesize;
 
-   procedure Inverse_53
-     (S : in out Session; Plane : in out Plane_Type; Stride : Int64; Levels : Extent_Array;
-      Line : in out Plane_Type)
-   is
-      --  F.3.8.1, equations (F-5) and (F-6), with floor division, in 64-bit
-      --  arithmetic.
-      procedure Lift (Line : in out Plane_Type; B, N, I0 : Int64) is
-         Lo : constant Int64 := B;
-         Hi : constant Int64 := B + N + 2 * Margin - 1;
-         --  Canvas coordinate parity of Line (P).
-         function Even (P : Int64) return Boolean is ((I0 + (P - B - Margin)) mod 2 = 0);
+   package body Filter_53 is
+
+      procedure Inverse
+        (S : in out Session; Plane : in out Plane_Type; Stride : Int64; Levels : Extent_Array;
+         Line : in out Plane_Type)
+      is
+         --  F.3.8.1, equations (F-5) and (F-6), with floor division, in 64-bit
+         --  arithmetic.
+         procedure Lift (Line : in out Plane_Type; B, N, I0 : Int64) is
+            Lo : constant Int64 := B;
+            Hi : constant Int64 := B + N + 2 * Margin - 1;
+            --  Canvas coordinate parity of Line (P).
+            function Even (P : Int64) return Boolean is ((I0 + (P - B - Margin)) mod 2 = 0);
+         begin
+            for P in Lo + 1 .. Hi - 1 loop
+               if Even (P) then
+                  Line (P) :=
+                    Element (Int64 (Line (P)) - Floor_Div (Int64 (Line (P - 1)) + Int64 (Line (P + 1)) + 2, 4));
+               end if;
+            end loop;
+            for P in Lo + 2 .. Hi - 2 loop
+               if not Even (P) then
+                  Line (P) := Element (Int64 (Line (P)) + Floor_Div (Int64 (Line (P - 1)) + Int64 (Line (P + 1)), 2));
+               end if;
+            end loop;
+         end Lift;
+
+         function Lone (Value : Element; Odd : Boolean) return Element is (if Odd then Value / 2 else Value);
+
+         procedure Run is new Synthesize (Element, Plane_Type, Lift, Lone);
       begin
-         for P in Lo + 1 .. Hi - 1 loop
-            if Even (P) then
-               Line (P) :=
-                 Element (Int64 (Line (P)) - Floor_Div (Int64 (Line (P - 1)) + Int64 (Line (P + 1)) + 2, 4));
-            end if;
-         end loop;
-         for P in Lo + 2 .. Hi - 2 loop
-            if not Even (P) then
-               Line (P) := Element (Int64 (Line (P)) + Floor_Div (Int64 (Line (P - 1)) + Int64 (Line (P + 1)), 2));
-            end if;
-         end loop;
-      end Lift;
+         Run (S, Plane, Stride, Levels, Line);
+      end Inverse;
 
-      function Lone (Value : Element; Odd : Boolean) return Element is (if Odd then Value / 2 else Value);
-
-      procedure Run is new Synthesize (Element, Plane_Type, Lift, Lone);
-   begin
-      Run (S, Plane, Stride, Levels, Line);
-   end Inverse_53;
+   end Filter_53;
 
    Alpha_Step : constant := -1.586_134_342_059_924;
    Beta_Step  : constant := -0.052_980_118_572_961;
@@ -130,46 +134,50 @@ package body Jpeglib.Internal.J2K.Wavelets is
    Delta_Step : constant := 0.443_506_852_043_971;
    Scale : constant := 1.230_174_104_914_001;
 
-   procedure Inverse_97
-     (S : in out Session; Plane : in out Plane_Type; Stride : Int64; Levels : Extent_Array;
-      Line : in out Plane_Type)
-   is
-      --  F.3.8.2, steps 1 to 6, in the element type's arithmetic.
-      procedure Lift (Line : in out Plane_Type; B, N, I0 : Int64) is
-         Lo : constant Int64 := B;
-         Hi : constant Int64 := B + N + 2 * Margin - 1;
-         function Even (P : Int64) return Boolean is ((I0 + (P - B - Margin)) mod 2 = 0);
+   package body Filter_97 is
+
+      procedure Inverse
+        (S : in out Session; Plane : in out Plane_Type; Stride : Int64; Levels : Extent_Array;
+         Line : in out Plane_Type)
+      is
+         --  F.3.8.2, steps 1 to 6, in the element type's arithmetic.
+         procedure Lift (Line : in out Plane_Type; B, N, I0 : Int64) is
+            Lo : constant Int64 := B;
+            Hi : constant Int64 := B + N + 2 * Margin - 1;
+            function Even (P : Int64) return Boolean is ((I0 + (P - B - Margin)) mod 2 = 0);
+         begin
+            for P in Lo .. Hi loop
+               Line (P) := (if Even (P) then Line (P) * Scale else Line (P) / Scale);
+            end loop;
+            for P in Lo + 1 .. Hi - 1 loop
+               if Even (P) then
+                  Line (P) := Line (P) - Delta_Step * (Line (P - 1) + Line (P + 1));
+               end if;
+            end loop;
+            for P in Lo + 2 .. Hi - 2 loop
+               if not Even (P) then
+                  Line (P) := Line (P) - Gamma_Step * (Line (P - 1) + Line (P + 1));
+               end if;
+            end loop;
+            for P in Lo + 3 .. Hi - 3 loop
+               if Even (P) then
+                  Line (P) := Line (P) - Beta_Step * (Line (P - 1) + Line (P + 1));
+               end if;
+            end loop;
+            for P in Lo + 4 .. Hi - 4 loop
+               if not Even (P) then
+                  Line (P) := Line (P) - Alpha_Step * (Line (P - 1) + Line (P + 1));
+               end if;
+            end loop;
+         end Lift;
+
+         function Lone (Value : Element; Odd : Boolean) return Element is (if Odd then Value / 2.0 else Value);
+
+         procedure Run is new Synthesize (Element, Plane_Type, Lift, Lone);
       begin
-         for P in Lo .. Hi loop
-            Line (P) := (if Even (P) then Line (P) * Scale else Line (P) / Scale);
-         end loop;
-         for P in Lo + 1 .. Hi - 1 loop
-            if Even (P) then
-               Line (P) := Line (P) - Delta_Step * (Line (P - 1) + Line (P + 1));
-            end if;
-         end loop;
-         for P in Lo + 2 .. Hi - 2 loop
-            if not Even (P) then
-               Line (P) := Line (P) - Gamma_Step * (Line (P - 1) + Line (P + 1));
-            end if;
-         end loop;
-         for P in Lo + 3 .. Hi - 3 loop
-            if Even (P) then
-               Line (P) := Line (P) - Beta_Step * (Line (P - 1) + Line (P + 1));
-            end if;
-         end loop;
-         for P in Lo + 4 .. Hi - 4 loop
-            if not Even (P) then
-               Line (P) := Line (P) - Alpha_Step * (Line (P - 1) + Line (P + 1));
-            end if;
-         end loop;
-      end Lift;
+         Run (S, Plane, Stride, Levels, Line);
+      end Inverse;
 
-      function Lone (Value : Element; Odd : Boolean) return Element is (if Odd then Value / 2.0 else Value);
-
-      procedure Run is new Synthesize (Element, Plane_Type, Lift, Lone);
-   begin
-      Run (S, Plane, Stride, Levels, Line);
-   end Inverse_97;
+   end Filter_97;
 
 end Jpeglib.Internal.J2K.Wavelets;

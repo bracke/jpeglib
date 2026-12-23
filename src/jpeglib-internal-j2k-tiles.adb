@@ -265,10 +265,18 @@ package body Jpeglib.Internal.J2K.Tiles is
       end case;
    end Value;
 
-   procedure Inverse_53_32 is new WT.Inverse_53 (Interfaces.Integer_32, WT.Int32_Plane);
-   procedure Inverse_53_64 is new WT.Inverse_53 (Int64, WT.Int64_Plane);
-   procedure Inverse_97_32 is new WT.Inverse_97 (Float, WT.Real32_Plane);
-   procedure Inverse_97_64 is new WT.Inverse_97 (Long_Float, WT.Real_Plane);
+   package Filter_53_32 is new WT.Filter_53 (Interfaces.Integer_32, WT.Int32_Plane);
+   package Filter_53_64 is new WT.Filter_53 (Int64, WT.Int64_Plane);
+   package Filter_97_32 is new WT.Filter_97 (Float, WT.Real32_Plane);
+   package Filter_97_64 is new WT.Filter_97 (Long_Float, WT.Real_Plane);
+   procedure Inverse_53_32 (S : in out Session; Plane : in out WT.Int32_Plane; Stride : Int64;
+                            Levels : WT.Extent_Array; Line : in out WT.Int32_Plane) renames Filter_53_32.Inverse;
+   procedure Inverse_53_64 (S : in out Session; Plane : in out WT.Int64_Plane; Stride : Int64;
+                            Levels : WT.Extent_Array; Line : in out WT.Int64_Plane) renames Filter_53_64.Inverse;
+   procedure Inverse_97_32 (S : in out Session; Plane : in out WT.Real32_Plane; Stride : Int64;
+                            Levels : WT.Extent_Array; Line : in out WT.Real32_Plane) renames Filter_97_32.Inverse;
+   procedure Inverse_97_64 (S : in out Session; Plane : in out WT.Real_Plane; Stride : Int64;
+                            Levels : WT.Extent_Array; Line : in out WT.Real_Plane) renames Filter_97_64.Inverse;
 
    procedure Decode_Tile
      (S            : in out Session;

@@ -2,6 +2,16 @@
 
 ## 0.1.0-dev
 
+- Documentation: every specification now carries complete GNATdoc
+  comments (GNATdoc 25 `--style leading --generate private` reports no
+  warning, from 1,735 before), and placeholder comments were replaced with
+  descriptions taken from the bodies. `jpeglib_docs`, and so
+  `jpeglib_check`, now fails on any GNATdoc warning or error. To let
+  GNATdoc document their generic formals, the inverse wavelets are now
+  generic packages `Filter_53` and `Filter_97` with a procedure `Inverse`;
+  the filter code is unchanged. Comments now state plainly where an option
+  or limit is not read (for example `Decoding.Options.Strictness` and
+  several `Limit_Set` fields).
 - JPEG 2000 working memory and tile output. Each tile-component plane is
   now held in 32-bit elements when the codestream's parameters prove its
   values fit: 5/3 planes are Integer_32 when a bound derived from the bands'
