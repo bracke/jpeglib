@@ -1,3 +1,5 @@
+with Ada.Exceptions;
+with Ada.Strings.Unbounded;
 with Ada.Unchecked_Deallocation;
 with AUnit.Assertions;
 with Jpeglib.Coefficients;
@@ -496,8 +498,10 @@ package body Jpeglib_Testing.Test_Lossless_Decode_Fixes is
    --  Decode_Image of a lossless frame of more than four components (Max_Components raised) allocated each
    --  byte plane with an aggregate allocator; they are allocated and cleared on the heap, and charged to
    --  Max_Allocation_Bytes with the samples (five bytes a sample here). Six 1024 x 1024 components decode in a
-   --  task with a 256 KiB stack, their first four the RGBA output; for 64 x 64, 6 x 4096 x 5 bytes are enough
-   --  and one less fails with Output_Limit_Exceeded.
+   --  task with a 512 KiB stack, their first four the RGBA output; for 64 x 64, 6 x 4096 x 5 bytes are enough
+   --  and one less fails with Output_Limit_Exceeded. One plane (1 MiB) is larger than that stack, so a plane
+   --  on the stack overflows it. The decode itself needs between 224 and 256 KiB on x86_64 Linux (its frames
+   --  hold header and table records), and more on Windows, so 256 KiB was too tight there.
    procedure Wide_Frame_Planes_On_Heap (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
       Side : constant := 1_024;
@@ -507,24 +511,28 @@ package body Jpeglib_Testing.Test_Lossless_Decode_Fixes is
       Pixels : Bytes_Access;
       Outcome : Jpeglib.Results.Result;
       Raised : Boolean := False;
+      Message : Ada.Strings.Unbounded.Unbounded_String;
    begin
       for Index in Planes'Range loop
          Planes (Index) := Noise (Side * Side, 8, 60 + Index);
       end loop;
       Stream := Lossless_Stream (8, Side, Side, Planes);
       declare
-         task Worker with Storage_Size => 256 * 1_024;
+         task Worker with Storage_Size => 512 * 1_024;
          task body Worker is
          begin
             Decode_Image (Stream, Side, Side, Img.RGBA_32, Outcome, Pixels, Six);
          exception
-            when others =>
+            when Error : others =>
                Raised := True;
+               Message := Ada.Strings.Unbounded.To_Unbounded_String
+                 (Ada.Exceptions.Exception_Information (Error));
          end Worker;
       begin
          null;
       end;
-      Assert (not Raised, "six components in a task with a 256 KiB stack raised (stack overflow)");
+      Assert (not Raised, "six components in a task with a 512 KiB stack raised: "
+              & Ada.Strings.Unbounded.To_String (Message));
       Assert (Jpeglib.Results.Succeeded (Outcome), "Decode_Image failed: " & Code (Outcome)'Image);
       for Pixel in 0 .. Side * Side - 1 loop
          for Channel in 1 .. 4 loop
