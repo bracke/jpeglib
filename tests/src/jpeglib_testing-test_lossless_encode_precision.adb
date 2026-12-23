@@ -577,6 +577,93 @@ package body Jpeglib_Testing.Test_Lossless_Encode_Precision is
       end;
    end Out_Of_Range_Samples_Refused;
 
+   --  The lossless scan writer kept its two rows of differences on the stack, components x width x 4 bytes
+   --  each: 1 MiB each for 65535 columns of four components. A 65535 x 2 image of four components encodes,
+   --  Huffman and arithmetic, through Encode_Raw_Lossless and (8-bit CMYK) Encode_Image, in a task with a
+   --  256 KiB stack, and decodes to its samples.
+   procedure Wide_Rows_On_Heap (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      Width : constant := 65_535;
+      Height : constant := 2;
+      Planes : Plane_List (1 .. 4);
+      CMYK : Bytes_Access := new Bytes (1 .. Width * Height * 4);
+   begin
+      for Index in Planes'Range loop
+         Planes (Index) := Noise (Width * Height, 8, 40 + Index);
+      end loop;
+      for Pixel in 0 .. Width * Height - 1 loop
+         for Index in Planes'Range loop
+            CMYK (Pixel * 4 + Index) := Jpeglib.Byte (Planes (Index) (Pixel));
+         end loop;
+      end loop;
+
+      for Kind in Coding loop
+         for Through_Image in Boolean loop
+            declare
+               Label : constant String := Kind'Image & (if Through_Image then " Encode_Image" else " raw");
+               Stream : Bytes_Access;
+               Outcome : Jpeglib.Results.Result := Jpeglib.Results.Success;
+               State : JE.Encoder_State;
+               Raised : Boolean := False;
+               Decoded : Plane_List (1 .. 4);
+               Info : JD.Image_Info;
+            begin
+               declare
+                  task Worker with Storage_Size => 256 * 1_024;
+                  task body Worker is
+                  begin
+                     if Through_Image then
+                        declare
+                           Storage : Bytes_Access := new Bytes (1 .. Width * Height * 8 + 65_536);
+                           Target : aliased Jpeglib.Streams.Fixed_Buffer_Destination;
+                           Coder : JE.Encoder;
+                        begin
+                           Jpeglib.Streams.Open (Target, Storage);
+                           JE.Initialize (Coder, Target'Access, (Mode => Mode_Of (Kind), others => <>));
+                           Outcome :=
+                             JE.Encode_Image
+                               (Coder,
+                                (Descriptor =>
+                                   (Width => Width, Height => Height, Format => Jpeglib.Images.CMYK_32,
+                                    Stride => Jpeglib.Row_Stride (Width * 4),
+                                    Accessible_Bytes => Jpeglib.Byte_Count (CMYK'Length)),
+                                 Storage => CMYK));
+                           State := JE.State (Coder);
+                           Stream := new Bytes (1 .. Natural (Jpeglib.Streams.Offset (Target)));
+                           Stream.all := Storage (Stream'Range);
+                           Free (Storage);
+                        end;
+                     else
+                        Encode (Planes, Width, Height, 8, Kind, Outcome, Stream, State);
+                     end if;
+                  exception
+                     when others =>
+                        Raised := True;
+                  end Worker;
+               begin
+                  null;
+               end;
+               Assert (not Raised, Label & ": encoding in a task with a 256 KiB stack raised (stack overflow)");
+               Assert (Jpeglib.Results.Succeeded (Outcome), Label & ": encode failed: " & Code (Outcome)'Image);
+               Assert (State = JE.Completed, Label & ": encoder not Completed");
+               Decode_Raw (Stream, Width, Height, Outcome, Info, Decoded);
+               Assert (Jpeglib.Results.Succeeded (Outcome), Label & ": decode failed: " & Code (Outcome)'Image);
+               for Index in Planes'Range loop
+                  for Sample in Planes (Index)'Range loop
+                     if Decoded (Index) (Sample) /= Planes (Index) (Sample) then
+                        Assert (False, Label & ": component" & Index'Image & " sample" & Sample'Image & " differs");
+                     end if;
+                  end loop;
+               end loop;
+               Free (Decoded);
+               Free (Stream);
+            end;
+         end loop;
+      end loop;
+      Free (Planes);
+      Free (CMYK);
+   end Wide_Rows_On_Heap;
+
    overriding procedure Register_Tests (T : in out Test) is
       use AUnit.Test_Cases.Registration;
    begin
@@ -588,5 +675,6 @@ package body Jpeglib_Testing.Test_Lossless_Encode_Precision is
          "lossless_encode_precision.difference_32768_without_extra_bits");
       Register_Routine
         (T, Out_Of_Range_Samples_Refused'Access, "lossless_encode_precision.out_of_range_samples_refused");
+      Register_Routine (T, Wide_Rows_On_Heap'Access, "lossless_encode_precision.wide_rows_on_heap");
    end Register_Tests;
 end Jpeglib_Testing.Test_Lossless_Encode_Precision;

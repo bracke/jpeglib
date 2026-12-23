@@ -98,11 +98,21 @@ package Jpeglib.Internal.Decoder_Continuations is
    --  @return The sum, over the components, of Width x Height x the bytes of an Integer.
    function Plane_Bytes (Item : Reconstruction) return Byte_Count;
 
+   --  Whether every component of a frame was latched with a quantization table at its scans
+   --  (Quantization.Has_Component_Table), as dequantizing it needs.
+   --  @param Frame The frame.
+   --  @param Tables The tables its components were latched with.
+   --  @return Success, or Table_Invalid_Definition with the first component without a table and its
+   --  destination Tqi as detail.
+   function Missing_Table
+     (Frame : Frames.Frame;
+      Tables : Quantization.Frame_Tables) return Results.Result;
+
    --  Sets Item to the reconstruction of a non-differential DCT frame: the inverse DCT of every block,
    --  level-shifted and clamped (T.81 A.3.1), at the samples it covers inside its component.
    --  @param Item The reconstruction.
    --  @param Frame The frame.
-   --  @param Quantization_State The quantization tables the frame's components select.
+   --  @param Frame_Tables The quantization tables the frame's components were latched with at their scans.
    --  @param Blocks The frame's quantized coefficients, as the coefficient decoders store them.
    --  @param Separate_Order True when the blocks are stored component by component, in raster order of
    --  each component (a progressive frame, or a frame whose first scan has one component).
@@ -115,7 +125,7 @@ package Jpeglib.Internal.Decoder_Continuations is
    function Set_From_Blocks
      (Item : in out Reconstruction;
       Frame : Frames.Frame;
-      Quantization_State : Quantization.Quantization_State;
+      Frame_Tables : Quantization.Frame_Tables;
       Blocks : Jpeglib.Coefficients.DCT_Block_Array;
       Separate_Order : Boolean;
       Padded_Order : Boolean;

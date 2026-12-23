@@ -87,6 +87,60 @@ package body Jpeglib.Internal.Quantization is
       return State.Tables (Index);
    end Table;
 
+   function Has_Component_Table (Tables : Frame_Tables; Component : Component_Index) return Boolean is
+     (Tables.State (Component) = Latched);
+
+   function Component_Table (Tables : Frame_Tables; Component : Component_Index) return Quantization_Table is
+     (Tables.Tables (Tables.Slot (Component)));
+
+   function Latch
+     (Tables : in out Frame_Tables;
+      Component : Component_Index;
+      State : Quantization_State;
+      Index : Quantization_Table_Index) return Results.Result
+   is
+      function Changed return Results.Result is
+        (Results.Failure
+           (Errors.Make
+              (Errors.Table_Invalid_Definition,
+               (Frame_Component => Component, Detail => Long_Long_Integer (Index), others => <>))));
+   begin
+      case Tables.State (Component) is
+         when Latched =>
+            if not State.Present (Index) or else State.Tables (Index) /= Tables.Tables (Tables.Slot (Component)) then
+               return Changed;
+            end if;
+            return Results.Success;
+         when Coded_Without_Table =>
+            --  It stays without a table: one defined now came too late (T.81 B.2.2: installed "by the time the
+            --  decoder is ready to decode the scan(s) containing component Ci"), which a caller that
+            --  dequantizes refuses.
+            return Results.Success;
+         when Not_Coded =>
+            if not State.Present (Index) then
+               Tables.State (Component) := Coded_Without_Table;
+               return Results.Success;
+            end if;
+            for Slot in 1 .. Tables.Used loop
+               if Tables.Tables (Slot) = State.Tables (Index) then
+                  Tables.State (Component) := Latched;
+                  Tables.Slot (Component) := Slot;
+                  return Results.Success;
+               end if;
+            end loop;
+            if Tables.Used = Max_Frame_Tables then
+               return
+                 Results.Failure
+                   (Errors.Make (Errors.Unsupported_Feature, (Detail => Max_Frame_Tables, others => <>)));
+            end if;
+            Tables.Used := Tables.Used + 1;
+            Tables.Tables (Tables.Used) := State.Tables (Index);
+            Tables.State (Component) := Latched;
+            Tables.Slot (Component) := Tables.Used;
+            return Results.Success;
+      end case;
+   end Latch;
+
    function Read_Table
      (Segment : in out Segments.Segment_Reader;
       Precision : Natural;

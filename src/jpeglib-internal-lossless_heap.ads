@@ -9,7 +9,10 @@ with Jpeglib.Internal.Decoder_Continuations;
 --  default for the main task on Linux). Held here, the samples are allocated zeroed when the holder is
 --  elaborated and given back when it goes out of scope, whichever way the scope is left. The decoder
 --  checks the size, and charges it against Limits.Limit_Set.Max_Allocation_Bytes, before it declares
---  a holder.
+--  a holder. The lossless scan writer (Encoder_Lossless_Scans) keeps its two rows of differences, up to
+--  1 MiB each at 65535 columns of four components, in holders too. They are not charged to any limit:
+--  Max_Allocation_Bytes is a decode limit, the encoder's planes are not charged to one either, and the
+--  rows are bounded by the largest width.
 package Jpeglib.Internal.Lossless_Heap is
    pragma Preelaborate;
 

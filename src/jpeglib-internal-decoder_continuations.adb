@@ -166,16 +166,15 @@ package body Jpeglib.Internal.Decoder_Continuations is
       end if;
    end Visit_Blocks;
 
-   --  Whether every component of Frame selects a quantization table defined in State.
    function Missing_Table
      (Frame : Frames.Frame;
-      State : Quantization.Quantization_State) return Results.Result
+      Tables : Quantization.Frame_Tables) return Results.Result
    is
       Item : Frames.Frame_Component;
    begin
       for Index in Component_Index range 1 .. Component_Index (Frames.Components (Frame)) loop
          Item := Frames.Component (Frame, Index);
-         if not Quantization.Has_Table (State, Item.Quantization_Table) then
+         if not Quantization.Has_Component_Table (Tables, Index) then
             return
               Results.Failure
                 (Errors.Make
@@ -191,21 +190,20 @@ package body Jpeglib.Internal.Decoder_Continuations is
    function Set_From_Blocks
      (Item : in out Reconstruction;
       Frame : Frames.Frame;
-      Quantization_State : Quantization.Quantization_State;
+      Frame_Tables : Quantization.Frame_Tables;
       Blocks : Jpeglib.Coefficients.DCT_Block_Array;
       Separate_Order : Boolean;
       Padded_Order : Boolean;
       Available_Bytes : Byte_Count) return Results.Result
    is
-      Outcome : Results.Result := Missing_Table (Frame, Quantization_State);
+      Outcome : Results.Result := Missing_Table (Frame, Frame_Tables);
 
       procedure Store
         (Block_Number : Positive;
          Component : Component_Index;
          Placement : Sampling.Block_Placement)
       is
-         Table : constant Quantization.Quantization_Table :=
-           Quantization.Table (Quantization_State, Frames.Component (Frame, Component).Quantization_Table);
+         Table : constant Quantization.Quantization_Table := Quantization.Component_Table (Frame_Tables, Component);
          Samples : constant Transforms.Sample_Value_Block :=
            Transforms.Reconstruct_Block_Values
              (Transforms.Dequantize (Blocks (Block_Number), Table), Frames.Precision (Frame));
@@ -624,11 +622,9 @@ package body Jpeglib.Internal.Decoder_Continuations is
                end if;
 
                declare
-                  --  The tables of the frame's scans, not a DQT after them for the next frame (T.81 B.2.2).
+                  --  The tables of the component's scans, not a DQT after them (T.81 B.2.2).
                   Table : constant Quantization.Quantization_Table :=
-                    Quantization.Table
-                      (Result.Frame_Quantization_State,
-                       Frames.Component (Header.Frame, Component).Quantization_Table);
+                    Quantization.Component_Table (Result.Frame_Tables, Component);
                   Differences : constant Transforms.Difference_Block :=
                     Transforms.Reconstruct_Difference
                       (Transforms.Dequantize (Blocks (Block_Number), Table), Frames.Precision (Header.Frame));
@@ -658,7 +654,7 @@ package body Jpeglib.Internal.Decoder_Continuations is
             Header.Frame := Result.Header.Frame;
             --  Checking that the frame changes nothing needs no quantization table.
             if Planes /= null then
-               Failure := Missing_Table (Header.Frame, Result.Frame_Quantization_State);
+               Failure := Missing_Table (Header.Frame, Result.Frame_Tables);
                if not Results.Succeeded (Failure) then
                   return Failure;
                end if;

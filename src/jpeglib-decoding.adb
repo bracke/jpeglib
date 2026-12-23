@@ -345,7 +345,7 @@ package body Jpeglib.Decoding is
            Set_From_Blocks
              (Planes.all,
               Base_Result.Header.Frame,
-              Base_Result.Frame_Quantization_State,
+              Base_Result.Frame_Tables,
               Blocks,
               Separate_Order => Progressive or else Internal.Scans.Components (First_Header.Scan) = 1,
               Padded_Order => Progressive and then First_Header.Entropy = Arithmetic,
@@ -1608,6 +1608,8 @@ package body Jpeglib.Decoding is
       Required_Blocks : Block_Count;
       --  The reconstruction of a hierarchical DCT image, frame by frame (T.81 J.2.1).
       Planes : aliased Reconstruction;
+      --  The tables the first frame's components were latched with at their scans (T.81 B.2.2).
+      Frame_Tables : Internal.Quantization.Frame_Tables;
 
       function Coefficient_Bytes (Blocks : Block_Count) return Byte_Count is
         (Byte_Count (Blocks) * 64 * 4);
@@ -1624,10 +1626,14 @@ package body Jpeglib.Decoding is
          return Result;
       end Component_Plane_Bytes;
 
+      --  Whether a component of the first scan selects a table not defined by then (T.81 B.2.2); the
+      --  components of later scans are checked when their scans begin (Internal.Quantization.Latch).
       function Missing_Quantization_Table return Results.Result is
          Item : Internal.Frames.Frame_Component;
+         Component : Component_Index;
       begin
-         for Component in Component_Index range 1 .. Component_Index (Internal.Frames.Components (Header.Frame)) loop
+         for Scan_Index in Component_Index range 1 .. Component_Index (Internal.Scans.Components (Header.Scan)) loop
+            Component := Internal.Scans.Component (Header.Scan, Scan_Index).Frame_Component;
             Item := Internal.Frames.Component (Header.Frame, Component);
             if not Internal.Quantization.Has_Table (Header.Quantization_State, Item.Quantization_Table) then
                return
@@ -1802,10 +1808,8 @@ package body Jpeglib.Decoding is
          H : Internal.Sampling.Block_Offset;
          V : Internal.Sampling.Block_Offset)
       is
-         Component : constant Internal.Frames.Frame_Component :=
-           Internal.Frames.Component (Header.Frame, Component_Index_Value);
          Table : constant Internal.Quantization.Quantization_Table :=
-           Internal.Quantization.Table (Header.Quantization_State, Component.Quantization_Table);
+           Internal.Quantization.Component_Table (Frame_Tables, Component_Index_Value);
          Placement : constant Internal.Sampling.Block_Placement :=
            Internal.Sampling.Placement (Header.Frame, Component_Index_Value, MCU_C, MCU_R, H, V);
          Samples : constant Internal.Transforms.Sample_Value_Block :=
@@ -2040,6 +2044,13 @@ package body Jpeglib.Decoding is
                return Results.Failure (Object.First_Error);
             end if;
 
+            Frame_Tables := Result.Frame_Tables;
+            Header_Outcome := Internal.Decoder_Continuations.Missing_Table (Header.Frame, Frame_Tables);
+            if not Results.Succeeded (Header_Outcome) then
+               Fail_With (Object, Header_Outcome.First_Error);
+               return Results.Failure (Object.First_Error);
+            end if;
+
             declare
                Continuation_Outcome : constant Results.Result :=
                  Decode_DCT_Continuation
@@ -2090,8 +2101,9 @@ package body Jpeglib.Decoding is
       Header : Internal.Decoder.Header_Result;
       --  The reconstruction of a hierarchical DCT image, frame by frame (T.81 J.2.1).
       Planes : aliased Reconstruction;
-      Frame_Component : Internal.Frames.Frame_Component;
       Table : Internal.Quantization.Quantization_Table;
+      --  The tables the first frame's components were latched with at their scans (T.81 B.2.2).
+      Frame_Tables : Internal.Quantization.Frame_Tables;
       Required_Blocks : Block_Count;
       Expected_Bytes : Byte_Count;
       Components : Component_Count;
@@ -2123,10 +2135,14 @@ package body Jpeglib.Decoding is
          return Result;
       end Component_Plane_Bytes;
 
+      --  Whether a component of the first scan selects a table not defined by then (T.81 B.2.2); the
+      --  components of later scans are checked when their scans begin (Internal.Quantization.Latch).
       function Missing_Quantization_Table return Results.Result is
          Item : Internal.Frames.Frame_Component;
+         Component : Component_Index;
       begin
-         for Component in Component_Index range 1 .. Component_Index (Internal.Frames.Components (Header.Frame)) loop
+         for Scan_Index in Component_Index range 1 .. Component_Index (Internal.Scans.Components (Header.Scan)) loop
+            Component := Internal.Scans.Component (Header.Scan, Scan_Index).Frame_Component;
             Item := Internal.Frames.Component (Header.Frame, Component);
             if not Internal.Quantization.Has_Table (Header.Quantization_State, Item.Quantization_Table) then
                return
@@ -2452,7 +2468,6 @@ package body Jpeglib.Decoding is
       is
          C1_Component : constant Internal.Frames.Frame_Component := Internal.Frames.Component (Header.Frame, 1);
          C2_Component : constant Internal.Frames.Frame_Component := Internal.Frames.Component (Header.Frame, 2);
-         Component : Internal.Frames.Frame_Component;
          Samples : Internal.Transforms.Sample_Block;
          Placement : Internal.Sampling.Block_Placement;
          Block_Number : Positive := Blocks'First;
@@ -2466,8 +2481,7 @@ package body Jpeglib.Decoding is
             H : Internal.Sampling.Block_Offset;
             V : Internal.Sampling.Block_Offset) is
          begin
-            Component := Internal.Frames.Component (Header.Frame, Component_Index_Value);
-            Table := Internal.Quantization.Table (Header.Quantization_State, Component.Quantization_Table);
+            Table := Internal.Quantization.Component_Table (Frame_Tables, Component_Index_Value);
             Placement :=
               Internal.Sampling.Placement
                 (Header.Frame, Component_Index_Value, MCU_C, MCU_R, H, V);
@@ -2663,7 +2677,7 @@ package body Jpeglib.Decoding is
             V : Internal.Sampling.Block_Offset) is
          begin
             Component := Internal.Frames.Component (Header.Frame, Component_Index_Value);
-            Table := Internal.Quantization.Table (Header.Quantization_State, Component.Quantization_Table);
+            Table := Internal.Quantization.Component_Table (Frame_Tables, Component_Index_Value);
             Placement :=
               Internal.Sampling.Placement
                 (Header.Frame, Component_Index_Value, MCU_C, MCU_R, H, V);
@@ -3416,7 +3430,15 @@ package body Jpeglib.Decoding is
                         Plane_Height : constant Natural := Natural (Item.Component_Height);
                         Plane_Bytes : constant Natural := Plane_Width * Plane_Height;
                      begin
-                        Planes (Index) := new Jpeglib.Streams.Byte_Array'(1 .. Plane_Bytes => 0);
+                        --  Allocated, then cleared a sample at a time, as Lossless_Heap does: Ada does not
+                        --  promise that an aggregate for the whole plane is built in place rather than on the
+                        --  stack first. Release_Planes frees it on every exit. The planes are charged to
+                        --  Max_Allocation_Bytes before this runs, and with the samples by
+                        --  Decode_Raw_Components_Work (Charged).
+                        Planes (Index) := new Jpeglib.Streams.Byte_Array (1 .. Plane_Bytes);
+                        for Sample of Planes (Index).all loop
+                           Sample := 0;
+                        end loop;
                         Raw (Index) :=
                           (Width => Plane_Width,
                            Height => Plane_Height,
@@ -3668,8 +3690,6 @@ package body Jpeglib.Decoding is
          return Results.Failure (Object.First_Error);
       end if;
 
-      Frame_Component := Internal.Frames.Component (Header.Frame, 1);
-      Table := Internal.Quantization.Table (Header.Quantization_State, Frame_Component.Quantization_Table);
       declare
          Blocks_Room : Jpeglib.Internal.Block_Heap.Holder (Positive (Required_Blocks));
          Blocks : Jpeglib.Coefficients.DCT_Block_Array renames Blocks_Room.Data.all;
@@ -3684,6 +3704,15 @@ package body Jpeglib.Decoding is
                Fail_With (Object, Result.Outcome.First_Error);
                return Results.Failure (Object.First_Error);
             end if;
+
+            Frame_Tables := Result.Frame_Tables;
+            Header_Outcome := Internal.Decoder_Continuations.Missing_Table (Header.Frame, Frame_Tables);
+            if not Results.Succeeded (Header_Outcome) then
+               Fail_With (Object, Header_Outcome.First_Error);
+               return Results.Failure (Object.First_Error);
+            end if;
+            --  The grey path dequantizes every block with the first component's table.
+            Table := Internal.Quantization.Component_Table (Frame_Tables, 1);
 
             declare
                Continuation_Outcome : constant Results.Result :=
@@ -3758,7 +3787,6 @@ package body Jpeglib.Decoding is
                K_Component : constant Internal.Frames.Frame_Component := Internal.Frames.Component (Header.Frame, 4);
                Width : constant Natural := Natural (Internal.Frames.Width (Header.Frame));
                Height : constant Natural := Natural (Internal.Frames.Height (Header.Frame));
-               Component : Internal.Frames.Frame_Component;
                Samples : Internal.Transforms.Sample_Block;
                Placement : Internal.Sampling.Block_Placement;
                Block_Number : Positive := Blocks'First;
@@ -3784,8 +3812,7 @@ package body Jpeglib.Decoding is
                   H : Internal.Sampling.Block_Offset;
                   V : Internal.Sampling.Block_Offset) is
                begin
-                  Component := Internal.Frames.Component (Header.Frame, Component_Index_Value);
-                  Table := Internal.Quantization.Table (Header.Quantization_State, Component.Quantization_Table);
+                  Table := Internal.Quantization.Component_Table (Frame_Tables, Component_Index_Value);
                   Placement :=
                     Internal.Sampling.Placement
                       (Header.Frame, Component_Index_Value, MCU_C, MCU_R, H, V);

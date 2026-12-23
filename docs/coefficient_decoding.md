@@ -42,6 +42,20 @@ writes Ah = 0 in every lossless scan.
 Duplicate color scan and incomplete color scan inputs remain unsupported or
 invalid according to the parsed structure.
 
+Quantization tables between scans (T.81 B.2.2): each component is dequantized
+with the table its destination Tqi held when the first scan containing the
+component began, whatever DQT segments later redefine that destination. A
+destination may be defined or redefined between the scans of a frame for the
+components of later scans, and redefined once every scan of the components
+using it is complete. A DQT segment that leaves different values in the
+destination of a component another scan of which follows fails that scan, in
+`Decode_Coefficients`, `Decode_Raw_Components` and `Decode_Image`, with
+`Table_Invalid_Definition` (the component, and the destination as detail); a
+segment that repeats a table with the same values changes nothing. Huffman and
+arithmetic conditioning tables may change between scans (B.2.4). libjpeg-turbo
+also copies a component's table at its first scan (`latch_quant_tables` in
+`jdinput.c`) but ignores a later change instead of refusing it.
+
 ## Fixture Corpus
 
 Managed coefficient fixtures live under `tests/fixtures/coefficients`; managed

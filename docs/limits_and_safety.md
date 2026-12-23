@@ -47,6 +47,19 @@ and charges the samples, with `Decode_Image`'s planes, against
 `Max_Allocation_Bytes` (`Output_Limit_Exceeded`, detail the bytes needed). A
 4096 x 4096 grey lossless picture (64 MiB of samples) decodes with the default
 limits in a task with a 1 MiB stack (`lossless_decode_fix.large_grey_image_on_heap`).
+`Decode_Image` of a lossless frame of more than four components (with
+`Max_Components` raised) allocates and clears each component's byte plane on the
+heap and charges the planes with the samples
+(`lossless_decode_fix.wide_frame_planes_on_heap`).
+
+The lossless scan writer keeps the differences of the row above and of the
+current row, which the arithmetic model conditions on (T.81 H.1.2.3), in
+`Jpeglib.Internal.Lossless_Heap` holders: up to 1 MiB each at 65535 columns of
+four components. A 65535 x 2 four-component image encodes through
+`Encode_Raw_Lossless` and `Encode_Image` in a task with a 256 KiB stack
+(`lossless_encode_precision.wide_rows_on_heap`). The encoder charges no working
+buffer to `Max_Allocation_Bytes`, a decode limit; these rows are bounded by the
+largest width.
 
 ## Runtime-Enforced Boundaries
 

@@ -118,11 +118,13 @@ package Jpeglib.Internal.Decoder is
    --  failure.
    --  @field Ending_Source The source offset of that marker.
    --  @field DNL_Seen Whether a DNL segment followed a scan of the frame.
-   --  @field Frame_Quantization_State The quantization tables as at the frame's last scan header, those that
-   --  dequantize the frame: T.81 B.2.2, Tqi, the table "shall have been installed in this destination by the
-   --  time the decoder is ready to decode the scan(s) containing component Ci" and not changed "until all
-   --  scans containing Ci have been completed"; a DQT segment after the last scan, before the next frame of
-   --  a hierarchical image, is in Header only.
+   --  @field Frame_Tables The quantization tables that dequantize the frame's components, each component's
+   --  as its destination held it when the first scan containing it began (Quantization.Latch): T.81 B.2.2,
+   --  Tqi, the table "shall have been installed in this destination by the time the decoder is ready to
+   --  decode the scan(s) containing component Ci" and not changed "until all scans containing Ci have been
+   --  completed". A later scan of a component whose table a DQT segment changed fails the decode with
+   --  Table_Invalid_Definition; a DQT segment after the last scan, before the next frame of a hierarchical
+   --  image, is in Header only.
    type Coefficient_Result is record
       Outcome : Results.Result := Results.Success;
       Header : Header_Result;
@@ -130,7 +132,7 @@ package Jpeglib.Internal.Decoder is
       Ending_Marker : Marker_Code := 0;
       Ending_Source : Source_Offset := 0;
       DNL_Seen : Boolean := False;
-      Frame_Quantization_State : Quantization.Quantization_State;
+      Frame_Tables : Quantization.Frame_Tables;
    end record;
 
    --  Reads the header, then decodes a sequential Huffman-coded frame as the next function does.

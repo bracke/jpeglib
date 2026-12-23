@@ -1002,6 +1002,30 @@ package body Jpeglib.Internal.Decoder is
       end loop;
    end Read_Header;
 
+   --  Latches, for every component of Header's scan, the quantization table it is dequantized with
+   --  (Quantization.Latch), at the scan's start.
+   function Latch_Scan_Tables
+     (Tables : in out Quantization.Frame_Tables;
+      Header : Header_Result) return Results.Result
+   is
+      Item : Scans.Scan_Component;
+      Outcome : Results.Result;
+   begin
+      for Index in Component_Index range 1 .. Component_Index (Scans.Components (Header.Scan)) loop
+         Item := Scans.Component (Header.Scan, Index);
+         Outcome :=
+           Quantization.Latch
+             (Tables,
+              Item.Frame_Component,
+              Header.Quantization_State,
+              Frames.Component (Header.Frame, Item.Frame_Component).Quantization_Table);
+         if not Results.Succeeded (Outcome) then
+            return Outcome;
+         end if;
+      end loop;
+      return Results.Success;
+   end Latch_Scan_Tables;
+
    function Decode_Baseline_Coefficients
      (Input : not null access Streams.Source'Class;
       Blocks : in out Coefficients.Block_Array;
@@ -1024,7 +1048,7 @@ package body Jpeglib.Internal.Decoder is
       Input : not null access Streams.Source'Class;
       Blocks : in out Coefficients.Block_Array) return Coefficient_Result
    is
-      Result : Coefficient_Result := (Frame_Quantization_State => Header.Quantization_State, others => <>);
+      Result : Coefficient_Result;
       Current_Header : Header_Result := Header;
       Entropy : aliased Bit_Streams.Entropy_Reader (Input);
       Scan : Coefficients.Scan_Result;
@@ -1189,9 +1213,6 @@ package body Jpeglib.Internal.Decoder is
                      end if;
                   end if;
                   Current_Header.Saw_SOS := Results.Succeeded (Outcome);
-                  if Current_Header.Saw_SOS then
-                     Result.Frame_Quantization_State := Current_Header.Quantization_State;
-                  end if;
                   return Outcome;
                end;
             elsif Marker.Marker = Markers.DNL then
@@ -1256,6 +1277,9 @@ package body Jpeglib.Internal.Decoder is
 
       loop
          Result.Outcome := Reject_Repeated_Scan_Components;
+         if Results.Succeeded (Result.Outcome) then
+            Result.Outcome := Latch_Scan_Tables (Result.Frame_Tables, Current_Header);
+         end if;
          if not Results.Succeeded (Result.Outcome) then
             return Result;
          end if;
@@ -1324,7 +1348,7 @@ package body Jpeglib.Internal.Decoder is
       Input : not null access Streams.Source'Class;
       Blocks : in out Coefficients.Block_Array) return Coefficient_Result
    is
-      Result : Coefficient_Result := (Frame_Quantization_State => Header.Quantization_State, others => <>);
+      Result : Coefficient_Result;
       Current_Header : Header_Result := Header;
       Entropy : aliased Bit_Streams.Entropy_Reader (Input);
       Scan : Coefficients.Scan_Result;
@@ -1422,6 +1446,19 @@ package body Jpeglib.Internal.Decoder is
                return Unexpected (Marker.Marker, Marker.Source);
             elsif Marker.Marker = Markers.TEM then
                null;
+            elsif Marker.Marker = Markers.DQT then
+               --  A table for the components of a later scan (T.81 B.2.2), latched when that scan begins.
+               declare
+                  Segment : Segments.Segment_Reader := Segments.Open (Input, Marker.Marker, Marker.Source);
+                  Outcome : Results.Result := Segments.Status (Segment);
+               begin
+                  if Results.Succeeded (Outcome) then
+                     Outcome := Quantization.Parse_DQT (Current_Header.Quantization_State, Segment);
+                  end if;
+                  if not Results.Succeeded (Outcome) then
+                     return Outcome;
+                  end if;
+               end;
             elsif Marker.Marker = Markers.DAC then
                declare
                   Segment : Segments.Segment_Reader := Segments.Open (Input, Marker.Marker, Marker.Source);
@@ -1465,9 +1502,6 @@ package body Jpeglib.Internal.Decoder is
                      end if;
                   end if;
                   Current_Header.Saw_SOS := Results.Succeeded (Outcome);
-                  if Current_Header.Saw_SOS then
-                     Result.Frame_Quantization_State := Current_Header.Quantization_State;
-                  end if;
                   return Outcome;
                end;
             elsif Marker.Marker = Markers.DNL then
@@ -1530,6 +1564,9 @@ package body Jpeglib.Internal.Decoder is
 
       loop
          Result.Outcome := Reject_Repeated_Scan_Components;
+         if Results.Succeeded (Result.Outcome) then
+            Result.Outcome := Latch_Scan_Tables (Result.Frame_Tables, Current_Header);
+         end if;
          if not Results.Succeeded (Result.Outcome) then
             return Result;
          end if;
@@ -1616,7 +1653,7 @@ package body Jpeglib.Internal.Decoder is
       Input : not null access Streams.Source'Class;
       Blocks : in out Coefficients.Block_Array) return Coefficient_Result
    is
-      Result : Coefficient_Result := (Frame_Quantization_State => Header.Quantization_State, others => <>);
+      Result : Coefficient_Result;
       Current_Header : Header_Result := Header;
       Entropy : aliased Bit_Streams.Entropy_Reader (Input);
       Scan : Coefficients.Scan_Result;
@@ -1720,9 +1757,6 @@ package body Jpeglib.Internal.Decoder is
                      end if;
                   end if;
                   Current_Header.Saw_SOS := Results.Succeeded (Outcome);
-                  if Current_Header.Saw_SOS then
-                     Result.Frame_Quantization_State := Current_Header.Quantization_State;
-                  end if;
                   return Outcome;
                end;
             elsif Marker.Marker = Markers.DNL then
@@ -1783,6 +1817,11 @@ package body Jpeglib.Internal.Decoder is
       end if;
 
       loop
+         Result.Outcome := Latch_Scan_Tables (Result.Frame_Tables, Current_Header);
+         if not Results.Succeeded (Result.Outcome) then
+            return Result;
+         end if;
+
          if Current_Header.Entropy = Entropy_Mode'Val (1) then
             declare
                Candidate_State : Progressive.Scan_State := State;
