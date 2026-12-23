@@ -20,6 +20,7 @@ with Jpeglib.Results;
 with Jpeglib.Streams;
 with Project_Tools.Files;
 with Project_Tools.Processes;
+with Jpeglib_Testing.Tool_Output;
 
 package body Jpeglib_Testing.Test_Entropy_Fixes is
    use AUnit.Assertions;
@@ -156,53 +157,59 @@ package body Jpeglib_Testing.Test_Entropy_Fixes is
       return Blocks;
    end Decode_Blocks;
 
-   --  ImageMagick (libjpeg-turbo) decodes Item to raw Map ("gray" or "rgb") samples.
+   --  ImageMagick (libjpeg-turbo) decodes Item to raw Map ("gray" or "rgb") samples, written to a file
+   --  (Tool_Output: captured standard output loses a final line feed byte).
    function Magick_Decode (Item : Encoded; Map : String; Label : String) return String is
       Magick : constant String := Project_Tools.Processes.Locate_Command ("magick");
-      Status : aliased Integer := -1;
+      Path : constant String := Tool_Output.Scratch_Path ("entropy-fix-" & Label, Map);
+      Status : Integer;
    begin
       Assert (Magick /= "", "ImageMagick 'magick' is not on PATH");
       declare
          Output : constant String :=
-           Project_Tools.Processes.Command_Output
+           Tool_Output.File_Output
              (Magick,
               Project_Tools.Processes.Arguments
                 ([Project_Tools.Processes.Argument ("jpeg:-"),
                   Project_Tools.Processes.Argument ("-depth"),
                   Project_Tools.Processes.Argument ("8"),
-                  Project_Tools.Processes.Argument (Map & ":-")]),
-              Input => To_String (Item.Data),
-              Status => Status'Access);
+                  Project_Tools.Processes.Argument (Map & ":" & Path)]),
+              Path,
+              Status,
+              Input => To_String (Item.Data));
       begin
          Assert (Status = 0, Label & ": ImageMagick rejected the stream");
          return Output;
       end;
    end Magick_Decode;
 
-   --  ffmpeg decodes Item to raw Pixel_Format ("gray", "rgb24") samples.
+   --  ffmpeg decodes Item to raw Pixel_Format ("gray", "rgb24") samples, written to a file as for
+   --  Magick_Decode.
    function FFmpeg_Decode (Item : Encoded; Pixel_Format : String; Label : String) return String is
       FFmpeg : constant String := Project_Tools.Processes.Locate_Command ("ffmpeg");
-      Path : constant String :=
-        Project_Tools.Files.Join (Project_Tools.Files.Temp_Dir, "jpeglib-entropy-fix-" & Label & ".jpg");
-      Status : aliased Integer := -1;
+      Path : constant String := Tool_Output.Scratch_Path ("entropy-fix-" & Label, "jpg");
+      Raw_Path : constant String := Tool_Output.Scratch_Path ("entropy-fix-" & Label, Pixel_Format);
+      Status : Integer;
    begin
       Assert (FFmpeg /= "", "ffmpeg is not on PATH");
       Project_Tools.Files.Write_Raw_File (Path, To_String (Item.Data));
       declare
          Output : constant String :=
-           Project_Tools.Processes.Command_Output
+           Tool_Output.File_Output
              (FFmpeg,
               Project_Tools.Processes.Arguments
                 ([Project_Tools.Processes.Argument ("-v"),
                   Project_Tools.Processes.Argument ("error"),
+                  Project_Tools.Processes.Argument ("-y"),
                   Project_Tools.Processes.Argument ("-i"),
                   Project_Tools.Processes.Argument (Path),
                   Project_Tools.Processes.Argument ("-f"),
                   Project_Tools.Processes.Argument ("rawvideo"),
                   Project_Tools.Processes.Argument ("-pix_fmt"),
                   Project_Tools.Processes.Argument (Pixel_Format),
-                  Project_Tools.Processes.Argument ("pipe:1")]),
-              Status => Status'Access);
+                  Project_Tools.Processes.Argument (Raw_Path)]),
+              Raw_Path,
+              Status);
       begin
          Project_Tools.Files.Delete_File_If_Present (Path);
          Assert (Status = 0, Label & ": ffmpeg rejected the stream");
@@ -681,10 +688,30 @@ package body Jpeglib_Testing.Test_Entropy_Fixes is
               and then K = [4, 8, 12, 16], "each plane holds its component");
    end CMYK_Plane_Sample_Count;
 
+   --  An 8 x 8 grey picture of value 16#0A# (a line feed) at quality 100 decodes to that value exactly
+   --  (one DC coefficient, quantizer 1), so the decoded samples end in byte 16#0A#. The external decoders
+   --  read through standard output (Command_Output) lost that final byte and came back one sample short;
+   --  read through a file (Tool_Output) all 64 arrive.
+   procedure Final_Line_Feed_Sample (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      Pixels : constant Jpeglib.Streams.Byte_Array (1 .. 64) := [others => 16#0A#];
+      Item : constant Encoded :=
+        Encode_Picture ((Quality => 100, others => <>), 8, 8, Images.Gray_8, Pixels, "line feed");
+      Expected : constant String := To_String (Pixels);
+   begin
+      Assert (To_String (Decode_Picture (Item, 8, 8, Images.Gray_8, "line feed")) = Expected,
+              "jpeglib decodes the flat picture exactly");
+      Assert (Magick_Decode (Item, "gray", "line-feed") = Expected,
+              "ImageMagick's samples, ending in 16#0A#, must arrive whole");
+      Assert (FFmpeg_Decode (Item, "gray", "line-feed") = Expected,
+              "ffmpeg's samples, ending in 16#0A#, must arrive whole");
+   end Final_Line_Feed_Sample;
+
    overriding procedure Register_Tests (T : in out Test) is
       use AUnit.Test_Cases.Registration;
    begin
       Register_Routine (T, Optimizer_Restart_Intervals'Access, "entropy_fix.optimizer_restart_intervals");
+      Register_Routine (T, Final_Line_Feed_Sample'Access, "entropy_fix.final_line_feed_sample");
       Register_Routine (T, Gray_Alpha_Component_Predictors'Access, "entropy_fix.gray_alpha_component_predictors");
       Register_Routine
         (T, Progressive_Coefficient_Component_Blocks'Access, "entropy_fix.progressive_coefficient_component_blocks");

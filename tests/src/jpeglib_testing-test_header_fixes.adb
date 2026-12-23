@@ -16,6 +16,7 @@ with Jpeglib.Results;
 with Jpeglib.Streams;
 with Project_Tools.Files;
 with Project_Tools.Processes;
+with Jpeglib_Testing.Tool_Output;
 
 package body Jpeglib_Testing.Test_Header_Fixes is
    use AUnit.Assertions;
@@ -506,7 +507,7 @@ package body Jpeglib_Testing.Test_Header_Fixes is
         Ada.Directories.Compose (Ada.Directories.Current_Directory, "headers-fix-lossless-rgb.jpg");
       Content : String (1 .. Item.Last);
       Expected : String (1 .. 16 * 8 * 3);
-      Status : aliased Integer := -1;
+      Status : Integer;
    begin
       Assert (FFmpeg'Length > 0, "ffmpeg is not installed; it is a required external reference");
       for Index in Content'Range loop
@@ -517,21 +518,24 @@ package body Jpeglib_Testing.Test_Header_Fixes is
       end loop;
       Project_Tools.Files.Write_Raw_File (Path, Content);
       declare
+         --  Through a file: captured standard output loses a final line feed byte (Tool_Output).
+         Raw_Path : constant String := Tool_Output.Scratch_Path ("headers-fix-lossless-rgb", "rgb24");
          Output : constant String :=
-           Project_Tools.Processes.Command_Output
+           Tool_Output.File_Output
              (FFmpeg,
               Project_Tools.Processes.Arguments
                 ([Project_Tools.Processes.Argument ("-v"),
                   Project_Tools.Processes.Argument ("error"),
+                  Project_Tools.Processes.Argument ("-y"),
                   Project_Tools.Processes.Argument ("-i"),
                   Project_Tools.Processes.Argument (Path),
                   Project_Tools.Processes.Argument ("-f"),
                   Project_Tools.Processes.Argument ("rawvideo"),
                   Project_Tools.Processes.Argument ("-pix_fmt"),
                   Project_Tools.Processes.Argument ("rgb24"),
-                  Project_Tools.Processes.Argument ("pipe:1")]),
-              Status => Status'Access,
-              Err_To_Out => False);
+                  Project_Tools.Processes.Argument (Raw_Path)]),
+              Raw_Path,
+              Status);
       begin
          Ada.Directories.Delete_File (Path);
          Assert (Status = 0, "ffmpeg failed on the lossless RGB stream");

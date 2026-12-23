@@ -9,6 +9,7 @@ with Jpeglib.Limits;
 with Jpeglib.Results;
 with Jpeglib.Streams;
 with Project_Tools.Processes;
+with Jpeglib_Testing.Tool_Output;
 
 package body Jpeglib_Testing.Test_Lossless_Decode_Fixes is
    use AUnit.Assertions;
@@ -293,11 +294,13 @@ package body Jpeglib_Testing.Test_Lossless_Decode_Fixes is
    end Decode_Raw;
 
    --  Runs ffmpeg's mjpeg decoder, which reads Huffman lossless JPEG of any precision, on Data and
-   --  returns its raw Pix_Fmt output.
+   --  returns its raw Pix_Fmt output, written to a file (Tool_Output: captured standard output loses a
+   --  final line feed byte).
    function FFmpeg_Decode (Data : Bytes; Pix_Fmt : String; Label : String) return String is
       use Project_Tools.Processes;
-      Status : aliased Integer := -1;
+      Status : Integer;
       Input : String (1 .. Data'Length);
+      Path : constant String := Tool_Output.Scratch_Path ("lossless-decode-fix-" & Label, Pix_Fmt);
    begin
       Assert (FFmpeg /= "", "ffmpeg, the external oracle for Huffman lossless JPEG, is not on PATH");
       for Index in Data'Range loop
@@ -305,14 +308,15 @@ package body Jpeglib_Testing.Test_Lossless_Decode_Fixes is
       end loop;
       declare
          Output : constant String :=
-           Command_Output
+           Tool_Output.File_Output
              (FFmpeg,
               Arguments
-                ([Argument ("-v"), Argument ("error"), Argument ("-f"), Argument ("mjpeg"),
+                ([Argument ("-v"), Argument ("error"), Argument ("-y"), Argument ("-f"), Argument ("mjpeg"),
                   Argument ("-i"), Argument ("pipe:0"), Argument ("-f"), Argument ("rawvideo"),
-                  Argument ("-pix_fmt"), Argument (Pix_Fmt), Argument ("pipe:1")]),
-              Input => Input,
-              Status => Status'Access);
+                  Argument ("-pix_fmt"), Argument (Pix_Fmt), Argument (Path)]),
+              Path,
+              Status,
+              Input => Input);
       begin
          Assert (Status = 0, Label & ": ffmpeg could not decode the stream");
          return Output;

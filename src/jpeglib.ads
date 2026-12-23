@@ -65,8 +65,9 @@ package Jpeglib is
    --  A successive approximation bit position (Ah, Al), or a lossless point transform (Al). T.81 Table B.3
    --  allows 0 .. 13 for a progressive DCT scan and a point transform of 0 .. 15 for a lossless one.
    type Successive_Approximation_Value is range 0 .. 15;
-   --  A lossless point transform (Al of a lossless scan).
-   subtype Lossless_Point_Transform_Value is Successive_Approximation_Value range 0 .. 7;
+   --  A lossless point transform (Al of a lossless scan): 0 .. 15, and below the frame's precision P
+   --  (T.81 A.4, Table B.3), so 0 .. 7 for an 8-bit image.
+   subtype Lossless_Point_Transform_Value is Successive_Approximation_Value range 0 .. 15;
    --  A restart interval in MCUs (DRI); 0 for none.
    type Restart_Interval is range 0 .. 65535;
    --  The byte that follows 16#FF# in a marker.

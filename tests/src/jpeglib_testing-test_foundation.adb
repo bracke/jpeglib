@@ -35836,7 +35836,7 @@ package body Jpeglib_Testing.Test_Foundation is
          Roundtrips_RGB_Family (Mode, Jpeglib.Images.BGRA_32, "BGRA");
          Roundtrips_Four_Component (Mode, Jpeglib.Images.CMYK_32, Jpeglib.CMYK, "CMYK");
          Roundtrips_Four_Component (Mode, Jpeglib.Images.YCCK_32, Jpeglib.YCCK, "YCCK");
-         for Point_Transform in Jpeglib.Lossless_Point_Transform_Value loop
+         for Point_Transform in Jpeglib.Lossless_Point_Transform_Value range 0 .. 7 loop
             Roundtrips_Point_Transform
               (Mode,
                Jpeglib.Images.Gray_8,
@@ -36514,7 +36514,7 @@ package body Jpeglib_Testing.Test_Foundation is
          Roundtrips_RGB_Family (Mode, Jpeglib.Images.BGRA_32, "BGRA");
          Roundtrips_Four_Component (Mode, Jpeglib.Images.CMYK_32, Jpeglib.CMYK, "CMYK");
          Roundtrips_Four_Component (Mode, Jpeglib.Images.YCCK_32, Jpeglib.YCCK, "YCCK");
-         for Point_Transform in Jpeglib.Lossless_Point_Transform_Value loop
+         for Point_Transform in Jpeglib.Lossless_Point_Transform_Value range 0 .. 7 loop
             Roundtrips_Point_Transform
               (Mode,
                Jpeglib.Images.Gray_8,
@@ -37767,7 +37767,7 @@ package body Jpeglib_Testing.Test_Foundation is
             Label & " arithmetic lossless point-transform output mismatch");
       end Roundtrips_Four_Component_Transformed;
    begin
-      for Point_Transform in Jpeglib.Lossless_Point_Transform_Value loop
+      for Point_Transform in Jpeglib.Lossless_Point_Transform_Value range 0 .. 7 loop
          Roundtrips_Gray_Transformed
            (Point_Transform,
             "point transform" & Integer'Image (Natural (Point_Transform)));
@@ -38081,7 +38081,7 @@ package body Jpeglib_Testing.Test_Foundation is
             Label & " lossless point-transform output mismatch");
       end Roundtrips_Four_Component_Transformed;
    begin
-      for Point_Transform in Jpeglib.Lossless_Point_Transform_Value loop
+      for Point_Transform in Jpeglib.Lossless_Point_Transform_Value range 0 .. 7 loop
          Roundtrips_Gray_Transformed
            (Point_Transform,
             "point transform" & Integer'Image (Natural (Point_Transform)));
