@@ -213,9 +213,32 @@ procedure Jpeglib_Fuzz is
    procedure Run_JPEG2000_Seed (Label : String; P : Jpeglib_Testing.J2K_Writer.Params) is
       package W renames Jpeglib_Testing.J2K_Writer;
       use type Interfaces.Unsigned_32;
+      use type Interfaces.Integer_64;
       use type Jpeglib.Byte;
+      use type Jpeglib.Streams.Byte_Array;
       Code  : constant Jpeglib.Streams.Byte_Array := W.Encode (P, W.Test_Image (P, 7));
       File  : constant Jpeglib.Streams.Byte_Array := W.JP2 (P, Code, W.Colour_Enumerated (16));
+      --  A JPX file (ISO/IEC 15444-2 Annex M): reader requirements, two colr
+      --  boxes, a layer header with a colour group and an Opacity box, and
+      --  the codestream in two fragments of one Media Data box.
+      function Text (S : String) return Jpeglib.Streams.Byte_Array is
+        ([for C of S => Jpeglib.Byte (Character'Pos (C))]);
+      Prefix : constant Jpeglib.Streams.Byte_Array :=
+        W.Signature & W.Box ("ftyp", Text ("jpx ") & W.U32 (0) & Text ("jpx jp2 "))
+        & W.Box ("rreq", W.U8 (1) & W.U8 (16#80#) & W.U8 (16#80#) & W.U16 (1) & W.U16 (13) & W.U8 (16#80#)
+                 & W.U16 (0))
+        & W.Box ("jp2h", W.Image_Header (P) & W.Box ("colr", W.U8 (4) & W.U8 (1) & W.U8 (1) & (1 .. 16 => 7))
+                 & W.Colour_Enumerated (16))
+        & W.Box ("jplh", W.Box ("cgrp", W.Colour_Enumerated (17)) & W.Box ("opct", W.U8 (0)));
+      Half  : constant Natural := Code'Length / 2;
+      Base  : constant Interfaces.Integer_64 := Interfaces.Integer_64 (Prefix'Length + 46 + 8);
+      JPX   : constant Jpeglib.Streams.Byte_Array :=
+        Prefix
+        & W.Box ("ftbl", W.Box ("flst", W.U16 (2)
+                                & W.U32 (0) & W.U32 (Base) & W.U32 (Interfaces.Integer_64 (Half)) & W.U16 (0)
+                                & W.U32 (0) & W.U32 (Base + Interfaces.Integer_64 (Half))
+                                & W.U32 (Interfaces.Integer_64 (Code'Length - Half)) & W.U16 (0)))
+        & W.Box ("mdat", Code);
       State : Interfaces.Unsigned_32 := 16#9E37_79B9#;
       function Next return Natural is
       begin
@@ -227,6 +250,8 @@ procedure Jpeglib_Fuzz is
    begin
       Fuzz_JPEG2000 (Label & "-valid", Code, Should_Succeed => True);
       Fuzz_JPEG2000 (Label & "-jp2", File, Should_Succeed => True);
+      Fuzz_JPEG2000 (Label & "-jpx", JPX, Should_Succeed => True);
+      Fuzz_JPEG2000 (Label & "-jpx-reduce", JPX, Should_Succeed => True, Reduce => 1);
       for Reduce in 1 .. P.Levels loop
          Fuzz_JPEG2000 (Label & "-reduce-" & Natural'Image (Reduce), File, Should_Succeed => True, Reduce => Reduce);
       end loop;
@@ -235,7 +260,8 @@ procedure Jpeglib_Fuzz is
       end loop;
       for Round in 1 .. 400 loop
          declare
-            Data : Jpeglib.Streams.Byte_Array := (if Round mod 2 = 0 then Code else File);
+            Data : Jpeglib.Streams.Byte_Array :=
+              (case Round mod 3 is when 0 => Code, when 1 => File, when others => JPX);
          begin
             for Change in 1 .. 1 + Next mod 3 loop
                declare

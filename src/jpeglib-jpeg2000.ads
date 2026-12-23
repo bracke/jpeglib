@@ -4,7 +4,7 @@ with Jpeglib.Streams;
 
 --  @summary
 --  JPEG 2000 Part 1 decoding (ISO/IEC 15444-1, ITU-T T.800) of raw
---  codestreams and JP2 files.
+--  codestreams, JP2 files and the first codestream of JPX files.
 --  @description
 --  Decoding is two-phase and caller-owned. Read_Header parses the container
 --  and the codestream headers and reports the image area, the output
@@ -68,10 +68,41 @@ with Jpeglib.Streams;
 --  reports the geometry Decode writes, which Required_Length and
 --  Channel_Offset then use.
 --
---  Not decoded: Part 2 (JPX extensions: arbitrary wavelets, multiple
+--  JPX files (ISO/IEC 15444-2 Annex M, ITU-T T.801 (06/2021); clause
+--  numbers below are of that text): a file whose File Type box has brand
+--  'jpx ', or that lists 'jpx ' or 'jpxb' as compatible without brand
+--  'jp2 ', is read by the JPX rules (M.2.1, M.8; Header_Info.JPX); one with
+--  brand 'jp2 ' by the JP2 rules. The first codestream (M.5.1.3: the first
+--  Contiguous Codestream or Fragment Table box at the top level) is decoded
+--  as compositing layer 0. Its header is the jp2h box (which may lie
+--  anywhere at the top level, or be absent) overridden, as M.5.2.1, M.11.6
+--  and M.11.7 say, by the first Codestream Header box (ihdr, pclr, cmap) and
+--  the first Compositing Layer Header box (a Colour Group box replacing the
+--  jp2h colr boxes, cdef, opct, pxfm). Of several colr boxes (M.3.1,
+--  M.11.7.2) the one with method 1 (enumerated), 2 (restricted ICC) or 3
+--  (any ICC) and the highest PREC is used, ties going to the lower APPROX
+--  (1 .. 4; 0 last), then to the first; methods 4 (vendor), 5
+--  (parameterized) and reserved ones are skipped, and when none is usable
+--  Colour is Other_Method. EnumCS is reported raw (Table M.25 constants
+--  below) with the CIELab and CIEJab EP words (M.11.7.4), all of them or
+--  none; samples are never converted between colour spaces. The Opacity box
+--  (M.11.7.6) is reported as Header_Info.Opacity: Otyp 0 and 1 set the
+--  channel types (last channel opacity), Otyp 2 the per-channel chroma key.
+--  A Fragment Table box (M.4, M.11.3) is assembled into working memory
+--  (counted against Max_Working_Bytes) from fragments in this file (data
+--  reference 0) that lie within it; a fragment in another resource (a
+--  Data Reference box URL) is Unsupported_Feature and is never fetched.
+--  The Reader Requirements box (M.11.1) is checked for consistency when
+--  present and not required. Refused with Unsupported_Feature: a first
+--  compositing layer made of other or several codestreams (creg, M.11.7.7),
+--  a Cross-Reference box standing for a header box (M.11.4), header boxes
+--  only in Compositing Layer Extensions boxes (M.11.21), a first
+--  codestream in a Multiple Codestream box (M.11.23), and non-integer pixel
+--  formats (pxfm, M.11.7.8). Composition, animation and other codestreams
+--  are not read; other boxes are skipped (M.12).
+--
+--  Not decoded: Part 2 codestream extensions (arbitrary wavelets, multiple
 --  component transforms, non-linear transforms, ...) and Part 15 (HTJ2K).
---  Of a JPX file only the first codestream is decoded, and only when it uses
---  no Part 2 feature.
 package Jpeglib.JPEG2000 is
    pragma Preelaborate;
 
@@ -150,14 +181,36 @@ package Jpeglib.JPEG2000 is
    --  @enum Enumerated Method 1: an enumerated colour space.
    --  @enum Restricted_ICC Method 2: a restricted ICC profile.
    --  @enum Any_ICC Method 3 (JPX): any ICC profile.
-   --  @enum Other_Method Another method (JPX vendor colour); not
+   --  @enum Other_Method Another method (JPX vendor colour, parameterized
+   --  or reserved), and in a JPX file no box with method 1, 2 or 3; not
    --  interpreted.
    type Colour_Method is (No_Colour_Specification, Enumerated, Restricted_ICC, Any_ICC, Other_Method);
 
    --  Enumerated colour spaces (EnumCS) of ISO/IEC 15444-1 and -2; other
-   --  codes may appear in Header_Info.Colour_Space.
+   --  codes may appear in Header_Info.Colour_Space. The JPX values are those
+   --  of ISO/IEC 15444-2 Table M.25; this package reports them and does not
+   --  convert samples between colour spaces.
+   --  EnumCS 0: bi-level, 1 = black (JPX).
+   Colour_Space_Bilevel   : constant := 0;
+   --  EnumCS 1: YCbCr(1), BT.709 video range (JPX).
+   Colour_Space_YCbCr_1   : constant := 1;
+   --  EnumCS 3: YCbCr(2), BT.601 full range (JPX).
+   Colour_Space_YCbCr_2   : constant := 3;
+   --  EnumCS 4: YCbCr(3), BT.601 video range (JPX).
+   Colour_Space_YCbCr_3   : constant := 4;
+   --  EnumCS 9: PhotoYCC (JPX).
+   Colour_Space_PhotoYCC  : constant := 9;
+   --  EnumCS 11: CMY (JPX).
+   Colour_Space_CMY       : constant := 11;
    --  EnumCS 12: CMYK.
    Colour_Space_CMYK      : constant := 12;
+   --  EnumCS 13: YCCK (JPX).
+   Colour_Space_YCCK      : constant := 13;
+   --  EnumCS 14: CIELab (JPX); its EP parameters are reported in
+   --  Header_Info.Colour_Parameters.
+   Colour_Space_CIELab    : constant := 14;
+   --  EnumCS 15: bi-level(2), 1 = white (JPX).
+   Colour_Space_Bilevel_2 : constant := 15;
    --  EnumCS 16: sRGB.
    Colour_Space_SRGB      : constant := 16;
    --  EnumCS 17: greyscale.
@@ -168,6 +221,35 @@ package Jpeglib.JPEG2000 is
    Colour_Space_ESRGB     : constant := 20;
    --  EnumCS 21: ROMM-RGB (JPX).
    Colour_Space_ROMM_RGB  : constant := 21;
+   --  EnumCS 19: CIEJab (JPX); its EP parameters are reported in
+   --  Header_Info.Colour_Parameters.
+   Colour_Space_CIEJab    : constant := 19;
+   --  EnumCS 22: YPbPr(1125/60) (JPX).
+   Colour_Space_YPbPr_1125_60 : constant := 22;
+   --  EnumCS 23: YPbPr(1250/50) (JPX).
+   Colour_Space_YPbPr_1250_50 : constant := 23;
+   --  EnumCS 24: e-sYCC (JPX).
+   Colour_Space_ESYCC     : constant := 24;
+   --  EnumCS 25: scRGB (JPX).
+   Colour_Space_SCRGB     : constant := 25;
+   --  EnumCS 26: scRGB grey scale (JPX).
+   Colour_Space_SCRGB_Grey : constant := 26;
+
+   --  The EP field of an enumerated JPX colr box (ISO/IEC 15444-2
+   --  M.11.7.4), as stored: for CIELab RL, OL, RA, OA, RB, OB, IL; for
+   --  CIEJab RJ, OJ, RA, OA, RB, OB.
+   type Colour_Parameter_Array is array (1 .. 7) of Interfaces.Unsigned_32;
+
+   --  The opacity of a JPX compositing layer's Opacity box (ISO/IEC
+   --  15444-2 M.11.7.6, Otyp).
+   --  @enum No_Opacity_Box No Opacity box applies (opacity, if any, comes
+   --  from the channel definition box).
+   --  @enum Last_Channel_Opacity Otyp 0: the last channel is opacity, the
+   --  others colour channels 1 .. n - 1.
+   --  @enum Last_Channel_Premultiplied Otyp 1: likewise, premultiplied.
+   --  @enum Chroma_Key Otyp 2: samples equal to every channel's
+   --  Channel_Info.Chroma_Key are fully transparent.
+   type Opacity_Kind is (No_Opacity_Box, Last_Channel_Opacity, Last_Channel_Premultiplied, Chroma_Key);
 
    --  A channel's type from the channel definition box (cdef Typ).
    --  @enum Colour_Channel A colour channel (Typ 0).
@@ -195,6 +277,8 @@ package Jpeglib.JPEG2000 is
    --  @field Kind The cdef channel type.
    --  @field Association The cdef association: Association_Whole_Image, a
    --  colour number 1 .. n, or Association_None.
+   --  @field Chroma_Key The channel's chroma-key value when the Opacity box
+   --  gives one (Header_Info.Opacity = Chroma_Key), else 0.
    type Channel_Info is record
       Width          : Dimension := 0;
       Height         : Dimension := 0;
@@ -207,6 +291,7 @@ package Jpeglib.JPEG2000 is
       Palette_Column : Positive := 1;
       Kind           : Channel_Type := Unspecified_Channel;
       Association    : Natural := Association_None;
+      Chroma_Key     : Interfaces.Integer_64 := 0;
    end record;
 
    --  Per-channel information.
@@ -240,6 +325,18 @@ package Jpeglib.JPEG2000 is
    --  component: from Read_Header, as the main header's COD and COC say; from
    --  Read_Reduced_Header, Decode and Decode_Wide, over every tile-component,
    --  tile-part headers included. The largest Options.Reduce accepted.
+   --  @field JPX Whether the file was read by the JPX rules (ISO/IEC 15444-2
+   --  Annex M): its brand is 'jpx ', or it is not 'jp2 ' and 'jpx ' or
+   --  'jpxb' is listed as compatible.
+   --  @field Fragmented Whether the codestream was assembled from a JPX
+   --  fragment table.
+   --  @field Colour_Precedence PREC of the colr box used (0 in JP2 files).
+   --  @field Colour_Approximation APPROX of the colr box used.
+   --  @field Colour_Parameter_Count Words of Colour_Parameters given: 7 for
+   --  CIELab, 6 for CIEJab when the box carries EP, else 0 (the colour
+   --  space's defaults of M.11.7.4 then apply).
+   --  @field Colour_Parameters The EP words, Colour_Parameter_Count of them.
+   --  @field Opacity The JPX Opacity box of the first compositing layer.
    type Header_Info is record
       Container       : Container_Kind := Raw_Codestream;
       Width           : Dimension := 0;
@@ -258,6 +355,13 @@ package Jpeglib.JPEG2000 is
       Palette_Entries : Natural := 0;
       Reduce          : Natural := 0;
       Levels          : Natural := 0;
+      JPX             : Boolean := False;
+      Fragmented      : Boolean := False;
+      Colour_Precedence      : Integer range -128 .. 127 := 0;
+      Colour_Approximation   : Natural range 0 .. 255 := 0;
+      Colour_Parameter_Count : Natural range 0 .. 7 := 0;
+      Colour_Parameters      : Colour_Parameter_Array := [others => 0];
+      Opacity                : Opacity_Kind := No_Opacity_Box;
    end record;
 
    --  Parses the container and codestream headers.

@@ -31,6 +31,10 @@ package Jpeglib.Capabilities is
    --  JPEG 2000 resolution reduction (JPEG2000.Options.Reduce,
    --  Read_Reduced_Header): the highest resolution levels discarded unread.
    JPEG2000_Resolution_Reduction : constant Boolean := True;
+   --  The JPX file format (ISO/IEC 15444-2 Annex M) for the first
+   --  codestream: colr selection, jpch/jplh, opct, fragment tables in the
+   --  file.
+   JPX_First_Codestream : constant Boolean := True;
    --  JBIG2 page decoding, Jpeglib.JBIG2.
    JBIG2_Decode : constant Boolean := True;
    --  The extended generic region template of T.88 Amendment 2 (EXTTEMPLATE,

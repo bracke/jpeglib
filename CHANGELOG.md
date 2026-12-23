@@ -2,6 +2,27 @@
 
 ## 0.1.0-dev
 
+- JPX (ISO/IEC 15444-2 Annex M, ITU-T T.801 (06/2021)) for the first
+  codestream: brand `jpx ` (or `jpx `/`jpxb` compatibility without brand
+  `jp2 `) selects the JPX rules; several colr boxes are chosen by PREC, then
+  APPROX (M.3.1, M.11.7.2) among methods 1-3, skipping vendor (4),
+  parameterized (5) and reserved methods; the CIELab and CIEJab EP
+  parameters are reported (M.11.7.4); the first Codestream Header box
+  (ihdr, pclr, cmap) and Compositing Layer Header box (cgrp, cdef, opct,
+  pxfm) override the jp2h box, which may follow the codestream or be absent
+  (M.5.2.1, M.8, M.11.5-M.11.7); the Opacity box is reported (M.11.7.6);
+  Fragment Table boxes are assembled from fragments in the file (M.4,
+  M.11.3), while external fragments are refused without any I/O; the
+  Reader Requirements box is checked for consistency (M.11.1). Refused:
+  layers of other or several codestreams, cross-references to header
+  boxes, headers only in Compositing Layer Extensions boxes, a first
+  codestream in a Multiple Codestream box, non-integer pixel formats.
+  `Header_Info` gains `JPX`, `Fragmented`, `Colour_Precedence`,
+  `Colour_Approximation`, `Colour_Parameter_Count`, `Colour_Parameters`
+  and `Opacity`, `Channel_Info` gains `Chroma_Key`, and Table M.25 colour
+  space constants are added. `Capabilities.JPX_First_Codestream`
+  advertises it.
+
 - JPEG 2000 resolution reduction: `JPEG2000.Options.Reduce` (default 0)
   discards that many of the highest resolution levels of every
   tile-component, as OpenJPEG's `-r` does. Each tile-component shrinks to

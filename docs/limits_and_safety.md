@@ -108,7 +108,10 @@ the tier-1 decoder refuses more coding passes than the bit-planes allow, so no
 input drives a loop past its data. `Options.Reduce` is checked against the
 decomposition levels of every tile-component (main and tile-part COD/COC)
 before anything is allocated for a tile or written; a larger value fails with
-`Invalid_State` rather than being clamped. `Max_Samples` counts the reduced output
+`Invalid_State` rather than being clamped. A JPX fragment table's
+fragments must lie within the input, are counted against
+`Max_Working_Bytes` when assembled, and a fragment in another resource is
+refused without any I/O. `Max_Samples` counts the reduced output
 and the working-memory charge of a reduced decode is that of the reduced
 planes. Malformed input returns a failed result;
 a failed run-time check inside the decoder (a programming error) is reported as

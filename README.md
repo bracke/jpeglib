@@ -77,9 +77,15 @@ channel's samples as integers into caller storage, bounded by
 (like OpenJPEG's `-r`): the discarded subbands' code-blocks are not decoded,
 `Read_Reduced_Header` reports the reduced geometry (ISO/IEC 15444-1 B-15),
 and a reduction beyond the smallest number of decomposition levels of any
-tile-component fails with `Invalid_State`. Part 2
-(JPX) extensions are refused with `Unsupported_Feature`; there is no JPEG
-2000 encoder.
+tile-component fails with `Invalid_State`. JPX files (ISO/IEC 15444-2 Annex
+M) are read as far as their first codestream needs: the `jpx ` brand, the
+colr box chosen by precedence among several, the extended enumerated colour
+spaces with CIELab/CIEJab parameters, Codestream and Compositing Layer
+Header boxes overriding the JP2 header, the Opacity box (including chroma
+keys) and fragment tables whose fragments lie in the file; external
+fragments (URLs) are refused and never fetched. Part 2 codestream
+extensions are refused with `Unsupported_Feature`; there is no JPEG 2000
+encoder.
 
 `Jpeglib.JBIG2` decodes a JBIG2 page (ITU-T T.88, generic decoding
 procedures, bi-level) from PDF's `/JBIG2Decode` embedded stream with optional

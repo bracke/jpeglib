@@ -101,3 +101,12 @@ for every reduction of 16 fixtures, and against ffmpeg `-lowres` for the
 16-bit 9/7 file; the oracles and the cross-checks with ffmpeg and Pillow
 (`im.reduce`), which both fail on some of these files, are recorded in
 `tests/fixtures/jpeg2000/MANIFEST.md`.
+
+JPX reading (ISO/IEC 15444-2 Annex M) has no independent oracle for its
+box semantics; `Jpeglib_Testing.Test_JPX` builds JPX files around the
+codestreams and JP2 header boxes of the oracle-checked fixtures (fragment
+tables splitting them in 1 to 7 pieces, in order, out of order and in one
+Media Data box; header boxes moved into jpch/jplh; several colr boxes) and
+requires them to decode to exactly the samples of the fixture, and checks
+the box semantics against the clauses of ITU-T T.801 (06/2021) cited in
+`Jpeglib.JPEG2000`.
