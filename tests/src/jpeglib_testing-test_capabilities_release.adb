@@ -56,6 +56,7 @@ package body Jpeglib_Testing.Test_Capabilities_Release is
       Assert (Jpeglib.Capabilities.JPEG2000_Resolution_Reduction,
               "JPEG 2000 resolution reduction must be advertised");
       Assert (Jpeglib.Capabilities.JPX_First_Codestream, "JPX first-codestream reading must be advertised");
+      Assert (Jpeglib.Capabilities.JPEG2000_Tile_Output, "JPEG 2000 tile output must be advertised");
       Assert (Jpeglib.Capabilities.JBIG2_Decode, "JBIG2 decode must be advertised");
       Assert (Jpeglib.Capabilities.JBIG2_Extended_Template, "the JBIG2 extended template must be advertised");
    end Capability_Surface_Advertises_Complete_Library;

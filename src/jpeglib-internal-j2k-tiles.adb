@@ -3,7 +3,6 @@ with Ada.Containers.Vectors;
 with Ada.Finalization;
 with Ada.Unchecked_Deallocation;
 with Jpeglib.Errors;
-with Jpeglib.Internal.J2K.Buffers;
 with Jpeglib.Internal.J2K.Tier1;
 
 package body Jpeglib.Internal.J2K.Tiles is
@@ -116,8 +115,6 @@ package body Jpeglib.Internal.J2K.Tiles is
    package Node_Buffers is new Buffers (Node, Node_Array);
    package Position_Buffers is new Buffers (Position_Key, Position_Array);
    package Byte_Buffers is new Buffers (Jpeglib.Byte, Byte_Array);
-   package Int_Buffers is new Buffers (Int64, WT.Int64_Plane);
-   package Real_Buffers is new Buffers (Long_Float, WT.Real_Plane);
 
    --  An aliased Streams.Byte_Array for the MQ decoder.
    type Scratch_Buffer is new Ada.Finalization.Limited_Controlled with record
@@ -131,22 +128,6 @@ package body Jpeglib.Internal.J2K.Tiles is
          Free (Object.Data);
       end if;
    end Finalize;
-
-   type Int_Buffer_Array is array (Natural range <>) of Int_Buffers.Buffer;
-   type Real_Buffer_Array is array (Natural range <>) of Real_Buffers.Buffer;
-
-   --  X0 .. Y1: the tile-component (B-12); RX0 .. RY1: its resolution
-   --  Kept = Levels - Opts.Reduce (B-15), the one decoded and emitted.
-   type Component_Tile is record
-      X0, X1, Y0, Y1   : Int64 := 0;
-      RX0, RX1         : Int64 := 0;
-      RY0, RY1         : Int64 := 0;
-      Levels           : Natural := 0;
-      Kept             : Natural := 0;
-      First_Resolution : Int64 := 0;
-      Reversible       : Boolean := True;
-   end record;
-   type Component_Tile_Array is array (Natural range <>) of Component_Tile;
 
    --  Number of tag tree nodes for W x H leaves.
    function Tree_Nodes (W, H : Int64) return Int64 is
@@ -177,15 +158,128 @@ package body Jpeglib.Internal.J2K.Tiles is
       return R;
    end Floor_Log2;
 
+   --  Plane width bounds ----------------------------------------------------
+
+   function Sat_Add (A, B : Int64) return Int64 is (if A > Saturation - B then Saturation else A + B)
+   with Pre => A in 0 .. Saturation and then B in 0 .. Saturation;
+
+   --  One 1D 5/3 synthesis pass (F-5 then F-6) over samples of magnitude at
+   --  most A. An even result x - floor ((a + b + 2) / 4) is at most
+   --  E = A + (A + 1) / 2 + 2 (the floor is at most A / 2 + 3 / 2 in
+   --  magnitude); an odd result x + floor ((a' + b') / 2) over those is at
+   --  most A + E + 1; the sums are at most 2 * E + 2. A becomes the new
+   --  bound, Peak the largest of all.
+   procedure Pass_53 (A : in out Int64; Peak : in out Int64)
+   with Pre => A in 0 .. Saturation and then Peak in 0 .. Saturation,
+        Post => A in 0 .. Saturation and then Peak in A .. Saturation
+   is
+      E : constant Int64 := Sat_Add (Sat_Add (A, (A + 1) / 2), 2);
+      O : constant Int64 := Sat_Add (Sat_Add (A, E), 1);
+   begin
+      Peak := Int64'Max (Peak, Int64'Max (O, Sat_Add (Sat_Add (E, E), 2)));
+      A := O;
+   end Pass_53;
+
+   function Reversible_Bound (Bits : Bit_Count_Array) return Int64 is
+      A    : Int64 := Pow2 (Bits (Bits'First));
+      Peak : Int64 := A;
+   begin
+      for R in Bits'First + 1 .. Bits'Last loop
+         --  Resolution R: the lower resolution's result and this one's
+         --  high-pass coefficients, a horizontal then a vertical pass.
+         A := Int64'Max (A, Pow2 (Bits (R)));
+         Peak := Int64'Max (Peak, A);
+         Pass_53 (A, Peak);
+         Pass_53 (A, Peak);
+      end loop;
+      return Peak;
+   end Reversible_Bound;
+
+   --  G = Y0 - floor ((Y1 + Y2) / 4) is at most A + (A + 1) / 2 + 1, R and
+   --  B = Y2 + G, Y1 + G at most A + that; the sum Y1 + Y2 at most 2 * A.
+   function RCT_Bound (A : Int64) return Int64 is
+      G : constant Int64 := Sat_Add (Sat_Add (A, (A + 1) / 2), 1);
+   begin
+      return Sat_Add (A, G);
+   end RCT_Bound;
+
+   --  Every step's bound grows by this factor to cover rounding.
+   Real_Margin : constant := 1.001;
+
+   function Irreversible_Bound (Magnitudes : Magnitude_Array) return Long_Float is
+      A    : Long_Float := Magnitudes (Magnitudes'First);
+      Peak : Long_Float := A;
+
+      --  One 1D 9/7 synthesis pass (F.3.8.2): the scaling, then each lifting
+      --  step adds twice its coefficient's magnitude times the neighbours'
+      --  bound; the neighbour sums are at most twice the result.
+      procedure Pass is
+         Scaled : constant Long_Float := A * 1.230_174_104_914_001 * Real_Margin;
+         E1     : constant Long_Float := Scaled * (1.0 + 2.0 * 0.443_506_852_043_971) * Real_Margin;
+         O1     : constant Long_Float := (Scaled + 2.0 * 0.882_911_075_530_934 * E1) * Real_Margin;
+         E2     : constant Long_Float := (E1 + 2.0 * 0.052_980_118_572_961 * O1) * Real_Margin;
+         O2     : constant Long_Float := (O1 + 2.0 * 1.586_134_342_059_924 * E2) * Real_Margin;
+      begin
+         A := Long_Float'Min (Real_Saturation, O2);
+         Peak := Long_Float'Min (Real_Saturation, Long_Float'Max (Peak, 2.0 * A));
+      end Pass;
+   begin
+      for R in Magnitudes'First + 1 .. Magnitudes'Last loop
+         A := Long_Float'Max (A, Magnitudes (R));
+         Peak := Long_Float'Max (Peak, A);
+         Pass;
+         Pass;
+      end loop;
+      return Peak;
+   end Irreversible_Bound;
+
+   --  The largest row sum of the ICT's coefficients (G.3) is 1 + 1.772.
+   function ICT_Bound (A : Long_Float) return Long_Float is
+     (Long_Float'Min (Real_Saturation, A * 2.772 * Real_Margin));
+
+   function Value (Tile : Decoded_Tile; Component : Natural; X, Y : Int64) return Int64 is
+      T : Component_Tile renames Tile.Comps (Component);
+      I : constant Int64 := (Y - T.RY0) * (T.RX1 - T.RX0) + (X - T.RX0);
+
+      --  V + Shift clamped, without overflow for any V.
+      function Clamp (V : Int64) return Int64 is
+        (if V >= T.High - T.Shift then T.High elsif V <= T.Low - T.Shift then T.Low else V + T.Shift);
+
+      function Round (V : Long_Float) return Int64 is
+         W : constant Long_Float := V + Long_Float (T.Shift);
+      begin
+         return (if W <= Long_Float (T.Low) then T.Low
+                 elsif W >= Long_Float (T.High) then T.High
+                 else Int64 (Long_Float'Unbiased_Rounding (W)));
+      end Round;
+   begin
+      case T.Kind is
+         when Integer_32_Plane =>
+            return Clamp (Int64 (Tile.Int32s (Component).Data (I)));
+         when Integer_64_Plane =>
+            return Clamp (Tile.Int64s (Component).Data (I));
+         when Real_32_Plane =>
+            return Round (Long_Float (Tile.Real32s (Component).Data (I)));
+         when Real_64_Plane =>
+            return Round (Tile.Real64s (Component).Data (I));
+      end case;
+   end Value;
+
+   procedure Inverse_53_32 is new WT.Inverse_53 (Interfaces.Integer_32, WT.Int32_Plane);
+   procedure Inverse_53_64 is new WT.Inverse_53 (Int64, WT.Int64_Plane);
+   procedure Inverse_97_32 is new WT.Inverse_97 (Float, WT.Real32_Plane);
+   procedure Inverse_97_64 is new WT.Inverse_97 (Long_Float, WT.Real_Plane);
+
    procedure Decode_Tile
-     (S          : in out Session;
-      Data       : Streams.Byte_Array;
-      Item       : Codestream.Header;
-      Tile       : Natural;
-      Parts      : Codestream.Part_Vectors.Vector;
-      Has_Packed : Boolean;
-      Packed     : Streams.Byte_Array;
-      Output     : in out Sink'Class)
+     (S            : in out Session;
+      Data         : Streams.Byte_Array;
+      Item         : Codestream.Header;
+      Tile         : Natural;
+      Parts        : Codestream.Part_Vectors.Vector;
+      Has_Packed   : Boolean;
+      Packed       : Streams.Byte_Array;
+      Measure_Only : Boolean;
+      Output       : in out Sink'Class)
    is
       Last_Comp : constant Natural := Item.Last;
       P  : constant Int64 := Int64 (Tile) mod Item.Tiles_X;
@@ -195,7 +289,8 @@ package body Jpeglib.Internal.J2K.Tiles is
       TY0 : constant Int64 := Int64'Max (Item.Tile_Y0 + Q * Item.Tile_H, Item.Y0);
       TY1 : constant Int64 := Int64'Min (Item.Tile_Y0 + (Q + 1) * Item.Tile_H, Item.Y1);
 
-      Comps : Component_Tile_Array (0 .. Last_Comp);
+      Planes : Decoded_Tile (Last_Comp);
+      Comps  : Component_Tile_Array renames Planes.Comps;
 
       Resolutions : Resolution_Buffers.Buffer;
       Bands       : Band_Buffers.Buffer;
@@ -206,9 +301,6 @@ package body Jpeglib.Internal.J2K.Tiles is
       Tile_Data   : Byte_Buffers.Buffer;
       Segments    : Segment_Vectors.Vector;
       Chunks      : Chunk_Vectors.Vector;
-      Int_Planes  : Int_Buffer_Array (0 .. Last_Comp);
-      Real_Planes : Real_Buffer_Array (0 .. Last_Comp);
-
       Total_Resolutions : Int64 := 0;
       Total_Bands       : Int64 := 0;
       Total_Precincts   : Int64 := 0;
@@ -249,6 +341,9 @@ package body Jpeglib.Internal.J2K.Tiles is
                T.RY0 := Ceil_Div (T.Y0, Pow2 (S.Opts.Reduce));
                T.RY1 := Ceil_Div (T.Y1, Pow2 (S.Opts.Reduce));
                T.Reversible := Style.Reversible;
+               T.Shift := (if Info.Signed then 0 else Pow2 (Info.Precision - 1));
+               T.Low := (if Info.Signed then -Pow2 (Info.Precision - 1) else 0);
+               T.High := (if Info.Signed then Pow2 (Info.Precision - 1) - 1 else Pow2 (Info.Precision) - 1);
                T.First_Resolution := Total_Resolutions;
                Total_Resolutions := Total_Resolutions + Int64 (Style.Levels) + 1;
                Total_Bands := Total_Bands + 3 * Int64 (Style.Levels) + 1;
@@ -877,6 +972,9 @@ package body Jpeglib.Internal.J2K.Tiles is
             Max_Length := Longest;
          end;
          Take (Max_Length);
+         if Measure_Only then
+            return;
+         end if;
          Scratch.Data := new Streams.Byte_Array (1 .. Positive (Max_Length));
          for BandI in 0 .. Total_Bands - 1 loop
             declare
@@ -942,15 +1040,23 @@ package body Jpeglib.Internal.J2K.Tiles is
                                          (BY0 - Band.Y0 + Y + Band.Y_Offset) * Stride
                                          + (BX0 - Band.X0 + X + Band.X_Offset);
                                     begin
-                                       if ROI > 0 and then M >= Pow2 (ROI + 1) then
+                                       --  M is below 2 ** (Tier1.Max_Planes + 1), so a larger shift never applies.
+                                       if ROI in 1 .. Tier1.Max_Planes and then M >= Pow2 (ROI + 1) then
                                           M := M / Pow2 (ROI);
                                        end if;
-                                       if T.Reversible then
-                                          Int_Planes (C).Data (Dst) := (if V < 0 then -(M / 2) else M / 2);
-                                       else
-                                          Real_Planes (C).Data (Dst) :=
-                                            (if V < 0 then -1.0 else 1.0) * Long_Float (M) * Band.Step / 2.0;
-                                       end if;
+                                       case T.Kind is
+                                          when Integer_32_Plane =>
+                                             Planes.Int32s (C).Data (Dst) :=
+                                               Interfaces.Integer_32 (if V < 0 then -(M / 2) else M / 2);
+                                          when Integer_64_Plane =>
+                                             Planes.Int64s (C).Data (Dst) := (if V < 0 then -(M / 2) else M / 2);
+                                          when Real_32_Plane =>
+                                             Planes.Real32s (C).Data (Dst) :=
+                                               Float ((if V < 0 then -1.0 else 1.0) * Long_Float (M) * Band.Step / 2.0);
+                                          when Real_64_Plane =>
+                                             Planes.Real64s (C).Data (Dst) :=
+                                               (if V < 0 then -1.0 else 1.0) * Long_Float (M) * Band.Step / 2.0;
+                                       end case;
                                     end;
                                  end loop;
                               end loop;
@@ -963,7 +1069,79 @@ package body Jpeglib.Internal.J2K.Tiles is
          end loop;
       end Decode_Blocks;
 
-      --  Wavelet, component transform, output --------------------------
+      --  Plane widths ------------------------------------------------------
+
+      --  Chooses each component's Kind from its bands' parameters (see the
+      --  package description) and returns the planes' bytes.
+      function Choose_Kinds return Int64 is
+         Int_Bound  : array (0 .. Last_Comp) of Int64 := [others => 0];
+         Real_Bound : array (0 .. Last_Comp) of Long_Float := [others => 0.0];
+         Narrow     : array (0 .. Last_Comp) of Boolean := [others => False];   --  precision allows Float
+         Total      : Int64 := 0;
+      begin
+         for C in 0 .. Last_Comp loop
+            declare
+               T    : constant Component_Tile := Comps (C);
+               ROI  : constant Int64 := Int64 (Item.Code (C).ROI_Shift);
+               Bits : Bit_Count_Array (0 .. T.Kept) := [others => 0];
+               Mags : Magnitude_Array (0 .. T.Kept) := [others => 0.0];
+            begin
+               for BI in 0 .. Total_Bands - 1 loop
+                  declare
+                     Band : constant Band_Info := Bands.Data (BI);
+                     --  Tier-1 decodes at most Mb + ROI (and Tier1.Max_Planes)
+                     --  magnitude bit-planes; a coefficient is below 2 ** that.
+                     B    : constant Natural :=
+                       Natural (Int64'Max (0, Int64'Min (Tier1.Max_Planes, Int64 (Band.Mb) + ROI)));
+                  begin
+                     if Band.Component = C and then Band.Resolution <= T.Kept then
+                        Bits (Band.Resolution) := Natural'Max (Bits (Band.Resolution), B);
+                        Mags (Band.Resolution) :=
+                          Long_Float'Max
+                            (Mags (Band.Resolution), Long_Float'Min (Real_Saturation, 2.0 ** B * Band.Step));
+                     end if;
+                  end;
+               end loop;
+               Int_Bound (C) := Reversible_Bound (Bits);
+               Real_Bound (C) := Irreversible_Bound (Mags);
+               Narrow (C) := Item.Comp (C).Precision <= Real_32_Precision;
+            end;
+         end loop;
+         --  The component transform combines components 0 .. 2: one bound
+         --  and one width for the three.
+         if Item.Defaults.MCT and then Last_Comp >= 2 then
+            declare
+               A : constant Int64 := Int64'Max (Int_Bound (0), Int64'Max (Int_Bound (1), Int_Bound (2)));
+               R : constant Long_Float :=
+                 Long_Float'Max (Real_Bound (0), Long_Float'Max (Real_Bound (1), Real_Bound (2)));
+               N : constant Boolean := Narrow (0) and then Narrow (1) and then Narrow (2);
+            begin
+               for C in 0 .. 2 loop
+                  Int_Bound (C) := Int64'Max (A, RCT_Bound (A));
+                  Real_Bound (C) := Long_Float'Max (R, ICT_Bound (R));
+                  Narrow (C) := N;
+               end loop;
+            end;
+         end if;
+         for C in 0 .. Last_Comp loop
+            declare
+               T : Component_Tile renames Comps (C);
+            begin
+               if T.Reversible then
+                  T.Kind := (if Int_Bound (C) <= Integer_32_Limit then Integer_32_Plane else Integer_64_Plane);
+                  T.Bounded := Int_Bound (C) < Saturation;
+               else
+                  T.Kind :=
+                    (if Narrow (C) and then Real_Bound (C) < Real_32_Limit then Real_32_Plane else Real_64_Plane);
+                  T.Bounded := Real_Bound (C) < Real_Saturation;
+               end if;
+               Total := Add (S, Total, Mul (S, Mul (S, T.RX1 - T.RX0, T.RY1 - T.RY0), Element_Bytes (T.Kind)));
+            end;
+         end loop;
+         return Total;
+      end Choose_Kinds;
+
+      --  Wavelet, component transform --------------------------------------
 
       procedure Inverse_Transforms is
       begin
@@ -972,6 +1150,7 @@ package body Jpeglib.Internal.J2K.Tiles is
                T      : constant Component_Tile := Comps (C);
                Levels : WT.Extent_Array (0 .. T.Kept);
                Longest : constant Int64 := Int64'Max (T.RX1 - T.RX0, T.RY1 - T.RY0) + 8;
+               Stride : constant Int64 := T.RX1 - T.RX0;
             begin
                for R in 0 .. T.Kept loop
                   declare
@@ -981,26 +1160,44 @@ package body Jpeglib.Internal.J2K.Tiles is
                   end;
                end loop;
                if T.RX1 > T.RX0 and then T.RY1 > T.RY0 and then T.Kept > 0 then
-                  Take (Longest * 8);
-                  if T.Reversible then
-                     declare
-                        Line : Int_Buffers.Buffer;
-                     begin
-                        Int_Buffers.Allocate (Line, 0, Longest - 1, 0);
-                        WT.Inverse_53 (S, Int_Planes (C).Data.all, T.RX1 - T.RX0, Levels, Line.Data.all);
-                     end;
-                  else
-                     declare
-                        Line : Real_Buffers.Buffer;
-                     begin
-                        Real_Buffers.Allocate (Line, 0, Longest - 1, 0.0);
-                        WT.Inverse_97 (S, Real_Planes (C).Data.all, T.RX1 - T.RX0, Levels, Line.Data.all);
-                     end;
+                  Take (Longest * Element_Bytes (T.Kind));
+                  if not Measure_Only then
+                     case T.Kind is
+                        when Integer_32_Plane =>
+                           declare
+                              Line : Int32_Buffers.Buffer;
+                           begin
+                              Int32_Buffers.Allocate (Line, 0, Longest - 1, 0);
+                              Inverse_53_32 (S, Planes.Int32s (C).Data.all, Stride, Levels, Line.Data.all);
+                           end;
+                        when Integer_64_Plane =>
+                           declare
+                              Line : Int64_Buffers.Buffer;
+                           begin
+                              Int64_Buffers.Allocate (Line, 0, Longest - 1, 0);
+                              Inverse_53_64 (S, Planes.Int64s (C).Data.all, Stride, Levels, Line.Data.all);
+                           end;
+                        when Real_32_Plane =>
+                           declare
+                              Line : Real32_Buffers.Buffer;
+                           begin
+                              Real32_Buffers.Allocate (Line, 0, Longest - 1, 0.0);
+                              Inverse_97_32 (S, Planes.Real32s (C).Data.all, Stride, Levels, Line.Data.all);
+                           end;
+                        when Real_64_Plane =>
+                           declare
+                              Line : Real64_Buffers.Buffer;
+                           begin
+                              Real64_Buffers.Allocate (Line, 0, Longest - 1, 0.0);
+                              Inverse_97_64 (S, Planes.Real64s (C).Data.all, Stride, Levels, Line.Data.all);
+                           end;
+                     end case;
                   end if;
                end if;
             end;
          end loop;
-         --  Inverse component transform (G.2, G.3).
+         --  Inverse component transform (G.2, G.3), computed in 64 bits;
+         --  Choose_Kinds gave components 0 .. 2 one width.
          if Item.Defaults.MCT and then Last_Comp >= 2 then
             for C in 1 .. 2 loop
                if Comps (C).RX0 /= Comps (0).RX0 or else Comps (C).RX1 /= Comps (0).RX1
@@ -1009,91 +1206,80 @@ package body Jpeglib.Internal.J2K.Tiles is
                   Fail (S, Errors.Frame_Invalid_Definition);
                end if;
             end loop;
-            if Comps (0).Reversible and then Comps (1).Reversible and then Comps (2).Reversible then
-               for I in 0 .. (Comps (0).RX1 - Comps (0).RX0) * (Comps (0).RY1 - Comps (0).RY0) - 1 loop
-                  declare
-                     Y0 : constant Int64 := Int_Planes (0).Data (I);
-                     Y1 : constant Int64 := Int_Planes (1).Data (I);
-                     Y2 : constant Int64 := Int_Planes (2).Data (I);
-                     G  : constant Int64 := Y0 - Floor_Div (Y1 + Y2, 4);
-                  begin
-                     Int_Planes (0).Data (I) := Y2 + G;
-                     Int_Planes (1).Data (I) := G;
-                     Int_Planes (2).Data (I) := Y1 + G;
-                  end;
-               end loop;
-            elsif not (Comps (0).Reversible or else Comps (1).Reversible or else Comps (2).Reversible) then
-               for I in 0 .. (Comps (0).RX1 - Comps (0).RX0) * (Comps (0).RY1 - Comps (0).RY0) - 1 loop
-                  declare
-                     Y0 : constant Long_Float := Real_Planes (0).Data (I);
-                     Y1 : constant Long_Float := Real_Planes (1).Data (I);
-                     Y2 : constant Long_Float := Real_Planes (2).Data (I);
-                  begin
-                     Real_Planes (0).Data (I) := Y0 + 1.402 * Y2;
-                     Real_Planes (1).Data (I) := Y0 - 0.344_13 * Y1 - 0.714_14 * Y2;
-                     Real_Planes (2).Data (I) := Y0 + 1.772 * Y1;
-                  end;
-               end loop;
-            else
+            if not (Comps (0).Reversible = Comps (1).Reversible and then Comps (1).Reversible = Comps (2).Reversible)
+            then
                Fail (S, Errors.Unsupported_Feature);   --  a component transform over mixed filters
+            elsif Measure_Only then
+               null;
+            elsif Comps (0).Reversible then
+               declare
+                  function Get (C : Natural; I : Int64) return Int64 is
+                    (if Comps (C).Kind = Integer_32_Plane then Int64 (Planes.Int32s (C).Data (I))
+                     else Planes.Int64s (C).Data (I));
+                  procedure Set (C : Natural; I : Int64; V : Int64) is
+                  begin
+                     if Comps (C).Kind = Integer_32_Plane then
+                        Planes.Int32s (C).Data (I) := Interfaces.Integer_32 (V);
+                     else
+                        Planes.Int64s (C).Data (I) := V;
+                     end if;
+                  end Set;
+               begin
+                  for I in 0 .. (Comps (0).RX1 - Comps (0).RX0) * (Comps (0).RY1 - Comps (0).RY0) - 1 loop
+                     declare
+                        Y0 : constant Int64 := Get (0, I);
+                        Y1 : constant Int64 := Get (1, I);
+                        Y2 : constant Int64 := Get (2, I);
+                        G  : constant Int64 := Y0 - Floor_Div (Y1 + Y2, 4);
+                     begin
+                        Set (0, I, Y2 + G);
+                        Set (1, I, G);
+                        Set (2, I, Y1 + G);
+                     end;
+                  end loop;
+               end;
+            else
+               declare
+                  function Get (C : Natural; I : Int64) return Long_Float is
+                    (if Comps (C).Kind = Real_32_Plane then Long_Float (Planes.Real32s (C).Data (I))
+                     else Planes.Real64s (C).Data (I));
+                  procedure Set (C : Natural; I : Int64; V : Long_Float) is
+                  begin
+                     if Comps (C).Kind = Real_32_Plane then
+                        Planes.Real32s (C).Data (I) := Float (V);
+                     else
+                        Planes.Real64s (C).Data (I) := V;
+                     end if;
+                  end Set;
+               begin
+                  for I in 0 .. (Comps (0).RX1 - Comps (0).RX0) * (Comps (0).RY1 - Comps (0).RY0) - 1 loop
+                     declare
+                        Y0 : constant Long_Float := Get (0, I);
+                        Y1 : constant Long_Float := Get (1, I);
+                        Y2 : constant Long_Float := Get (2, I);
+                     begin
+                        Set (0, I, Y0 + 1.402 * Y2);
+                        Set (1, I, Y0 - 0.344_13 * Y1 - 0.714_14 * Y2);
+                        Set (2, I, Y0 + 1.772 * Y1);
+                     end;
+                  end loop;
+               end;
             end if;
          end if;
       end Inverse_Transforms;
 
-      procedure Emit is
-      begin
-         for C in 0 .. Last_Comp loop
-            declare
-               T     : constant Component_Tile := Comps (C);
-               Info  : constant CS.Component_Info := Item.Comp (C);
-               W     : constant Int64 := T.RX1 - T.RX0;
-               Shift : constant Int64 := (if Info.Signed then 0 else Pow2 (Info.Precision - 1));
-               Low   : constant Int64 := (if Info.Signed then -Pow2 (Info.Precision - 1) else 0);
-               High  : constant Int64 :=
-                 (if Info.Signed then Pow2 (Info.Precision - 1) - 1 else Pow2 (Info.Precision) - 1);
-            begin
-               if W > 0 then
-                  declare
-                     Row : Int_Buffers.Buffer;
-                  begin
-                     Take (W * 8);
-                     Int_Buffers.Allocate (Row, 0, W - 1, 0);
-                     for Y in 0 .. T.RY1 - T.RY0 - 1 loop
-                        Poll (S);
-                        for X in 0 .. W - 1 loop
-                           if T.Reversible then
-                              Row.Data (X) :=
-                                Int64'Max (Low, Int64'Min (High, Int_Planes (C).Data (Y * W + X) + Shift));
-                           else
-                              declare
-                                 V : constant Long_Float := Real_Planes (C).Data (Y * W + X) + Long_Float (Shift);
-                              begin
-                                 Row.Data (X) :=
-                                   (if V <= Long_Float (Low) then Low
-                                    elsif V >= Long_Float (High) then High
-                                    else Int64 (Long_Float'Unbiased_Rounding (V)));
-                              end;
-                           end if;
-                        end loop;
-                        Output.Put_Row (C, T.RX0, T.RY0 + Y, Row.Data.all);
-                     end loop;
-                  end;
-               end if;
-            end;
-         end loop;
-      end Emit;
-
    begin
+      Planes.Number := Tile;
       --  Structure counts and the working memory they need.
       Count_Structures;
       for C in 0 .. Last_Comp loop
          Max_Levels := Natural'Max (Max_Levels, Comps (C).Levels);
       end loop;
-      Take (Mul (S, Data_Length, 8));
       Take (Total_Resolutions * 96 + Total_Bands * 160);
       Resolution_Buffers.Allocate (Resolutions, 0, Total_Resolutions - 1, (others => <>));
       Band_Buffers.Allocate (Bands, 0, Total_Bands - 1, (others => <>));
       Build_Geometry;
+      Take (Choose_Kinds);
       Take (Mul (S, Total_Precincts, 16) + Mul (S, Total_Precincts, 3 * 48));
       Precinct_Buffers.Allocate (Precincts, 0, Total_Precincts - 1, (others => <>));
       Precinct_Band_Buffers.Allocate (PBands, 0, 3 * Total_Precincts - 1, (others => <>));
@@ -1121,23 +1307,39 @@ package body Jpeglib.Internal.J2K.Tiles is
          Data_Last := Length - 1;
       end;
 
-      for C in 0 .. Last_Comp loop
-         declare
-            T : constant Component_Tile := Comps (C);
-            N : constant Int64 := (T.RX1 - T.RX0) * (T.RY1 - T.RY0);
-         begin
-            if T.Reversible then
-               Int_Buffers.Allocate (Int_Planes (C), 0, N - 1, 0);
-            else
-               Real_Buffers.Allocate (Real_Planes (C), 0, N - 1, 0.0);
-            end if;
-         end;
-      end loop;
+      if not Measure_Only then
+         for C in 0 .. Last_Comp loop
+            declare
+               T : constant Component_Tile := Comps (C);
+               N : constant Int64 := (T.RX1 - T.RX0) * (T.RY1 - T.RY0);
+            begin
+               case T.Kind is
+                  when Integer_32_Plane => Int32_Buffers.Allocate (Planes.Int32s (C), 0, N - 1, 0);
+                  when Integer_64_Plane => Int64_Buffers.Allocate (Planes.Int64s (C), 0, N - 1, 0);
+                  when Real_32_Plane => Real32_Buffers.Allocate (Planes.Real32s (C), 0, N - 1, 0.0);
+                  when Real_64_Plane => Real64_Buffers.Allocate (Planes.Real64s (C), 0, N - 1, 0.0);
+               end case;
+            end;
+         end loop;
+      end if;
 
       Run_Packets;
-      Decode_Blocks;
-      Inverse_Transforms;
-      Emit;
+      begin
+         Decode_Blocks;
+         Inverse_Transforms;
+      exception
+         when Constraint_Error =>
+            --  Only a tile-component whose bound saturated (no 64-bit bound
+            --  holds for its parameters) can overflow on valid arithmetic: that
+            --  is a property of the input. Anywhere else it is a defect.
+            if (for some T of Comps => not T.Bounded) then
+               Fail (S, Errors.Integer_Overflow);
+            end if;
+            raise;
+      end;
+      if not Measure_Only then
+         Output.Put_Tile (Planes);
+      end if;
       Release (S, Reserved);
    end Decode_Tile;
 

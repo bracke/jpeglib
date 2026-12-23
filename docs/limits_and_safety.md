@@ -113,12 +113,23 @@ fragments must lie within the input, are counted against
 `Max_Working_Bytes` when assembled, and a fragment in another resource is
 refused without any I/O. `Max_Samples` counts the reduced output
 and the working-memory charge of a reduced decode is that of the reduced
-planes. Malformed input returns a failed result;
+planes. Sample planes are charged by their element size: 5/3 planes are
+Integer_32 only when a bound over the bands' magnitude bit counts (guard bits,
+exponent and ROI shift), every lifting step of every kept level and the
+inverse RCT proves no value or lifting sum can leave that range, so no input
+can overflow them; otherwise Integer_64, and when no 64-bit bound holds either,
+an overflow fails with `Integer_Overflow`. 9/7 planes are Float for components
+of at most 16 bits whose bound stays below 2 ** 100, else Long_Float.
+`Working_Bytes_Needed` runs the same reservations without decoding
+code-blocks or allocating planes and returns the exact peak; it is itself
+limited by `Max_Working_Bytes`. `Decode_Tiles` needs no output storage and
+holds one tile at a time. Malformed input returns a failed result;
 a failed run-time check inside the decoder (a programming error) is reported as
 `Internal_Invariant_Failed` and storage exhaustion as `Output_Limit_Exceeded`, never propagated. Output goes
 only into the caller's array after `Required_Length` was checked against it.
 `Options.Continue` is called at least once per 4,096 input bytes, per
-code-block and per output row; a False answer ends the call with
+code-block and per output row (per tile for `Decode_Tiles`, whose Sink can
+also stop the decode); a False answer ends the call with
 `Operation_Cancelled` and the function is not called again. The JPEG 2000
 tests truncate fixtures at every byte, corrupt them deterministically, set
 each limit just below what an image needs and cancel at every call of

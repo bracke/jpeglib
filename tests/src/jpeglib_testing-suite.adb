@@ -13,6 +13,7 @@ with Jpeglib_Testing.Test_JBIG2;
 with Jpeglib_Testing.Test_Libjpeg_Parity;
 with Jpeglib_Testing.Test_JPEG2000;
 with Jpeglib_Testing.Test_JPEG2000_Reduce;
+with Jpeglib_Testing.Test_JPEG2000_Tiles;
 with Jpeglib_Testing.Test_JPX;
 with Jpeglib_Testing.Test_MQ;
 with Jpeglib_Testing.Test_Writers_Streams;
@@ -42,6 +43,7 @@ package body Jpeglib_Testing.Suite is
       JPEG2000 : constant AUnit.Test_Cases.Test_Case_Access := new Jpeglib_Testing.Test_JPEG2000.Test;
       JPEG2000_Reduce : constant AUnit.Test_Cases.Test_Case_Access :=
         new Jpeglib_Testing.Test_JPEG2000_Reduce.Test;
+      JPEG2000_Tiles : constant AUnit.Test_Cases.Test_Case_Access := new Jpeglib_Testing.Test_JPEG2000_Tiles.Test;
       JPX_Format : constant AUnit.Test_Cases.Test_Case_Access := new Jpeglib_Testing.Test_JPX.Test;
       MQ_Decoder : constant AUnit.Test_Cases.Test_Case_Access := new Jpeglib_Testing.Test_MQ.Test;
       Writers_Streams : constant AUnit.Test_Cases.Test_Case_Access :=
@@ -60,6 +62,7 @@ package body Jpeglib_Testing.Suite is
       Suite.Add_Test (Libjpeg_Parity);
       Suite.Add_Test (JPEG2000);
       Suite.Add_Test (JPEG2000_Reduce);
+      Suite.Add_Test (JPEG2000_Tiles);
       Suite.Add_Test (JPX_Format);
       Suite.Add_Test (MQ_Decoder);
       Suite.Add_Test (Writers_Streams);

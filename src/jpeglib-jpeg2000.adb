@@ -1,11 +1,14 @@
+with Ada.Exceptions;
 with Ada.Assertions;
 with Ada.Finalization;
 with Ada.Unchecked_Deallocation;
 with Jpeglib.Errors;
 with Jpeglib.Internal.J2K;
 with Jpeglib.Internal.J2K.Boxes;
+with Jpeglib.Internal.J2K.Buffers;
 with Jpeglib.Internal.J2K.Codestream;
 with Jpeglib.Internal.J2K.Tiles;
+with Jpeglib.Internal.J2K.Wavelets;
 
 package body Jpeglib.JPEG2000 is
 
@@ -29,6 +32,8 @@ package body Jpeglib.JPEG2000 is
          Free (Object.Data);
       end if;
    end Finalize;
+
+   package Table_Buffers is new Jpeglib.Internal.J2K.Buffers (J.Int64, Jpeglib.Internal.J2K.Wavelets.Int64_Plane);
 
    function Failure_For (S : J.Session) return Results.Result is
      (if S.Error.Code = Errors.No_Error then Results.Failure (Errors.Internal_Invariant_Failed)
@@ -382,28 +387,168 @@ package body Jpeglib.JPEG2000 is
       return Total;
    end Channel_Offset;
 
+   --  Tile views ------------------------------------------------------------
+
+   --  Where channel K's samples come from.
+   --  Component: the codestream component (0-based); CX0, CY0: the
+   --  channel grid's origin on the component's grid; Table: the first entry
+   --  of its palette column in View_Context.Table when Palette.
+   type Channel_Map is record
+      Component : Natural := 0;
+      CX0, CY0  : J.Int64 := 0;
+      Palette   : Boolean := False;
+      Table     : J.Int64 := 0;
+   end record;
+   type Channel_Map_Array is array (Channel_Index) of Channel_Map;
+
+   --  What every view of one decode shares: the channel mapping and the
+   --  palette columns the channels use, read from the file once.
+   type View_Context is limited record
+      Channels : Channel_Count := 0;
+      Map      : Channel_Map_Array;
+      Entries  : Natural := 0;
+      Table    : Table_Buffers.Buffer;
+   end record;
+
+   type View_State is record
+      Tile    : not null access constant JT.Decoded_Tile;
+      Context : not null access constant View_Context;
+   end record;
+
+   function Map_Of (View : Tile_View; Channel : Channel_Index) return Channel_Map is
+     (View.State.Context.Map (Channel));
+
+   function Channels (View : Tile_View) return Channel_Count is (View.State.Context.Channels);
+
+   function Tile_Index (View : Tile_View) return Natural is (JT.Index (View.State.Tile.all));
+
+   function First_X (View : Tile_View; Channel : Channel_Index) return Natural is
+     (Natural (JT.X0 (View.State.Tile.all, Map_Of (View, Channel).Component) - Map_Of (View, Channel).CX0));
+
+   function First_Y (View : Tile_View; Channel : Channel_Index) return Natural is
+     (Natural (JT.Y0 (View.State.Tile.all, Map_Of (View, Channel).Component) - Map_Of (View, Channel).CY0));
+
+   function Last_X (View : Tile_View; Channel : Channel_Index) return Natural is
+     (Natural (JT.X1 (View.State.Tile.all, Map_Of (View, Channel).Component) - Map_Of (View, Channel).CX0));
+
+   function Last_Y (View : Tile_View; Channel : Channel_Index) return Natural is
+     (Natural (JT.Y1 (View.State.Tile.all, Map_Of (View, Channel).Component) - Map_Of (View, Channel).CY0));
+
+   --  The sample at (X, Y) of Channel, as Decode_Wide writes it.
+   function Wide_Sample (View : Tile_View; Channel : Channel_Index; X, Y : Natural) return J.Int64
+   with Pre => Channel <= Channels (View)
+               and then X in First_X (View, Channel) .. Last_X (View, Channel) - 1
+               and then Y in First_Y (View, Channel) .. Last_Y (View, Channel) - 1;
+
+   function Wide_Sample (View : Tile_View; Channel : Channel_Index; X, Y : Natural) return J.Int64 is
+      Context : View_Context renames View.State.Context.all;
+      M       : constant Channel_Map := Context.Map (Channel);
+      V       : constant J.Int64 :=
+        JT.Value (View.State.Tile.all, M.Component, J.Int64 (X) + M.CX0, J.Int64 (Y) + M.CY0);
+   begin
+      if M.Palette then
+         --  The index is clamped to the palette.
+         return Context.Table.Data (M.Table + J.Int64'Max (0, J.Int64'Min (V, J.Int64 (Context.Entries) - 1)));
+      end if;
+      return V;
+   end Wide_Sample;
+
+   function Sample (View : Tile_View; Channel : Channel_Index; X, Y : Natural) return Interfaces.Integer_32 is
+     (Interfaces.Integer_32 (Wide_Sample (View, Channel, X, Y)));
+
+   --  Fails with Unsupported_Feature when a channel of Info does not fit
+   --  samples of Bits bits.
+   procedure Check_Precision (S : in out J.Session; Info : Header_Info; Bits : Natural) is
+   begin
+      for K in 1 .. Info.Channels loop
+         declare
+            Ch   : constant Channel_Info := Info.Channel (K);
+            Need : constant Natural := Natural (Ch.Precision) + (if Ch.Signed then 0 else 1);
+         begin
+            if Need > Bits then
+               J.Fail (S, Errors.Unsupported_Feature, Detail => J.Int64 (Ch.Precision));
+            end if;
+         end;
+      end loop;
+   end Check_Precision;
+
+   --  The decode: parses Data, fills Info, calls Start, then decodes the
+   --  tiles in order and calls Consume with a view of each. With Measure the
+   --  tiles are only measured (Tiles.Decode_Tile Measure_Only) and Consume is
+   --  not called. Peak: the most working memory reserved at once.
    generic
-      type Sample is range <>;
-      type Sample_Storage is array (Sample_Index range <>) of Sample;
-   procedure Decode_Into
+      Measure : Boolean;
+      with procedure Start (S : in out J.Session; Info : Header_Info);
+      with procedure Consume (S : in out J.Session; View : Tile_View);
+   procedure Drive
      (Data   : Streams.Byte_Array;
       Opts   : Options;
-      Output : in out Sample_Storage;
       Info   : out Header_Info;
+      Peak   : out J.Int64;
       Result : out Results.Result);
 
-   procedure Decode_Into
+   procedure Drive
      (Data   : Streams.Byte_Array;
       Opts   : Options;
-      Output : in out Sample_Storage;
       Info   : out Header_Info;
+      Peak   : out J.Int64;
       Result : out Results.Result)
    is
-      S      : J.Session;
-      Box    : JB.Container;
-      Holder : Byte_Holder;
+      S       : J.Session;
+      Box     : JB.Container;
+      Holder  : Byte_Holder;
+      Context : aliased View_Context;
 
-      --  Data: the codestream's bytes; Decode_Into.Data the file's.
+      type View_Sink is new JT.Sink with null record;
+      overriding procedure Put_Tile (Object : in out View_Sink; Tile : JT.Decoded_Tile'Class);
+      overriding procedure Put_Tile (Object : in out View_Sink; Tile : JT.Decoded_Tile'Class) is
+         pragma Unreferenced (Object);
+         State : aliased constant View_State := (Tile => Tile'Unchecked_Access, Context => Context'Unchecked_Access);
+         View  : Tile_View (State'Unchecked_Access);
+      begin
+         Consume (S, View);
+      end Put_Tile;
+
+      --  The channel mapping and the palette columns in use.
+      procedure Map_Channels (Item : JC.Header) is
+         D       : constant J.Int64 := J.Pow2 (Info.Reduce);
+         Columns : J.Int64 := 0;
+      begin
+         Context.Channels := Info.Channels;
+         Context.Entries := Box.Palette_Entries;
+         for K in 1 .. Info.Channels loop
+            if Info.Channel (K).From_Palette then
+               Columns := Columns + 1;
+            end if;
+         end loop;
+         if Columns > 0 then
+            J.Reserve (S, Columns * J.Int64 (Box.Palette_Entries) * 8);
+            Table_Buffers.Allocate (Context.Table, 0, Columns * J.Int64 (Box.Palette_Entries) - 1, 0);
+         end if;
+         Columns := 0;
+         for K in 1 .. Info.Channels loop
+            declare
+               Ch : constant Channel_Info := Info.Channel (K);
+               CI : constant JC.Component_Info := Item.Comp (Ch.Component - 1);
+               M  : Channel_Map renames Context.Map (K);
+            begin
+               M.Component := Ch.Component - 1;
+               M.CX0 := J.Ceil_Div (J.Ceil_Div (Item.X0, CI.XR), D);
+               M.CY0 := J.Ceil_Div (J.Ceil_Div (Item.Y0, CI.YR), D);
+               M.Palette := Ch.From_Palette;
+               if Ch.From_Palette then
+                  M.Table := Columns * J.Int64 (Box.Palette_Entries);
+                  for E in 0 .. Box.Palette_Entries - 1 loop
+                     Context.Table.Data (M.Table + J.Int64 (E)) :=
+                       JB.Palette_Value (Box, Drive.Data, E, Ch.Palette_Column - 1);
+                  end loop;
+                  Columns := Columns + 1;
+               end if;
+            end;
+         end loop;
+      end Map_Channels;
+
+      --  Data: the codestream's bytes; Drive.Data the file's.
       procedure Work (Data : Streams.Byte_Array) is
          Count : Positive;
       begin
@@ -412,7 +557,6 @@ package body Jpeglib.JPEG2000 is
             Item  : JC.Header (Count - 1);
             Next  : J.Int64;
             Parts : JC.Part_Vectors.Vector;
-            Offsets : array (Channel_Index) of Sample_Count := [others => 0];
             Packed_Main : Byte_Holder;
             --  Per tile-part sequence number: its Ippm bytes in Packed_Main.
             type Range_Pair is record
@@ -423,48 +567,7 @@ package body Jpeglib.JPEG2000 is
             type Range_Array_Access is access Range_Array;
             procedure Free_Ranges is new Ada.Unchecked_Deallocation (Range_Array, Range_Array_Access);
             Ippm : Range_Array_Access := null;
-
-            type Output_Sink is new JT.Sink with null record;
-            overriding procedure Put_Row
-              (Object : in out Output_Sink; Component : Natural; X0, Y : J.Int64; Values : JT.Sample_Row);
-            overriding procedure Put_Row
-              (Object : in out Output_Sink; Component : Natural; X0, Y : J.Int64; Values : JT.Sample_Row)
-            is
-               pragma Unreferenced (Object);
-               CI   : constant JC.Component_Info := Item.Comp (Component);
-               D    : constant J.Int64 := J.Pow2 (Info.Reduce);
-               CX0  : constant J.Int64 := J.Ceil_Div (J.Ceil_Div (Item.X0, CI.XR), D);
-               CY0  : constant J.Int64 := J.Ceil_Div (J.Ceil_Div (Item.Y0, CI.YR), D);
-            begin
-               for K in 1 .. Info.Channels loop
-                  declare
-                     Ch : constant Channel_Info := Info.Channel (K);
-                  begin
-                     if Ch.Component = Component + 1 then
-                        declare
-                           Base : constant Sample_Count :=
-                             Offsets (K) + Sample_Count (Y - CY0) * Sample_Count (Ch.Width) + Sample_Count (X0 - CX0);
-                        begin
-                           for I in Values'Range loop
-                              declare
-                                 V : J.Int64 := Values (I);
-                              begin
-                                 if Ch.From_Palette then
-                                    V := JB.Palette_Value
-                                      (Box, Decode_Into.Data,
-                                       Natural (J.Int64'Max (0, J.Int64'Min (V, J.Int64 (Box.Palette_Entries - 1)))),
-                                       Ch.Palette_Column - 1);
-                                 end if;
-                                 Output (Output'First + Base + Sample_Count (I - Values'First)) := Sample (V);
-                              end;
-                           end loop;
-                        end;
-                     end if;
-                  end;
-               end loop;
-            end Put_Row;
-
-            Sink : Output_Sink;
+            Sink : View_Sink;
          begin
             JC.Read_Main_Header (S, Data, Box.Codestream_First, Box.Codestream_Last, Item, Next);
             JC.Read_Tile_Parts (S, Data, Next, Box.Codestream_Last, Item, Parts);
@@ -518,25 +621,10 @@ package body Jpeglib.JPEG2000 is
                if Opts.Reduce > Levels then
                   J.Fail (S, Errors.Invalid_State, Detail => J.Int64 (Levels));
                end if;
-               Fill_Info (S, Decode_Into.Data, Box, Item, Info, Opts.Reduce, Levels);
+               Fill_Info (S, Drive.Data, Box, Item, Info, Opts.Reduce, Levels);
             end;
-            for K in 1 .. Info.Channels loop
-               declare
-                  Ch : constant Channel_Info := Info.Channel (K);
-                  Bits : constant J.Int64 := J.Int64 (Ch.Precision) + (if Ch.Signed then 0 else 1);
-               begin
-                  if Bits > J.Int64 (Sample'Size) then
-                     J.Fail (S, Errors.Unsupported_Feature, Detail => J.Int64 (Ch.Precision));
-                  end if;
-               end;
-               if K > 1 then
-                  Offsets (K) := Offsets (K - 1)
-                    + Sample_Count (Info.Channel (K - 1).Width) * Sample_Count (Info.Channel (K - 1).Height);
-               end if;
-            end loop;
-            if Output'Length < Required_Length (Info) then
-               J.Fail (S, Errors.Output_Limit_Exceeded, Detail => J.Int64 (Required_Length (Info)));
-            end if;
+            Map_Channels (Item);
+            Start (S, Info);
             declare
                Cursor : Positive := 1;
             begin
@@ -555,11 +643,13 @@ package body Jpeglib.JPEG2000 is
                      end loop;
                      JC.Apply_Tile_Headers (S, Data, Tile_Parts, T);
                      JC.Validate_Tile (S, T);
+                     --  The tile's packed packet headers, held while it decodes.
                      if Ippm /= null then
                         Has_Packed := True;
                         for P of Tile_Parts loop
                            Length := Length + (Ippm (P.Sequence).Last - Ippm (P.Sequence).First + 1);
                         end loop;
+                        J.Reserve (S, Length);
                         Packed.Data := new Streams.Byte_Array (1 .. Natural (Length));
                         for P of Tile_Parts loop
                            for K in Ippm (P.Sequence).First .. Ippm (P.Sequence).Last loop
@@ -584,11 +674,11 @@ package body Jpeglib.JPEG2000 is
                               end if;
                            end loop;
                         end loop;
-                        J.Release (S, Length);
                      else
                         Packed.Data := new Streams.Byte_Array (1 .. 0);
                      end if;
-                     JT.Decode_Tile (S, Data, T, Tile, Tile_Parts, Has_Packed, Packed.Data.all, Sink);
+                     JT.Decode_Tile (S, Data, T, Tile, Tile_Parts, Has_Packed, Packed.Data.all, Measure, Sink);
+                     J.Release (S, Length);
                   end;
                end loop;
             end;
@@ -605,18 +695,77 @@ package body Jpeglib.JPEG2000 is
       end Work;
    begin
       Info := (others => <>);
+      Peak := 0;
       S.Opts := Opts;
       JB.Parse (S, Data, Box);
       Prepare (S, Data, Box, Holder);
       Work ((if Holder.Data = null then Data else Holder.Data.all));
+      Peak := S.Peak;
       Result := Results.Success;
    exception
       when J.Decode_Failure =>
+         Peak := S.Peak;
          Result := Failure_For (S);
       when Constraint_Error | Ada.Assertions.Assertion_Error =>
          Result := Results.Failure (Errors.Internal_Invariant_Failed);
       when Storage_Error =>
          Result := Results.Failure (Errors.Output_Limit_Exceeded);
+   end Drive;
+
+   generic
+      type Sample_Type is range <>;
+      type Sample_Storage is array (Sample_Index range <>) of Sample_Type;
+   procedure Decode_Into
+     (Data   : Streams.Byte_Array;
+      Opts   : Options;
+      Output : in out Sample_Storage;
+      Info   : out Header_Info;
+      Result : out Results.Result);
+
+   procedure Decode_Into
+     (Data   : Streams.Byte_Array;
+      Opts   : Options;
+      Output : in out Sample_Storage;
+      Info   : out Header_Info;
+      Result : out Results.Result)
+   is
+      Offsets : array (Channel_Index) of Sample_Count := [others => 0];
+      Widths  : array (Channel_Index) of Sample_Count := [others => 0];
+
+      procedure Prepare (S : in out J.Session; Info : Header_Info) is
+      begin
+         Check_Precision (S, Info, Sample_Type'Size);
+         for K in 1 .. Info.Channels loop
+            Widths (K) := Sample_Count (Info.Channel (K).Width);
+            if K > 1 then
+               Offsets (K) := Offsets (K - 1) + Widths (K - 1) * Sample_Count (Info.Channel (K - 1).Height);
+            end if;
+         end loop;
+         if Output'Length < Required_Length (Info) then
+            J.Fail (S, Errors.Output_Limit_Exceeded, Detail => J.Int64 (Required_Length (Info)));
+         end if;
+      end Prepare;
+
+      procedure Consume (S : in out J.Session; View : Tile_View) is
+      begin
+         for K in 1 .. Channels (View) loop
+            for Y in First_Y (View, K) .. Last_Y (View, K) - 1 loop
+               J.Poll (S);
+               declare
+                  Row : constant Sample_Count := Output'First + Offsets (K) + Sample_Count (Y) * Widths (K);
+               begin
+                  for X in First_X (View, K) .. Last_X (View, K) - 1 loop
+                     Output (Row + Sample_Count (X)) := Sample_Type (Wide_Sample (View, K, X, Y));
+                  end loop;
+               end;
+            end loop;
+         end loop;
+      end Consume;
+
+      procedure Run is new Drive (False, Prepare, Consume);
+      Peak : J.Int64;
+   begin
+      Run (Data, Opts, Info, Peak, Result);
    end Decode_Into;
 
    procedure Decode_32 is new Decode_Into (Interfaces.Integer_32, Sample_Array);
@@ -635,5 +784,65 @@ package body Jpeglib.JPEG2000 is
       Output : in out Wide_Sample_Array;
       Info   : out Header_Info;
       Result : out Results.Result) renames Decode_64;
+
+   procedure Decode_Tiles
+     (Data   : Streams.Byte_Array;
+      Opts   : Options;
+      Info   : out Header_Info;
+      Sink   : not null Tile_Sink;
+      Result : out Results.Result)
+   is
+      procedure Prepare (S : in out J.Session; Info : Header_Info) is
+      begin
+         Check_Precision (S, Info, Interfaces.Integer_32'Size);
+      end Prepare;
+
+      Raised : Boolean := False;
+      Saved  : Ada.Exceptions.Exception_Occurrence;
+
+      procedure Consume (S : in out J.Session; View : Tile_View) is
+         Continue : Boolean;
+      begin
+         J.Poll (S);
+         begin
+            Sink (View, Continue);
+         exception
+            when E : others =>
+               --  Re-raised once the decode has released its memory.
+               Ada.Exceptions.Save_Occurrence (Saved, E);
+               Raised := True;
+               S.Cancelled := True;
+               J.Fail (S, Errors.Operation_Cancelled, Detail => J.Int64 (Tile_Index (View)));
+         end;
+         if not Continue then
+            S.Cancelled := True;
+            J.Fail (S, Errors.Operation_Cancelled, Detail => J.Int64 (Tile_Index (View)));
+         end if;
+      end Consume;
+
+      procedure Run is new Drive (False, Prepare, Consume);
+      Peak : J.Int64;
+   begin
+      Run (Data, Opts, Info, Peak, Result);
+      if Raised then
+         Ada.Exceptions.Reraise_Occurrence (Saved);
+      end if;
+   end Decode_Tiles;
+
+   procedure Working_Bytes_Needed
+     (Data   : Streams.Byte_Array;
+      Opts   : Options;
+      Bytes  : out Byte_Count;
+      Result : out Results.Result)
+   is
+      procedure Prepare (S : in out J.Session; Info : Header_Info) is null;
+      procedure Consume (S : in out J.Session; View : Tile_View) is null;
+      procedure Run is new Drive (True, Prepare, Consume);
+      Info : Header_Info;
+      Peak : J.Int64;
+   begin
+      Run (Data, Opts, Info, Peak, Result);
+      Bytes := (if Results.Succeeded (Result) then Byte_Count (Peak) else 0);
+   end Working_Bytes_Needed;
 
 end Jpeglib.JPEG2000;

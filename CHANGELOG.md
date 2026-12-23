@@ -2,6 +2,30 @@
 
 ## 0.1.0-dev
 
+- JPEG 2000 working memory and tile output. Each tile-component plane is
+  now held in 32-bit elements when the codestream's parameters prove its
+  values fit: 5/3 planes are Integer_32 when a bound derived from the bands'
+  magnitude bit counts (Mb + ROI shift, E-2), every lifting step of every
+  kept level and the inverse RCT stays within Integer_32 (else Integer_64,
+  and a tile whose bound exceeds even 64 bits reports an overflow as
+  `Integer_Overflow`); 9/7 planes are Float for components of at most 16
+  bits, as in OpenJPEG (else Long_Float). `Max_Working_Bytes` is charged by
+  the element size allocated, so an 8-bit 4096 x 3072 RGB image in one tile
+  needs 147 MiB (9/7) or 164 MiB (5/3) instead of about 292 and 308 MiB.
+  5/3 output is unchanged; of the fixtures, only the 16-bit 9/7 one changes,
+  by at most 1 in 21 of 1,536 samples, still within 1 of its oracles. New
+  `Decode_Tiles` passes each decoded tile, in tile order, to a `Tile_Sink`
+  as a `Tile_View` (`Channels`, `Tile_Index`, `First_X`, `First_Y`,
+  `Last_X`, `Last_Y`, `Sample`) without any output buffer; `Decode` and
+  `Decode_Wide` are built on the same tile loop, so all three agree exactly.
+  New `Working_Bytes_Needed` reports, without decoding any code-block, the
+  exact peak working memory a decode of the same data and options holds: the
+  decode succeeds with that `Max_Working_Bytes` and fails with one byte
+  less. Per-tile packed packet headers are now charged while the tile
+  decodes, and a region-of-interest shift above 61 no longer reaches an
+  out-of-range power of two. `Capabilities.JPEG2000_Tile_Output` advertises
+  it.
+
 - JPX (ISO/IEC 15444-2 Annex M, ITU-T T.801 (06/2021)) for the first
   codestream: brand `jpx ` (or `jpx `/`jpxb` compatibility without brand
   `jp2 `) selects the JPX rules; several colr boxes are chosen by PREC, then

@@ -11,7 +11,10 @@ with Jpeglib.Streams;
 --  channels and the colour specification; the caller then provides a
 --  Sample_Array of Required_Length (Info) samples and calls Decode, which
 --  parses the input again, checks that the storage is large enough before
---  writing anything, and writes every output channel.
+--  writing anything, and writes every output channel. Decode_Tiles instead
+--  passes each decoded tile to a caller procedure and needs no output
+--  storage; Working_Bytes_Needed reports the exact working memory a decode
+--  will hold, so that a caller can reserve it beforehand.
 --
 --  Output layout: the channel planes follow one another in channel order;
 --  channel K's plane starts at Output'First + Channel_Offset (Info, K) and
@@ -148,10 +151,13 @@ package Jpeglib.JPEG2000 is
    --  revisits.
    --  @field Max_Working_Bytes Most bytes of working memory held at once
    --  (one tile's coefficients, code-block state and data, and the
-   --  packed packet headers).
+   --  packed packet headers; planes take 4 bytes per sample when their
+   --  values provably fit 32 bits, else 8). Working_Bytes_Needed reports
+   --  the exact need.
    --  @field Max_Box_Depth Deepest nesting of JP2 superboxes walked.
    --  @field Continue Called at least once per 4,096 bytes of input
-   --  examined, per code-block decoded and per output row written; when it
+   --  examined, per code-block decoded and per output row written (per tile
+   --  for Decode_Tiles); when it
    --  returns False the operation stops and fails with Operation_Cancelled,
    --  and it is not called again during that operation. Null never cancels.
    --  @field Reduce Resolution levels to discard (see the package
@@ -449,5 +455,122 @@ package Jpeglib.JPEG2000 is
       Output : in out Wide_Sample_Array;
       Info   : out Header_Info;
       Result : out Results.Result);
+
+   --  A decoded tile, valid only during the Sink call that receives it.
+   type Tile_View (<>) is limited private;
+
+   --  The output channels, as Header_Info.Channels.
+   --  @param View The tile.
+   --  @return The number of channels.
+   function Channels (View : Tile_View) return Channel_Count;
+
+   --  The tile's index in the tile grid (0-based, row by row).
+   --  @param View The tile.
+   --  @return The tile index.
+   function Tile_Index (View : Tile_View) return Natural;
+
+   --  The first sample column of Channel this tile covers, in the same
+   --  per-channel coordinates Decode uses for Output (0-based within the
+   --  channel's Width x Height grid as reported in Header_Info).
+   --  @param View The tile.
+   --  @param Channel A channel, 1 .. Channels (View).
+   --  @return The first column.
+   function First_X (View : Tile_View; Channel : Channel_Index) return Natural
+   with Pre => Channel <= Channels (View);
+
+   --  The first sample row of Channel this tile covers.
+   --  @param View The tile.
+   --  @param Channel A channel, 1 .. Channels (View).
+   --  @return The first row.
+   function First_Y (View : Tile_View; Channel : Channel_Index) return Natural
+   with Pre => Channel <= Channels (View);
+
+   --  One past the last sample column of Channel this tile covers; equal to
+   --  First_X when the tile holds no samples of Channel.
+   --  @param View The tile.
+   --  @param Channel A channel, 1 .. Channels (View).
+   --  @return The column after the last.
+   function Last_X (View : Tile_View; Channel : Channel_Index) return Natural
+   with Pre => Channel <= Channels (View);
+
+   --  One past the last sample row of Channel this tile covers; equal to
+   --  First_Y when the tile holds no samples of Channel.
+   --  @param View The tile.
+   --  @param Channel A channel, 1 .. Channels (View).
+   --  @return The row after the last.
+   function Last_Y (View : Tile_View; Channel : Channel_Index) return Natural
+   with Pre => Channel <= Channels (View);
+
+   --  The sample Decode would have written at (X, Y) of Channel, read from
+   --  the tile's planes (palette, clamping and rounding as Decode applies
+   --  them).
+   --  @param View The tile.
+   --  @param Channel A channel, 1 .. Channels (View).
+   --  @param X A column, First_X .. Last_X - 1.
+   --  @param Y A row, First_Y .. Last_Y - 1.
+   --  @return The sample.
+   function Sample (View : Tile_View; Channel : Channel_Index; X, Y : Natural) return Interfaces.Integer_32
+   with Pre => Channel <= Channels (View)
+               and then X in First_X (View, Channel) .. Last_X (View, Channel) - 1
+               and then Y in First_Y (View, Channel) .. Last_Y (View, Channel) - 1;
+
+   --  Receives each decoded tile.
+   --  @param View The tile, valid during the call only.
+   --  @param Continue False to stop decoding (Operation_Cancelled).
+   type Tile_Sink is access procedure (View : Tile_View; Continue : out Boolean);
+
+   --  Decodes tile by tile, without output storage: each tile, in
+   --  increasing tile index, is passed to Sink while its planes are held,
+   --  and released when Sink returns. Across all Sink calls every sample of
+   --  every channel is delivered exactly once, with the values, channels and
+   --  Opts.Reduce handling of Decode (the tiles partition each channel's
+   --  grid). Only the working memory of one tile (plus the decode's shared
+   --  structures) is held, counted against Opts.Max_Working_Bytes;
+   --  Working_Bytes_Needed reports it. A channel that does not fit 32-bit
+   --  samples fails with Unsupported_Feature before any tile is decoded.
+   --  When Sink sets Continue to False, decoding stops with
+   --  Operation_Cancelled (Detail: the tile index); an exception Sink
+   --  propagates stops decoding and is re-raised from Decode_Tiles once its
+   --  memory is released.
+   --  @param Data The whole JP2 file or codestream.
+   --  @param Opts Limits, cancellation and Reduce.
+   --  @param Info The header of the decoded image (Read_Reduced_Header's),
+   --  valid when Result succeeds.
+   --  @param Sink Called once per tile.
+   --  @param Result Success, or the first failure; tiles already passed to
+   --  Sink stay delivered.
+   procedure Decode_Tiles
+     (Data   : Streams.Byte_Array;
+      Opts   : Options;
+      Info   : out Header_Info;
+      Sink   : not null Tile_Sink;
+      Result : out Results.Result);
+
+   --  The most working memory Decode, Decode_Wide or Decode_Tiles hold at
+   --  once for Data and Opts (Opts.Reduce and the plane width each
+   --  tile-component gets included): decoding with Opts.Max_Working_Bytes
+   --  set to Bytes, or more, never fails with Output_Limit_Exceeded, and with
+   --  less it does. It parses every packet header (no code-block is
+   --  decoded and no sample plane allocated), so it costs a fraction of a
+   --  decode; the memory it holds meanwhile is less than Bytes and is
+   --  itself limited by Opts.Max_Working_Bytes: when the need exceeds that,
+   --  it fails with Output_Limit_Exceeded. A stream whose code-block data is
+   --  corrupt may still be measured and then fail to decode.
+   --  @param Data The whole JP2 file or codestream.
+   --  @param Opts Limits, cancellation and Reduce, as they will be decoded.
+   --  @param Bytes The peak working memory, 0 on failure.
+   --  @param Result Success, or the first failure.
+   procedure Working_Bytes_Needed
+     (Data   : Streams.Byte_Array;
+      Opts   : Options;
+      Bytes  : out Byte_Count;
+      Result : out Results.Result);
+
+private
+
+   --  The decoder's state behind a view, defined in the body.
+   type View_State;
+
+   type Tile_View (State : not null access constant View_State) is limited null record;
 
 end Jpeglib.JPEG2000;

@@ -31,6 +31,7 @@ package Jpeglib.Internal.J2K is
       Pending   : Int64 := 0;      --  bytes examined since the last poll
       Cancelled : Boolean := False;
       Working   : Int64 := 0;      --  working bytes currently committed
+      Peak      : Int64 := 0;      --  the largest Working reached
       Symbol_Mismatches : Natural := 0;   --  segmentation symbols other than 1010
    end record;
 
@@ -45,7 +46,7 @@ package Jpeglib.Internal.J2K is
    procedure Advance (S : in out Session; Bytes : Int64);
 
    --  Commits Bytes of working memory, failing with Output_Limit_Exceeded
-   --  past Opts.Max_Working_Bytes; Release returns them.
+   --  past Opts.Max_Working_Bytes, and records the peak; Release returns them.
    procedure Reserve (S : in out Session; Bytes : Int64);
    procedure Release (S : in out Session; Bytes : Int64);
 

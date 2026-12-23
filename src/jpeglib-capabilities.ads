@@ -35,6 +35,9 @@ package Jpeglib.Capabilities is
    --  codestream: colr selection, jpch/jplh, opct, fragment tables in the
    --  file.
    JPX_First_Codestream : constant Boolean := True;
+   --  JPEG 2000 tile-by-tile output (JPEG2000.Decode_Tiles) and the exact
+   --  working-memory need of a decode (JPEG2000.Working_Bytes_Needed).
+   JPEG2000_Tile_Output : constant Boolean := True;
    --  JBIG2 page decoding, Jpeglib.JBIG2.
    JBIG2_Decode : constant Boolean := True;
    --  The extended generic region template of T.88 Amendment 2 (EXTTEMPLATE,

@@ -37,6 +37,7 @@ package body Jpeglib.Internal.J2K is
          Fail (S, Errors.Output_Limit_Exceeded, Detail => Bytes);
       end if;
       S.Working := S.Working + Bytes;
+      S.Peak := Int64'Max (S.Peak, S.Working);
    end Reserve;
 
    procedure Release (S : in out Session; Bytes : Int64) is
