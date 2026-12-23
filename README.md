@@ -79,13 +79,15 @@ channel's samples as integers into caller storage, bounded by
 `Jpeglib.JBIG2` decodes a JBIG2 page (ITU-T T.88, generic decoding
 procedures, bi-level) from PDF's `/JBIG2Decode` embedded stream with optional
 globals or from a `.jb2` file: generic regions (arithmetic templates 0-3 with
-TPGDON and adaptive pixels, and MMR), refinement regions, symbol dictionaries
+TPGDON and adaptive pixels, the extended template of T.88 Amendment 2 with
+twelve adaptive pixels, and MMR), refinement regions, symbol dictionaries
 and text regions (arithmetic and Huffman, with refinement and aggregation),
 pattern dictionaries and halftone regions, standard and user Huffman tables,
 and page composition including striped pages of unknown height.
 `Read_Page_Info` reports the page and `Decode` writes packed rows, 1 = black,
-into a caller buffer of `Required_Length` bytes. The extended template,
-colour palettes and colour extensions return `Unsupported_Feature`. The
+into a caller buffer of `Required_Length` bytes. The extended template with
+TPGDON (whose SLTP context T.88 does not define), colour palettes and colour
+extensions return `Unsupported_Feature`. The
 tests crate holds a T.88 test encoder; `jpeglib_jbig2_oracle` cross-checks its
 streams with Poppler and MuPDF.
 

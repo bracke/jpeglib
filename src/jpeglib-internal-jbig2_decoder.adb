@@ -103,8 +103,9 @@ package body Jpeglib.Internal.JBIG2_Decoder is
       declare
          MMR      : constant Boolean := Natural (Data (Flags_Index)) mod 2 = 1;
          Template : constant Natural := Natural (Data (Flags_Index)) / 2 mod 4;
+         Extended : constant Boolean := Natural (Data (Flags_Index)) / 16 mod 2 = 1;
          Start    : constant Natural :=
-           Flags_Index + 1 + (if MMR then 0 elsif Template = 0 then 8 else 2);
+           Flags_Index + 1 + (if MMR then 0 elsif Template = 0 then (if Extended then 24 else 8) else 2);
          Marker_1 : constant Byte := (if MMR then 16#00# else 16#FF#);
          Marker_2 : constant Byte := (if MMR then 16#00# else 16#AC#);
       begin
@@ -817,16 +818,34 @@ package body Jpeglib.Internal.JBIG2_Decoder is
          MMR     : Boolean;
          Template : Generic_Region.Template_Number;
          Pixels  : Generic_Region.AT_Pixels;
+         Extended : Boolean;
+         Wide    : Generic_Region.Extended_AT_Pixels;
       begin
          R := Support.Make_Reader (Item.Data, Item.First, Item.Last);
          Read_Region_Info (S, R, Region, Check => not Item.Unknown);
          Flags := Support.Read_U8 (S, R);
          MMR := Flags mod 2 = 1;
          Template := Natural (Flags / 2 mod 4);
-         if Flags / 16 mod 2 = 1 then
-            Support.Fail (S, Errors.Unsupported_Feature, "generic.extended_template");
-         end if;
-         if not MMR then
+         --  EXTTEMPLATE (7.4.6.2 bit 4, T.88 Amendment 2) is used only when
+         --  MMR is 0 and GBTEMPLATE is 0 (Table 2 note e)); otherwise it is
+         --  ignored, as the AT flags field of 7.4.6.3 then has its usual size.
+         Extended := Flags / 16 mod 2 = 1 and then not MMR and then Template = 0;
+         if Extended then
+            if Flags / 8 mod 2 = 1 then
+               --  6.2.5.7 step 3 b) gives the SLTP context (Figure 8) for the
+               --  Figure 3(a) template only; the Annex K sample software uses a
+               --  context that differs from Figure 8's pixels placed on Figure
+               --  3(b). Not guessed.
+               Support.Fail (S, Errors.Unsupported_Feature, "generic.extended_template_tpgdon");
+            end if;
+            --  7.4.6.3, Figure 50: GBATX1, GBATY1 .. GBATX12, GBATY12. The
+            --  text calls it a 32-byte field but lists bytes 0 to 23, and the
+            --  Annex K sample software reads 24 bytes.
+            for K in Wide'Range loop
+               Wide (K).X := Support.Read_S8 (S, R);
+               Wide (K).Y := Support.Read_S8 (S, R);
+            end loop;
+         elsif not MMR then
             Pixels := Read_AT (S, R, (if Template = 0 then 4 else 1));
          end if;
          --  An immediate generic region of unknown length ends in its row count
@@ -849,7 +868,11 @@ package body Jpeglib.Internal.JBIG2_Decoder is
             JBIG2_MMR.Decode (S, R, Bitmap);
          else
             Arith.Start (S, C, Item.Data, R.Next, Last);
-            Generic_Region.Decode (S, C, Template, Flags / 8 mod 2 = 1, Pixels, Bitmap);
+            if Extended then
+               Generic_Region.Decode_Extended (S, C, Wide, Bitmap);
+            else
+               Generic_Region.Decode (S, C, Template, Flags / 8 mod 2 = 1, Pixels, Bitmap);
+            end if;
          end if;
          Place (Index, Region, Bitmap);
       end Decode_Generic_Region;

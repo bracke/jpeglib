@@ -112,6 +112,16 @@ package Jpeglib_Testing.JBIG2_Encoder is
       Use_Skip : Boolean := False;
       Skip     : Image := (others => <>));
 
+   --  The twelve adaptive pixels of the extended template (T.88 Amendment 2:
+   --  GBTEMPLATE 0, EXTTEMPLATE 1) and their nominal locations (Table 5).
+   type Extended_AT_Pixels is array (1 .. 12) of AT_Pixel;
+   Extended_Nominal : constant Extended_AT_Pixels :=
+     [(-2, 0), (0, -2), (-2, -1), (-1, -2), (1, -2), (2, -1), (-3, 0), (-4, 0), (2, -2), (3, -1), (-2, -2), (-3, -1)];
+
+   --  Generic region encoding (6.2.5) of I with the extended template of
+   --  Figure 3(b), without typical prediction.
+   procedure Encode_Generic_Extended (A : in out Arith; I : Image; Pixels : Extended_AT_Pixels);
+
    --  Generic refinement encoding (6.3.5) of I against Reference.
    procedure Encode_Refinement
      (A         : in out Arith;
@@ -217,6 +227,17 @@ package Jpeglib_Testing.JBIG2_Encoder is
       Pixels   : AT_Pixels := Nominal (0);
       Unknown_Length : Boolean := False;
       EOFB     : Boolean := True) return Bytes;
+
+   --  A generic region segment's data (7.4.6) with EXTTEMPLATE 1: flags
+   --  0x10 (plus 0x08 when TPGDON, for which no coding is defined: the coded
+   --  data then is that of TPGDON 0), the 24-byte AT flags field of Figure 50.
+   function Extended_Generic_Region_Data
+     (I      : Image;
+      X, Y   : Long_Long_Integer;
+      Pixels : Extended_AT_Pixels := Extended_Nominal;
+      Op     : Natural := 0;
+      TPGDON : Boolean := False;
+      Unknown_Length : Boolean := False) return Bytes;
 
    --  A generic refinement region segment's data (7.4.7).
    function Refinement_Region_Data

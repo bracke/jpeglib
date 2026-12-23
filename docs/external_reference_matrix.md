@@ -54,7 +54,11 @@ x = 0 wrongly; MuPDF's jbig2dec ignores the reference offset when refining the
 page, does not keep intermediate generic regions, uses the wrong SLTP context
 for TPGRON template 1, does not restart the arithmetic decoder for Huffman
 text refinements, ignores SDRAT in aggregate refinement, and fills HDEFPIXEL 1
-with 0x01 bytes. Every case agrees with at least one of the two tools except
+with 0x01 bytes. Neither tool implements the extended template of T.88
+Amendment 2 (both read the 8-byte AT field of the 2000 edition), so the
+`generic.extended.*` cases pin a different page from both; their oracle is
+the T.88 (08/2018) Annex K conformance data in `tests/fixtures/jbig2`
+(see its `MANIFEST.md`), checked by `Jpeglib_Testing.Test_JBIG2`. Every case agrees with at least one of the two tools except
 refinement with TPGRON template 1 and refinement of the page at an offset with
 TPGRON, which rest on the T.88 text (Figures 14 and 15) alone. Both tools must
 be on `PATH`.

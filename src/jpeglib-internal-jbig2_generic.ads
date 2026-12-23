@@ -3,7 +3,8 @@ with Jpeglib.Internal.JBIG2_Support;
 
 --  The generic region decoding procedure (T.88 6.2.5: arithmetic coding with
 --  templates 0 to 3, typical prediction TPGD, adaptive template pixels and
---  skipped pixels) and the generic refinement region decoding procedure
+--  skipped pixels, and the extended template of T.88 Amendment 2 (2003):
+--  GBTEMPLATE 0 with EXTTEMPLATE 1 and twelve adaptive pixels) and the generic refinement region decoding procedure
 --  (6.3: templates 0 and 1, typical prediction TPGR, adaptive template
 --  pixels, reference offsets). MMR generic regions are decoded by
 --  Jpeglib.Internal.JBIG2_MMR.
@@ -45,6 +46,25 @@ package Jpeglib.Internal.JBIG2_Generic is
       Result   : Support.Bitmap;
       Use_Skip : Boolean := False;
       Skip     : Support.Bitmap := (others => <>));
+
+   --  The twelve adaptive pixels A1 .. A12 of the extended template
+   --  (GBTEMPLATE 0, EXTTEMPLATE 1; T.88 (08/2018) 6.2.5.3 Figure 3(b)).
+   type Extended_AT_Pixels is array (1 .. 12) of AT_Pixel;
+
+   --  Their nominal locations (T.88 (08/2018) Table 5, first column).
+   Extended_Nominal : constant Extended_AT_Pixels :=
+     [(-2, 0), (0, -2), (-2, -1), (-1, -2), (1, -2), (2, -1), (-3, 0), (-4, 0), (2, -2), (3, -1), (-2, -2), (-3, -1)];
+
+   --  Decodes Result (all 0 on entry) with the extended template: the four
+   --  fixed pixels (-1, -1), (0, -1), (1, -1), (-1, 0) of Figure 3(b) and the
+   --  twelve adaptive pixels, each of which must lie in the field of Figure 7.
+   --  Typical prediction is not offered: T.88 defines its SLTP context
+   --  (Figure 8) for the Figure 3(a) template only.
+   procedure Decode_Extended
+     (S      : in out Support.Session;
+      C      : in out Arith.Coder;
+      Pixels : Extended_AT_Pixels;
+      Result : Support.Bitmap);
 
    subtype Refinement_Template is Natural range 0 .. 1;
 

@@ -126,6 +126,44 @@ package body Jpeglib.Internal.JBIG2_Generic is
       end loop;
    end Decode;
 
+   procedure Decode_Extended
+     (S      : in out Support.Session;
+      C      : in out Arith.Coder;
+      Pixels : Extended_AT_Pixels;
+      Result : Support.Bitmap)
+   is
+      function P (X, Y : Integer) return Natural is (Support.Get (Result, X, Y)) with Inline;
+   begin
+      for K in Pixels'Range loop
+         if not In_Field (Pixels (K)) then
+            Support.Fail (S, Errors.Frame_Invalid_Definition, "generic.at_pixel", Long_Long_Integer (K));
+         end if;
+      end loop;
+      if Result.Width = 0 or else Result.Height = 0 then
+         return;
+      end if;
+      Support.Charge (S, Long_Long_Integer (Result.Width) * Long_Long_Integer (Result.Height));
+      for Y in 0 .. Result.Height - 1 loop
+         Support.Poll (S);
+         for X in 0 .. Result.Width - 1 loop
+            declare
+               --  A12 .. A1 in the high bits, then the fixed pixels: the order
+               --  of the T.88 Annex K sample software (any fixed order decodes
+               --  the same, 6.2.5.7 step 3 d) ii)).
+               Context : Natural := 0;
+            begin
+               for K in reverse Pixels'Range loop
+                  Context := Context * 2 + P (X + Pixels (K).X, Y + Pixels (K).Y);
+               end loop;
+               Context := Context * 16 + P (X - 1, Y - 1) * 8 + P (X, Y - 1) * 4 + P (X + 1, Y - 1) * 2 + P (X - 1, Y);
+               if Arith.Decode_Generic (S, C, Context) = 1 then
+                  Support.Set (Result, X, Y, 1);
+               end if;
+            end;
+         end loop;
+      end loop;
+   end Decode_Extended;
+
    procedure Check_Refinement_AT (S : in out Support.Session; Template : Refinement_Template; Pixels : AT_Pixels) is
    begin
       if Template = 0 and then not In_Field (Pixels (1)) then

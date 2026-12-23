@@ -161,7 +161,8 @@ package body Jpeglib_Testing.JBIG2_Cases is
    --  The known defects of the oracles that these cases exercise (see the
    --  comment on Case_Item and docs/external_reference_matrix.md).
    function Poppler_Note (Name : String) return String is
-     (if Contains (Name, "tpgron") then "TPGRON: decodes the SLTP bit before every pixel"
+     (if Contains (Name, "generic.extended") then "EXTTEMPLATE (T.88 Amendment 2) not implemented"
+      elsif Contains (Name, "tpgron") then "TPGRON: decodes the SLTP bit before every pixel"
       elsif Name in "generic.mmr.pass_white" | "generic.mmr" | "generic.mmr.no_eofb" | "generic.unknown_length.mmr"
         | "page.operators_and_clipping" | "halftone.variant 5" | "page.striped_unknown_height"
       then "MMR: a white run after pass modes takes the reference line's colour"
@@ -172,7 +173,8 @@ package body Jpeglib_Testing.JBIG2_Cases is
       else "");
 
    function MuPDF_Note (Name : String) return String is
-     (if Contains (Name, "template 1.tpgron") then "TPGRON, template 1: SLTP context 0x40, not 0x08 (Figure 15)"
+     (if Contains (Name, "generic.extended") then "EXTTEMPLATE (T.88 Amendment 2) not implemented"
+      elsif Contains (Name, "template 1.tpgron") then "TPGRON, template 1: SLTP context 0x40, not 0x08 (Figure 15)"
       elsif Contains (Name, "refinement.page.") then "refinement of the page: reference offset ignored"
       elsif Contains (Name, "refinement.intermediate") then "intermediate generic regions are not kept"
       elsif Contains (Name, "text.huffman.variant") and then Name /= "text.huffman.variant 0"
@@ -258,6 +260,27 @@ package body Jpeglib_Testing.JBIG2_Cases is
          Add_Generic ("generic.mmr.long_runs", Wide, MMR => True);
       end;
       Add_Generic ("generic.unknown_length.arith", Pattern (33, 15, 5), TPGDON => True, Unknown => True);
+      --  The extended template (T.88 Amendment 2): nominal and moved AT
+      --  pixels, and an immediate region of unknown length.
+      declare
+         procedure Add_Extended (Name : String; I : Image; Pixels : Extended_AT_Pixels; Unknown : Boolean := False) is
+            Page : Image := Blank (I.Width + 7, I.Height + 4);
+         begin
+            Draw (Page, I, 3, 2, 0);
+            Add (Name,
+                 Page_Stream (Page.Width, Page.Height,
+                              Segment (11, Immediate_Generic_Type, 1,
+                                       Extended_Generic_Region_Data (I, 3, 2, Pixels, Unknown_Length => Unknown),
+                                       Unknown_Length => Unknown)),
+                 Page);
+         end Add_Extended;
+      begin
+         Add_Extended ("generic.extended.nominal", Pattern (45, 21, 13), Extended_Nominal);
+         Add_Extended ("generic.extended.at", Pattern (45, 21, 14),
+                       [(-5, 0), (0, -4), (-7, -1), (-1, -6), (4, -3), (6, -1), (-3, -2), (-12, 0), (2, -5),
+                        (9, -2), (-2, -9), (-30, -3)]);
+         Add_Extended ("generic.extended.unknown_length", Pattern (33, 15, 15), Extended_Nominal, Unknown => True);
+      end;
       Add_Generic ("generic.unknown_length.mmr", Pattern (33, 15, 6), MMR => True, Unknown => True);
 
       --  Region composition: every operator over a default-black page,

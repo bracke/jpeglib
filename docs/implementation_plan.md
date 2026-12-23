@@ -1122,7 +1122,8 @@ page into caller storage. The private units are
 `Jpeglib.Internal.JBIG2_Support` (session, limits, bounded readers, bitmaps
 and composition), `JBIG2_Huffman` (tables B.1-B.15 and user tables),
 `JBIG2_Arith` (the integer and symbol ID decoders of Annex A over
-`Jpeglib.Internal.MQ`), `JBIG2_MMR` (T.6), `JBIG2_Generic` (6.2 and 6.3),
+`Jpeglib.Internal.MQ`), `JBIG2_MMR` (T.6), `JBIG2_Generic` (6.2 and 6.3,
+with the extended template of T.88 Amendment 2),
 `JBIG2_Text` (6.4), `JBIG2_Symbols` (6.5), `JBIG2_Halftone` (6.6 and 6.7)
 and `JBIG2_Decoder` (segments and pages, clause 7 and 8).
 
@@ -1138,3 +1139,18 @@ and `JBIG2_Decoder` (segments and pages, clause 7 and 8).
   requires a different page. `jpeglib_check` runs it.
 - `jpeglib_fuzz` decodes every known-answer stream with deterministic
   truncations and damaged bytes.
+- The extended template (T.88 Amendment 2, consolidated in T.88 (08/2018):
+  6.2.5.3 Figure 3(b), Table 5, 7.4.6.2 bit 4, 7.4.6.3 Figure 50) follows the
+  2018 text. Where the text and the Annex K sample software disagree it
+  follows the text's byte list: the AT flags field is 24 bytes (the text also
+  calls it "32-byte"; the sample software reads 24). TPGDON with the
+  extended template is refused: 6.2.5.7 gives the SLTP context only as
+  Figure 8, drawn on the Figure 3(a) template, and the sample software's
+  context differs from Figure 8's pixel values placed on Figure 3(b).
+  Neither Poppler 24.02 nor MuPDF 1.23.10 implements the extension (both read
+  an 8-byte AT field), so `jpeglib_jbig2_oracle` pins their divergence. The
+  evidence is the generic region of the Annex K conformance stream
+  `codeStreamTest1_TT7.jb2` (`tests/fixtures/jbig2`), which decodes to the
+  reconstructed image the ITU supplies, the equivalence of every
+  template-0 stream to an extended stream over the same sixteen pixels, and
+  the test encoder's extended streams with moved AT pixels.

@@ -9,7 +9,8 @@ package Jpeglib.JBIG2 is
    --  @description
    --  Decodes one page of a JBIG2 data stream with the generic decoding
    --  procedures of T.88: generic regions (arithmetic templates 0-3 with typical
-   --  prediction and adaptive template pixels, and MMR), generic refinement
+   --  prediction and adaptive template pixels, the extended template of T.88
+   --  Amendment 2 with twelve adaptive pixels, and MMR), generic refinement
    --  regions, symbol dictionaries and text regions (arithmetic and Huffman, with
    --  refinement and aggregation), pattern dictionaries and halftone regions,
    --  standard and user-supplied Huffman tables, and page composition with the
@@ -26,10 +27,18 @@ package Jpeglib.JBIG2 is
    --  Every count, length, offset, size and index read from the data is checked
    --  before use, every limit in Options before the memory it bounds is
    --  allocated, and malformed or unsupported input ends with a failed result:
-   --  no exception reaches the caller. Features added to T.88 after its
-   --  2000 edition (the extended generic template, the colour extension
-   --  region flag, colour palette segments) and "necessary" extension
-   --  segments end with Unsupported_Feature.
+   --  no exception reaches the caller.
+   --
+   --  The extended template (T.88 (08/2018) 6.2.5.3 Figure 3(b), 7.4.6.2 bit
+   --  4 EXTTEMPLATE, the 24-byte AT flags field of 7.4.6.3 Figure 50) is
+   --  decoded in immediate, immediate lossless and intermediate generic
+   --  regions with GBTEMPLATE 0; with MMR or GBTEMPLATE 1 to 3 the
+   --  EXTTEMPLATE bit is unused (Table 2 note e)). It ends with
+   --  Unsupported_Feature together with TPGDON, whose SLTP context T.88
+   --  defines (Figure 8) for the Figure 3(a) template only. The file header
+   --  flag of D.4.2 bit 2 that announces it is not required. The colour
+   --  extension of Amendment 3 (the region flag, colour palette segments)
+   --  and "necessary" extension segments end with Unsupported_Feature.
 
    --  How the segments are stored.
    --  @enum Embedded The organisation of T.88 D.3 that PDF uses: segments

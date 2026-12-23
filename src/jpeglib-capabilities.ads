@@ -30,4 +30,7 @@ package Jpeglib.Capabilities is
    JPEG2000_Decode : constant Boolean := True;
    --  JBIG2 page decoding, Jpeglib.JBIG2.
    JBIG2_Decode : constant Boolean := True;
+   --  The extended generic region template of T.88 Amendment 2 (EXTTEMPLATE,
+   --  twelve adaptive pixels), without TPGDON.
+   JBIG2_Extended_Template : constant Boolean := True;
 end Jpeglib.Capabilities;

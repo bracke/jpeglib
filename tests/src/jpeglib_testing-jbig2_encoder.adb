@@ -456,6 +456,28 @@ package body Jpeglib_Testing.JBIG2_Encoder is
       end loop;
    end Encode_Generic;
 
+   procedure Encode_Generic_Extended (A : in out Arith; I : Image; Pixels : Extended_AT_Pixels) is
+      P : Extended_AT_Pixels renames Pixels;
+      --  Figure 3(b) in reading order, each AT pixel in its nominal slot.
+      Shape : constant Offsets :=
+        [P (11), P (4), P (2), P (5), P (9),
+         P (12), P (3), (-1, -1), (0, -1), (1, -1), P (6), P (10),
+         P (8), P (7), P (1), (-1, 0)];
+   begin
+      for Y in 0 .. I.Height - 1 loop
+         for X in 0 .. I.Width - 1 loop
+            declare
+               CX : Natural := 0;
+            begin
+               for Item of Shape loop
+                  CX := CX * 2 + Get (I, X + Item.X, Y + Item.Y);
+               end loop;
+               Encode (A.E, A.GB (CX), Get (I, X, Y));
+            end;
+         end loop;
+      end loop;
+   end Encode_Generic_Extended;
+
    procedure Encode_Refinement
      (A         : in out Arith;
       I         : Image;
@@ -1079,6 +1101,31 @@ package body Jpeglib_Testing.JBIG2_Encoder is
       end if;
       return Result;
    end Generic_Region_Data;
+
+   function Extended_Generic_Region_Data
+     (I      : Image;
+      X, Y   : Long_Long_Integer;
+      Pixels : Extended_AT_Pixels := Extended_Nominal;
+      Op     : Natural := 0;
+      TPGDON : Boolean := False;
+      Unknown_Length : Boolean := False) return Bytes
+   is
+      Result : Bytes := Region_Info (Long_Long_Integer (I.Width), Long_Long_Integer (I.Height), X, Y, Op);
+      A      : constant Arith_Access := new Arith;
+   begin
+      Put_U8 (Result, 16#10# + (if TPGDON then 8 else 0));
+      for Item of Pixels loop
+         Put_U8 (Result, Long_Long_Integer (Item.X) mod 256);
+         Put_U8 (Result, Long_Long_Integer (Item.Y) mod 256);
+      end loop;
+      Start (A.all);
+      Encode_Generic_Extended (A.all, I, Pixels);
+      Append (Result, Finish (A.E));
+      if Unknown_Length then
+         Put_U32 (Result, Long_Long_Integer (I.Height));
+      end if;
+      return Result;
+   end Extended_Generic_Region_Data;
 
    function Refinement_Region_Data
      (I         : Image;

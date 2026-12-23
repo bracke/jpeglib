@@ -2,6 +2,18 @@
 
 ## 0.1.0-dev
 
+- JBIG2: the extended generic region template of ITU-T T.88 Amendment 2
+  (EXTTEMPLATE, GBTEMPLATE 0 with twelve adaptive template pixels; T.88
+  (08/2018) 6.2.5.3, 7.4.6.2, 7.4.6.3) in immediate, immediate lossless and
+  intermediate generic regions, and the D.4.2 file header flag that announces
+  it. EXTTEMPLATE with TPGDON, whose SLTP context T.88 defines for the
+  Figure 3(a) template only, is refused with `Unsupported_Feature`
+  (`jbig2.generic.extended_template_tpgdon`). Checked against the generic
+  regions of the T.88 Annex K conformance data (`tests/fixtures/jbig2`),
+  against template-0 streams re-labelled as extended streams over the same
+  pixels, and against extended streams of the test encoder.
+  `Capabilities.JBIG2_Extended_Template` advertises it.
+
 - JPEG 2000 Part 1 decoding (ISO/IEC 15444-1 / ITU-T T.800), new public
   package `Jpeglib.JPEG2000`: `Read_Header`, `Copy_ICC_Profile`,
   `Required_Length`, `Channel_Offset`, `Decode` (Integer_32 samples) and
