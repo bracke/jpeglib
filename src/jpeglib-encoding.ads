@@ -112,7 +112,9 @@ package Jpeglib.Encoding is
    --  need Sequential_DCT.
    --  @field Progressive The scan script of a DCT encode.
    --  @field Preset Option values that replace Quality, Progressive, Subsampling and Optimize_Huffman.
-   --  @field Optimize_Huffman Compute Huffman tables for the image instead of using the standard ones.
+   --  @field Optimize_Huffman Compute Huffman tables for the image instead of using the standard ones, in
+   --  the Huffman DCT modes for every input format (grey, grey+alpha, RGB family and CMYK family,
+   --  sequential and progressive); arithmetic and lossless encodes write no DCT Huffman tables and ignore it.
    --  @field Target_Bytes An approximate output size for a DCT encode, 0 for none: from the bytes per
    --  pixel it allows, the encoder lowers Quality and may switch to 4:2:0 and progressive coding; the
    --  size is not guaranteed.

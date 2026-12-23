@@ -150,13 +150,7 @@ package body Jpeglib.Internal.Encoder_Arithmetic_Scans is
       Outcome : Results.Result;
    begin
       Outcome :=
-        Writers.Write_SOS_Component_Progressive
-          (Output,
-           Component => Component,
-           Spectral_Start => 0,
-           Spectral_End => 63,
-           DC_Table => DC_Table,
-           AC_Table => AC_Table);
+        Writers.Write_SOS_Component (Output, Component => Component, DC_Table => DC_Table, AC_Table => AC_Table);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;

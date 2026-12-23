@@ -1030,8 +1030,11 @@ staging future rows before their evidence is complete.
 
 - Status: closed. `Jpeglib.Encoding.Options` exposes `Optimize_Huffman`,
   `Target_Bytes`, and perceptual presets for photo, graphic, and small-file
-  output. Sequential and progressive Huffman image encoders derive optimized DHT
-  tables from the generated DCT blocks before writing scan headers, and
+  output. Sequential and progressive Huffman image encoders, for grey,
+  grey+alpha, RGB-family and CMYK-family input, derive optimized DHT tables
+  from the generated DCT blocks before writing scan headers (grey+alpha and
+  CMYK keep one DC and one AC table shared by all components, built over all
+  of them, as their frames declare), and
   target-byte sizing resolves deterministic quality/progressive/subsampling
   choices before streaming output.
 - `jpeglib_encoder_optimization` is the deterministic compression/quality

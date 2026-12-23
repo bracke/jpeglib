@@ -877,10 +877,7 @@ package body Jpeglib.Internal.Writers is
          Byte (Spectral_End),
          Byte (Natural (Ah) * 16 + Natural (Al))];
    begin
-      --  These one-component headers also serve the sequential arithmetic scans (Ss = 0, Se = 63).
-      if not Scan_Is_Legal (Progressive_DCT, 1, Spectral_Start, Spectral_End, Ah, Al)
-        and then not Scan_Is_Legal (Extended_Sequential_DCT, 1, Spectral_Start, Spectral_End, Ah, Al)
-      then
+      if not Scan_Is_Legal (Progressive_DCT, 1, Spectral_Start, Spectral_End, Ah, Al) then
          return Results.Failure (Errors.Scan_Invalid_Definition);
       end if;
 
@@ -955,15 +952,35 @@ package body Jpeglib.Internal.Writers is
          Byte (Spectral_End),
          Byte (Natural (Ah) * 16 + Natural (Al))];
    begin
-      --  These one-component headers also serve the sequential arithmetic scans (Ss = 0, Se = 63).
-      if not Scan_Is_Legal (Progressive_DCT, 1, Spectral_Start, Spectral_End, Ah, Al)
-        and then not Scan_Is_Legal (Extended_Sequential_DCT, 1, Spectral_Start, Spectral_End, Ah, Al)
-      then
+      if not Scan_Is_Legal (Progressive_DCT, 1, Spectral_Start, Spectral_End, Ah, Al) then
          return Results.Failure (Errors.Scan_Invalid_Definition);
       end if;
 
       return Write_Segment (Output, Markers.SOS, Payload);
    end Write_SOS_Component_Progressive;
+
+   function Write_SOS_Component
+     (Output : in out Streams.Destination'Class;
+      Component : Component_Identifier;
+      DC_Table : Huffman_Table_Index := 0;
+      AC_Table : Huffman_Table_Index := 0) return Results.Result
+   is
+      Spectral_Start : constant Spectral_Selection_Index := 0;
+      Spectral_End : constant Spectral_Selection_Index := 63;
+      Payload : constant Streams.Byte_Array :=
+        [1,
+         Byte (Component),
+         Byte (Natural (DC_Table) * 16 + Natural (AC_Table)),
+         Byte (Spectral_Start),
+         Byte (Spectral_End),
+         0];
+   begin
+      if not Scan_Is_Legal (Extended_Sequential_DCT, 1, Spectral_Start, Spectral_End, 0, 0) then
+         return Results.Failure (Errors.Scan_Invalid_Definition);
+      end if;
+
+      return Write_Segment (Output, Markers.SOS, Payload);
+   end Write_SOS_Component;
 
    function Write_Entropy_Byte
      (Output : in out Streams.Destination'Class;

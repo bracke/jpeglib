@@ -281,6 +281,9 @@ package Jpeglib.Internal.Baseline_Encoder is
    --  interleaved scan is one gray and one alpha block, each component with its own DC prediction.
    --  @param Quality The IJG quality, 1 .. 100, scaling the Annex K luminance table used for both components
    --  and written in DQT.
+   --  @param Optimize_Huffman True to replace the shared Annex K luminance DC and AC tables with one DC and
+   --  one AC table built from the symbols both components code, and those of the zero-residual frame a
+   --  hierarchical encode adds; both components still share table 0.
    --  @param Differential True has the effect of Hierarchical (see the package description); the
    --  differential frame is the zero-residual frame Hierarchical appends.
    --  @param Hierarchical True, or Differential, writes DHP before the frame and
@@ -295,6 +298,7 @@ package Jpeglib.Internal.Baseline_Encoder is
       Input : Images.Image_View;
       Restart : Restart_Interval := 0;
       Quality : Positive := 75;
+      Optimize_Huffman : Boolean := False;
       Differential : Boolean := False;
       Hierarchical : Boolean := False;
       Encoded_Metadata : Metadata.Encode_Segment_Array := Metadata.No_Encode_Segments) return Results.Result
@@ -788,6 +792,8 @@ package Jpeglib.Internal.Baseline_Encoder is
    --  and written in DQT.
    --  @param Refine True codes the first scans with point transform 2 and adds the refinement scans; False
    --  codes the first scans at full precision.
+   --  @param Optimize_Huffman True to replace the shared Annex K luminance DC and AC tables with one DC and
+   --  one AC table built from the symbols the scans of both components code, refinement scans included.
    --  @param Differential True fails with Unsupported_Feature before anything is written: no
    --  differential progressive frame is written after the progressive one (see the package description).
    --  @param Hierarchical True writes a DHP segment before the frame; no further frame is written.
@@ -802,6 +808,7 @@ package Jpeglib.Internal.Baseline_Encoder is
       Restart : Restart_Interval := 0;
       Quality : Positive := 75;
       Refine : Boolean := False;
+      Optimize_Huffman : Boolean := False;
       Differential : Boolean := False;
       Hierarchical : Boolean := False;
       Encoded_Metadata : Metadata.Encode_Segment_Array := Metadata.No_Encode_Segments) return Results.Result
@@ -847,6 +854,9 @@ package Jpeglib.Internal.Baseline_Encoder is
    --  to C, M, Y = 255 - R, G, B with K = 0.
    --  @param Restart The restart interval in MCUs written in a DRI segment; 0 writes no DRI.
    --  @param Quality The IJG quality, 1 .. 100, scaling the Annex K luminance table used and written in DQT.
+   --  @param Optimize_Huffman True to replace the shared Annex K luminance DC and AC tables with one DC and
+   --  one AC table built from the symbols the four components code, and those of the zero-residual frame
+   --  a hierarchical encode adds; all components still share table 0.
    --  @param Differential True has the effect of Hierarchical (see the package description); the
    --  differential frame is the zero-residual frame Hierarchical appends.
    --  @param Hierarchical True, or Differential, writes DHP before the frame and
@@ -862,6 +872,7 @@ package Jpeglib.Internal.Baseline_Encoder is
       Input : Images.Image_View;
       Restart : Restart_Interval := 0;
       Quality : Positive := 75;
+      Optimize_Huffman : Boolean := False;
       Differential : Boolean := False;
       Hierarchical : Boolean := False;
       YCCK : Boolean := False;
@@ -912,6 +923,8 @@ package Jpeglib.Internal.Baseline_Encoder is
    --  @param Quality The IJG quality, 1 .. 100, scaling the Annex K luminance table used and written in DQT.
    --  @param Refine True codes each component's first scans with point transform 2 and adds DC and AC
    --  refinement scans for bits 1 and 0; False codes the first scans at full precision.
+   --  @param Optimize_Huffman True to replace the shared Annex K luminance DC and AC tables with one DC and
+   --  one AC table built from the symbols the scans of the four components code, refinement scans included.
    --  @param Differential True fails with Unsupported_Feature before anything is written: no
    --  differential progressive frame is written after the progressive one (see the package description).
    --  @param Hierarchical True writes a DHP segment before the frame; no further frame is written.
@@ -927,6 +940,7 @@ package Jpeglib.Internal.Baseline_Encoder is
       Restart : Restart_Interval := 0;
       Quality : Positive := 75;
       Refine : Boolean := False;
+      Optimize_Huffman : Boolean := False;
       Differential : Boolean := False;
       Hierarchical : Boolean := False;
       YCCK : Boolean := False;

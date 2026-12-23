@@ -131,6 +131,8 @@ package Jpeglib.Internal.Encoder_Huffman_Optimization is
    --  @param AC_Definition Receives the AC table for all four components.
    --  @param Refine False for sequential coding or progressive coding without refinement; True for
    --  the progressive coding with refinement scans.
+   --  @param Zero_Residual_Frame True to count as well a following frame of the same layout whose
+   --  blocks are all zero: DC category 0 and EOB once a block of each component.
    procedure Optimized_Definitions_For_CMYK_Blocks
      (C_Blocks : Jpeglib.Coefficients.DCT_Block_Array;
       M_Blocks : Jpeglib.Coefficients.DCT_Block_Array;
@@ -141,5 +143,32 @@ package Jpeglib.Internal.Encoder_Huffman_Optimization is
       Restart : Restart_Interval;
       DC_Definition : out Huffman.Huffman_Definition;
       AC_Definition : out Huffman.Huffman_Definition;
-      Refine : Boolean := False);
+      Refine : Boolean := False;
+      Zero_Residual_Frame : Boolean := False);
+
+   --  Build one DC table and one AC table shared by the grey and the alpha component of a Gray_Alpha_16
+   --  image, both sampled 1x1: for the interleaved sequential scan of
+   --  Encoder_Baseline_Scans.Encode_Gray_Alpha_Blocks (each MCU one grey and one alpha block at the same
+   --  position, T.81 A.2.3) or for the non-interleaved progressive scans of each component (one block an
+   --  MCU, A.2.2), which restart after the same blocks. Each component keeps its own DC prediction, both
+   --  reset after every Restart MCUs (E.1.4, F.1.1.5.1). One shared pair keeps the single DC and AC table
+   --  the frame headers declare for both components.
+   --  @param Gray_Blocks The grey component's blocks, in scan order.
+   --  @param Alpha_Blocks The alpha component's blocks, in scan order; as many as Gray_Blocks.
+   --  @param Restart MCUs per restart interval; 0 disables predictor resets.
+   --  @param DC_Definition Receives the DC table for both components.
+   --  @param AC_Definition Receives the AC table for both components.
+   --  @param Refine False for sequential coding or progressive coding without refinement; True for
+   --  the progressive coding with refinement scans.
+   --  @param Zero_Residual_Frame True to count as well a following frame of the same layout whose
+   --  blocks are all zero: DC category 0 and EOB once a block of each component.
+   procedure Optimized_Definitions_For_Gray_Alpha_Blocks
+     (Gray_Blocks : Jpeglib.Coefficients.DCT_Block_Array;
+      Alpha_Blocks : Jpeglib.Coefficients.DCT_Block_Array;
+      Restart : Restart_Interval;
+      DC_Definition : out Huffman.Huffman_Definition;
+      AC_Definition : out Huffman.Huffman_Definition;
+      Refine : Boolean := False;
+      Zero_Residual_Frame : Boolean := False)
+     with Pre => Gray_Blocks'Length = Alpha_Blocks'Length;
 end Jpeglib.Internal.Encoder_Huffman_Optimization;
