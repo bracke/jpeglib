@@ -14,6 +14,7 @@ with Jpeglib.Internal.Scans;
 with Jpeglib.Internal.Segments;
 with Jpeglib.Results;
 with Jpeglib.Streams;
+with Jpeglib_Testing.Baseline_Scan_Encoder;
 
 package body Jpeglib_Testing.Test_Coefficient_Scans is
    use AUnit.Assertions;
@@ -1330,7 +1331,7 @@ package body Jpeglib_Testing.Test_Coefficient_Scans is
       declare
          Bits : Jpeglib.Internal.Bit_Streams.Bit_Writer (Destination'Access);
          Result : constant Jpeglib.Internal.Coefficients.Scan_Result :=
-           Jpeglib.Internal.Coefficients.Encode_Baseline_Scan
+           Jpeglib_Testing.Baseline_Scan_Encoder.Encode_Baseline_Scan
              (Frame, Scan, Tables, Bits, Blocks);
       begin
          Assert (Jpeglib.Results.Succeeded (Result.Outcome), "grayscale scan encode failed");
@@ -1355,7 +1356,7 @@ package body Jpeglib_Testing.Test_Coefficient_Scans is
       declare
          Bits : Jpeglib.Internal.Bit_Streams.Bit_Writer (Destination'Access);
          Result : constant Jpeglib.Internal.Coefficients.Scan_Result :=
-           Jpeglib.Internal.Coefficients.Encode_Baseline_Scan
+           Jpeglib_Testing.Baseline_Scan_Encoder.Encode_Baseline_Scan
              (Frame, Scan, Tables, Bits, Blocks, Restart => 1);
       begin
          Assert (Jpeglib.Results.Succeeded (Result.Outcome), "restarted grayscale scan encode failed");
@@ -1394,7 +1395,7 @@ package body Jpeglib_Testing.Test_Coefficient_Scans is
       declare
          Bits : Jpeglib.Internal.Bit_Streams.Bit_Writer (Destination'Access);
          Encode_Result : constant Jpeglib.Internal.Coefficients.Scan_Result :=
-           Jpeglib.Internal.Coefficients.Encode_Baseline_Scan
+           Jpeglib_Testing.Baseline_Scan_Encoder.Encode_Baseline_Scan
              (Frame, Scan, Tables, Bits, Blocks);
       begin
          Assert (Jpeglib.Results.Succeeded (Encode_Result.Outcome), "interleaved color scan encode failed");
@@ -1443,7 +1444,7 @@ package body Jpeglib_Testing.Test_Coefficient_Scans is
       declare
          Bits : Jpeglib.Internal.Bit_Streams.Bit_Writer (Destination'Access);
          Encode_Result : constant Jpeglib.Internal.Coefficients.Scan_Result :=
-           Jpeglib.Internal.Coefficients.Encode_Baseline_Scan
+           Jpeglib_Testing.Baseline_Scan_Encoder.Encode_Baseline_Scan
              (Frame, Scan, Tables, Bits, Blocks, Restart => 1);
       begin
          Assert (Jpeglib.Results.Succeeded (Encode_Result.Outcome), "restarted color scan encode failed");
@@ -1485,7 +1486,7 @@ package body Jpeglib_Testing.Test_Coefficient_Scans is
       declare
          Bits : Jpeglib.Internal.Bit_Streams.Bit_Writer (Destination'Access);
          Result : constant Jpeglib.Internal.Coefficients.Scan_Result :=
-           Jpeglib.Internal.Coefficients.Encode_Baseline_Scan
+           Jpeglib_Testing.Baseline_Scan_Encoder.Encode_Baseline_Scan
              (Frame, Scan, Tables, Bits, Blocks);
       begin
          Assert (not Jpeglib.Results.Succeeded (Result.Outcome), "missing Huffman tables were encoded");

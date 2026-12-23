@@ -13,6 +13,7 @@ with Jpeglib.Results;
 with Jpeglib.Streams;
 
 with Hostkit.FS;
+with Jpeglib_Testing.Tool_Output;
 with Jpeglib_Tools;
 with Project_Tools.Files;
 with Project_Tools.Processes;
@@ -217,21 +218,24 @@ procedure Jpeglib_Conformance is
       end if;
 
       declare
+         --  Through a file: captured standard output loses a final line feed byte (Tool_Output).
+         FFMPEG_Path : constant String := Jpeglib_Testing.Tool_Output.Scratch_Path ("conformance-" & Label, "raw");
          Output : constant String :=
-           Project_Tools.Processes.Command_Output
+           Jpeglib_Testing.Tool_Output.File_Output
              (FFMPEG,
               Project_Tools.Processes.Arguments
                 ([Project_Tools.Processes.Argument ("-v"),
                   Project_Tools.Processes.Argument ("error"),
+                  Project_Tools.Processes.Argument ("-y"),
                   Project_Tools.Processes.Argument ("-i"),
                   Project_Tools.Processes.Argument (Artifact_Path),
                   Project_Tools.Processes.Argument ("-f"),
                   Project_Tools.Processes.Argument ("rawvideo"),
                   Project_Tools.Processes.Argument ("-pix_fmt"),
                   Project_Tools.Processes.Argument ("rgb24"),
-                  Project_Tools.Processes.Argument ("pipe:1")]),
-              Status => Status'Access,
-              Err_To_Out => False);
+                  Project_Tools.Processes.Argument (FFMPEG_Path)]),
+              FFMPEG_Path,
+              Status);
          Difference : Natural;
       begin
          if Status /= 0 then
@@ -276,21 +280,24 @@ procedure Jpeglib_Conformance is
       end if;
 
       declare
+         --  Through a file: captured standard output loses a final line feed byte (Tool_Output).
+         FFMPEG_Path : constant String := Jpeglib_Testing.Tool_Output.Scratch_Path ("conformance-" & Label, "raw");
          Output : constant String :=
-           Project_Tools.Processes.Command_Output
+           Jpeglib_Testing.Tool_Output.File_Output
              (FFMPEG,
               Project_Tools.Processes.Arguments
                 ([Project_Tools.Processes.Argument ("-v"),
                   Project_Tools.Processes.Argument ("error"),
+                  Project_Tools.Processes.Argument ("-y"),
                   Project_Tools.Processes.Argument ("-i"),
                   Project_Tools.Processes.Argument (Artifact_Path),
                   Project_Tools.Processes.Argument ("-f"),
                   Project_Tools.Processes.Argument ("rawvideo"),
                   Project_Tools.Processes.Argument ("-pix_fmt"),
                   Project_Tools.Processes.Argument ("gray"),
-                  Project_Tools.Processes.Argument ("pipe:1")]),
-              Status => Status'Access,
-              Err_To_Out => False);
+                  Project_Tools.Processes.Argument (FFMPEG_Path)]),
+              FFMPEG_Path,
+              Status);
          Difference : Natural;
       begin
          if Status /= 0 then
@@ -328,23 +335,26 @@ procedure Jpeglib_Conformance is
    is
       Status : aliased Integer := -1;
       Expected_Length : constant Natural := (Expected_CMYK'Length / 4) * 3;
+      --  Through a file: captured standard output loses a final line feed byte (Tool_Output).
+      FFMPEG_Path : constant String := Jpeglib_Testing.Tool_Output.Scratch_Path ("conformance-" & Label, "raw");
       Output : constant String :=
         (if FFMPEG = "" then ""
          else
-           Project_Tools.Processes.Command_Output
+           Jpeglib_Testing.Tool_Output.File_Output
              (FFMPEG,
               Project_Tools.Processes.Arguments
                 ([Project_Tools.Processes.Argument ("-v"),
                   Project_Tools.Processes.Argument ("error"),
+                  Project_Tools.Processes.Argument ("-y"),
                   Project_Tools.Processes.Argument ("-i"),
                   Project_Tools.Processes.Argument (Artifact_Path),
                   Project_Tools.Processes.Argument ("-f"),
                   Project_Tools.Processes.Argument ("rawvideo"),
                   Project_Tools.Processes.Argument ("-pix_fmt"),
                   Project_Tools.Processes.Argument ("rgb24"),
-                  Project_Tools.Processes.Argument ("pipe:1")]),
-              Status => Status'Access,
-              Err_To_Out => False));
+                  Project_Tools.Processes.Argument (FFMPEG_Path)]),
+              FFMPEG_Path,
+              Status));
       Expected_Sample : Natural;
       Difference : Natural;
       Pixel_First : Positive;
@@ -451,21 +461,24 @@ procedure Jpeglib_Conformance is
       end if;
 
       declare
+         --  Through a file: captured standard output loses a final line feed byte (Tool_Output).
+         FFMPEG_Path : constant String := Jpeglib_Testing.Tool_Output.Scratch_Path ("conformance-" & Label, "raw");
          Output : constant String :=
-           Project_Tools.Processes.Command_Output
+           Jpeglib_Testing.Tool_Output.File_Output
              (FFMPEG,
               Project_Tools.Processes.Arguments
                 ([Project_Tools.Processes.Argument ("-v"),
                   Project_Tools.Processes.Argument ("error"),
+                  Project_Tools.Processes.Argument ("-y"),
                   Project_Tools.Processes.Argument ("-i"),
                   Project_Tools.Processes.Argument (Artifact_Path),
                   Project_Tools.Processes.Argument ("-f"),
                   Project_Tools.Processes.Argument ("rawvideo"),
                   Project_Tools.Processes.Argument ("-pix_fmt"),
                   Project_Tools.Processes.Argument ("rgb24"),
-                  Project_Tools.Processes.Argument ("pipe:1")]),
-              Status => Status'Access,
-              Err_To_Out => False);
+                  Project_Tools.Processes.Argument (FFMPEG_Path)]),
+              FFMPEG_Path,
+              Status);
       begin
          if Status /= 0 then
             Failed := True;
@@ -1183,17 +1196,19 @@ procedure Jpeglib_Conformance is
       end if;
 
       declare
+         --  Through a file: captured standard output loses a final line feed byte (Tool_Output).
+         Magick_Path : constant String := Jpeglib_Testing.Tool_Output.Scratch_Path ("conformance-" & Label, "rgb");
          Magick_Output : constant String :=
-           Project_Tools.Processes.Command_Output
+           Jpeglib_Testing.Tool_Output.File_Output
              (Magick,
               Project_Tools.Processes.Arguments
                 ([Project_Tools.Processes.Argument ("jpeg:-"),
-                  Project_Tools.Processes.Argument ("-depth"),
-                  Project_Tools.Processes.Argument ("8"),
-                  Project_Tools.Processes.Argument ("rgb:-")]),
-              Input => To_String (Encoded_Storage, Encoded_Last),
-              Status => Magick_Status'Access,
-              Err_To_Out => True);
+                 Project_Tools.Processes.Argument ("-depth"),
+                 Project_Tools.Processes.Argument ("8"),
+                 Project_Tools.Processes.Argument ("rgb:" & Magick_Path)]),
+              Magick_Path,
+              Magick_Status,
+              Input => To_String (Encoded_Storage, Encoded_Last));
       begin
          if Magick_Status /= 0 then
             if Require_External_Decode then
@@ -1357,17 +1372,19 @@ procedure Jpeglib_Conformance is
       end if;
 
       declare
+         --  Through a file: captured standard output loses a final line feed byte (Tool_Output).
+         Magick_Path : constant String := Jpeglib_Testing.Tool_Output.Scratch_Path ("conformance-" & Label, "gray");
          Magick_Output : constant String :=
-           Project_Tools.Processes.Command_Output
+           Jpeglib_Testing.Tool_Output.File_Output
              (Magick,
               Project_Tools.Processes.Arguments
                 ([Project_Tools.Processes.Argument ("jpeg:-"),
-                  Project_Tools.Processes.Argument ("-depth"),
-                  Project_Tools.Processes.Argument ("8"),
-                  Project_Tools.Processes.Argument ("gray:-")]),
-              Input => To_String (Encoded_Storage, Encoded_Last),
-              Status => Magick_Status'Access,
-              Err_To_Out => True);
+                 Project_Tools.Processes.Argument ("-depth"),
+                 Project_Tools.Processes.Argument ("8"),
+                 Project_Tools.Processes.Argument ("gray:" & Magick_Path)]),
+              Magick_Path,
+              Magick_Status,
+              Input => To_String (Encoded_Storage, Encoded_Last));
       begin
          if Magick_Status /= 0 then
             if Require_External_Decode then
@@ -1517,17 +1534,19 @@ procedure Jpeglib_Conformance is
       end if;
 
       declare
+         --  Through a file: captured standard output loses a final line feed byte (Tool_Output).
+         Magick_Path : constant String := Jpeglib_Testing.Tool_Output.Scratch_Path ("conformance-" & Label, "rgb");
          Magick_Output : constant String :=
-           Project_Tools.Processes.Command_Output
+           Jpeglib_Testing.Tool_Output.File_Output
              (Magick,
               Project_Tools.Processes.Arguments
                 ([Project_Tools.Processes.Argument ("jpeg:-"),
-                  Project_Tools.Processes.Argument ("-depth"),
-                  Project_Tools.Processes.Argument ("8"),
-                  Project_Tools.Processes.Argument ("rgb:-")]),
-              Input => To_String (Encoded_Storage, Encoded_Last),
-              Status => Magick_Status'Access,
-              Err_To_Out => True);
+                 Project_Tools.Processes.Argument ("-depth"),
+                 Project_Tools.Processes.Argument ("8"),
+                 Project_Tools.Processes.Argument ("rgb:" & Magick_Path)]),
+              Magick_Path,
+              Magick_Status,
+              Input => To_String (Encoded_Storage, Encoded_Last));
          pragma Unreferenced (Magick_Output);
       begin
          if Magick_Status = 0 then
@@ -1627,17 +1646,19 @@ procedure Jpeglib_Conformance is
       end if;
 
       declare
+         --  Through a file: captured standard output loses a final line feed byte (Tool_Output).
+         Magick_Path : constant String := Jpeglib_Testing.Tool_Output.Scratch_Path ("conformance-" & Label, "gray");
          Magick_Output : constant String :=
-           Project_Tools.Processes.Command_Output
+           Jpeglib_Testing.Tool_Output.File_Output
              (Magick,
               Project_Tools.Processes.Arguments
                 ([Project_Tools.Processes.Argument ("jpeg:-"),
-                  Project_Tools.Processes.Argument ("-depth"),
-                  Project_Tools.Processes.Argument ("8"),
-                  Project_Tools.Processes.Argument ("gray:-")]),
-              Input => To_String (Encoded_Storage, Encoded_Last),
-              Status => Magick_Status'Access,
-              Err_To_Out => True);
+                 Project_Tools.Processes.Argument ("-depth"),
+                 Project_Tools.Processes.Argument ("8"),
+                 Project_Tools.Processes.Argument ("gray:" & Magick_Path)]),
+              Magick_Path,
+              Magick_Status,
+              Input => To_String (Encoded_Storage, Encoded_Last));
          pragma Unreferenced (Magick_Output);
       begin
          if Magick_Status = 0 then
@@ -1746,17 +1767,19 @@ procedure Jpeglib_Conformance is
       end if;
 
       declare
+         --  Through a file: captured standard output loses a final line feed byte (Tool_Output).
+         Magick_Path : constant String := Jpeglib_Testing.Tool_Output.Scratch_Path ("conformance-" & Label, "cmyk");
          Magick_Output : constant String :=
-           Project_Tools.Processes.Command_Output
+           Jpeglib_Testing.Tool_Output.File_Output
              (Magick,
               Project_Tools.Processes.Arguments
                 ([Project_Tools.Processes.Argument ("jpeg:-"),
-                  Project_Tools.Processes.Argument ("-depth"),
-                  Project_Tools.Processes.Argument ("8"),
-                  Project_Tools.Processes.Argument ("cmyk:-")]),
-              Input => To_String (Encoded_Storage, Encoded_Last),
-              Status => Magick_Status'Access,
-              Err_To_Out => True);
+                 Project_Tools.Processes.Argument ("-depth"),
+                 Project_Tools.Processes.Argument ("8"),
+                 Project_Tools.Processes.Argument ("cmyk:" & Magick_Path)]),
+              Magick_Path,
+              Magick_Status,
+              Input => To_String (Encoded_Storage, Encoded_Last));
       begin
          if Magick_Status /= 0 then
             if Require_External_Decode then

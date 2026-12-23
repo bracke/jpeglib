@@ -6,8 +6,8 @@ with Jpeglib.Results;
 with Jpeglib.Streams;
 
 --  @summary
---  JPEG (ITU-T T.81) encoding of an image or of raw 12-bit components to a
---  caller-supplied destination.
+--  JPEG (ITU-T T.81) encoding of an image, of raw 12-bit components or of raw
+--  lossless components of 2 .. 16 bits to a caller-supplied destination.
 --  @description
 --  An Encoder is bound to a destination by Initialize. The caller may fix
 --  the image geometry with Define_Image and add APPn or COM segments with
@@ -109,8 +109,8 @@ package Jpeglib.Encoding is
 
    --  Encoding options; Initialize applies Preset over them.
    --  @field Quality The quality factor (1 .. 100) that scales the standard quantisation tables.
-   --  @field Mode The coding process. Lossless modes need No_Progressive; the Encode_Raw_* functions
-   --  need Sequential_DCT.
+   --  @field Mode The coding process. Lossless modes need No_Progressive; the Encode_Raw_*_Twelve_Bit
+   --  functions need Sequential_DCT, Encode_Raw_Lossless Lossless_Huffman or Arithmetic_Lossless.
    --  @field Progressive The scan script of a DCT encode.
    --  @field Preset Option values that replace Quality, Progressive, Subsampling and Optimize_Huffman.
    --  @field Optimize_Huffman Compute Huffman tables for the image instead of using the standard ones, in
@@ -120,7 +120,8 @@ package Jpeglib.Encoding is
    --  pixel it allows, the encoder lowers Quality and may switch to 4:2:0 and progressive coding; the
    --  size is not guaranteed.
    --  @field Lossless_Predictor The predictor of a lossless encode.
-   --  @field Lossless_Point_Transform The point transform of a lossless encode.
+   --  @field Lossless_Point_Transform The point transform Pt of a lossless encode; below the precision, so
+   --  0 .. 7 for Encode_Image (otherwise Scan_Invalid_Definition).
    --  @field Subsampling The chroma subsampling for RGB-family input in a DCT encode.
    --  @field Restart The restart interval in MCUs; 0 writes no restart markers. In a lossless encode one
    --  pixel is one MCU and the interval must be a multiple of the image width (T.81 H.1.1), or
@@ -141,8 +142,9 @@ package Jpeglib.Encoding is
    --  A JPEG encoder bound to one destination at a time.
    type Encoder is limited private;
 
-   --  Caller storage holding one component of 12-bit samples, two bytes each: Height rows of Width
-   --  samples, row R starting Stride * R bytes after Storage'First. Sample values above 4095 are refused.
+   --  Caller storage holding one component of samples, two bytes each: Height rows of Width samples, row R
+   --  starting Stride * R bytes after Storage'First. The Encode_Raw_*_Twelve_Bit functions refuse sample
+   --  values above 4095, Encode_Raw_Lossless values above 2 ** Precision - 1.
    --  @field Width Samples per row; at least 1.
    --  @field Height Number of rows; at least 1.
    --  @field Stride Bytes from the start of one row to the start of the next; at least 2 * Width.
@@ -236,6 +238,26 @@ package Jpeglib.Encoding is
    function Encode_Raw_YCCK_Twelve_Bit
      (Object : in out Encoder;
       Components : Raw_Component_View_Array;
+      Byte_Order : Raw_Sample_Byte_Order := Most_Significant_Byte_First) return Results.Result;
+   --  Encode one to four components of P-bit samples, P = 2 .. 16 (T.81 Table B.2), as a lossless JPEG of
+   --  precision P: SOF3 with a Huffman table optimised for the image when Mode is Lossless_Huffman, SOF11
+   --  when Mode is Arithmetic_Lossless; other modes fail with Unsupported_Feature. The components get
+   --  identifiers 1 .. N, are sampled 1x1 and are coded in one interleaved scan with the options'
+   --  Lossless_Predictor, Lossless_Point_Transform and Restart. No JFIF or Adobe segment is written, so the
+   --  stream names no colour model; Add_Metadata_Segment can add one.
+   --  @param Object The encoder; Completed on success, Failed on failure.
+   --  @param Components One to four views, indexed from 1, of equal size, at most 65535 by 65535, matching
+   --  a defined image if any (Gray_8, Gray_Alpha_16, RGB_24 or CMYK_32 for one to four components); every
+   --  sample at most 2 ** Precision - 1, otherwise Coefficient_Invalid_Encoding (with the sample as detail)
+   --  and nothing is written.
+   --  @param Precision The sample precision P. Lossless_Point_Transform must be below it, otherwise
+   --  Scan_Invalid_Definition; Restart must be 0 or a multiple of the width, otherwise Restart_Invalid_State.
+   --  @param Byte_Order The byte order of the samples.
+   --  @return Success, or the first error.
+   function Encode_Raw_Lossless
+     (Object : in out Encoder;
+      Components : Raw_Component_View_Array;
+      Precision : Sample_Precision;
       Byte_Order : Raw_Sample_Byte_Order := Most_Significant_Byte_First) return Results.Result;
    --  Encode an 8-bit image (Gray_8, Gray_Alpha_16, the RGB family, CMYK_32 or YCCK_32) as a JPEG
    --  stream in the options' mode; other formats or mode and script combinations fail with

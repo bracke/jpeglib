@@ -146,6 +146,10 @@ refinement output is optimized as well. `Encode_YCbCr_Progressive` codes each
 non-interleaved scan over the blocks the component's samples reach (T.81 A.2.2),
 not over the MCU padding of the layouts.
 
+`Jpeglib.Encoding.Encode_Raw_Lossless` takes the same packed two-byte views,
+one to four of them, and writes a lossless (SOF3 or SOF11) stream at the
+caller's precision P = 2 .. 16, refusing samples above 2 ** P - 1.
+
 `Jpeglib.Encoding.Encode_Raw_Grayscale_Twelve_Bit`,
 `Encode_Raw_YCbCr_Twelve_Bit`, `Encode_Raw_CMYK_Twelve_Bit`, and
 `Encode_Raw_YCCK_Twelve_Bit` cover the

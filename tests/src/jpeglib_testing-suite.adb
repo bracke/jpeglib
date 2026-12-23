@@ -18,6 +18,7 @@ with Jpeglib_Testing.Test_Limits_Fixes;
 with Jpeglib_Testing.Test_Header_Fixes;
 with Jpeglib_Testing.Test_Lossless_Fixes;
 with Jpeglib_Testing.Test_Lossless_Decode_Fixes;
+with Jpeglib_Testing.Test_Lossless_Encode_Precision;
 with Jpeglib_Testing.Test_Hierarchical_Fixes;
 with Jpeglib_Testing.Test_JPEG2000;
 with Jpeglib_Testing.Test_JPEG2000_Reduce;
@@ -57,6 +58,8 @@ package body Jpeglib_Testing.Suite is
       Lossless_Fixes : constant AUnit.Test_Cases.Test_Case_Access := new Jpeglib_Testing.Test_Lossless_Fixes.Test;
       Lossless_Decode_Fixes : constant AUnit.Test_Cases.Test_Case_Access :=
         new Jpeglib_Testing.Test_Lossless_Decode_Fixes.Test;
+      Lossless_Encode_Precision : constant AUnit.Test_Cases.Test_Case_Access :=
+        new Jpeglib_Testing.Test_Lossless_Encode_Precision.Test;
       Hierarchical_Fixes : constant AUnit.Test_Cases.Test_Case_Access :=
         new Jpeglib_Testing.Test_Hierarchical_Fixes.Test;
       JPEG2000 : constant AUnit.Test_Cases.Test_Case_Access := new Jpeglib_Testing.Test_JPEG2000.Test;
@@ -84,6 +87,7 @@ package body Jpeglib_Testing.Suite is
       Suite.Add_Test (Encoder_Cleanup);
       Suite.Add_Test (Lossless_Fixes);
       Suite.Add_Test (Lossless_Decode_Fixes);
+      Suite.Add_Test (Lossless_Encode_Precision);
       Suite.Add_Test (Hierarchical_Fixes);
       Suite.Add_Test (JBIG2_Decoder);
       Suite.Add_Test (Libjpeg_Parity);

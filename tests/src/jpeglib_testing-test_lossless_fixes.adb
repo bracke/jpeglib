@@ -12,6 +12,7 @@ with Jpeglib.Internal.Writers;
 with Jpeglib.Results;
 with Jpeglib.Streams;
 with Project_Tools.Processes;
+with Jpeglib_Testing.Tool_Output;
 
 package body Jpeglib_Testing.Test_Lossless_Fixes is
    use AUnit.Assertions;
@@ -72,22 +73,25 @@ package body Jpeglib_Testing.Test_Lossless_Fixes is
       return Result;
    end To_Bytes;
 
-   --  Decodes Data with ffmpeg's mjpeg decoder (which reads Huffman lossless JPEG) to raw Pix_Fmt.
+   --  Decodes Data with ffmpeg's mjpeg decoder (which reads Huffman lossless JPEG) to raw Pix_Fmt, written
+   --  to a file (Tool_Output: captured standard output loses a final line feed byte).
    function FFmpeg_Decode (Data : Bytes; Pix_Fmt : String; Label : String) return Bytes is
       use Project_Tools.Processes;
-      Status : aliased Integer := -1;
+      Status : Integer;
+      Path : constant String := Tool_Output.Scratch_Path ("lossless-fix-" & Label, Pix_Fmt);
    begin
       Assert (FFmpeg /= "", "ffmpeg, the external oracle for Huffman lossless JPEG, is not on PATH");
       declare
          Output : constant String :=
-           Command_Output
+           Tool_Output.File_Output
              (FFmpeg,
               Arguments
-                ([Argument ("-v"), Argument ("error"), Argument ("-f"), Argument ("mjpeg"),
+                ([Argument ("-v"), Argument ("error"), Argument ("-y"), Argument ("-f"), Argument ("mjpeg"),
                   Argument ("-i"), Argument ("pipe:0"), Argument ("-f"), Argument ("rawvideo"),
-                  Argument ("-pix_fmt"), Argument (Pix_Fmt), Argument ("pipe:1")]),
-              Input => To_String (Data),
-              Status => Status'Access);
+                  Argument ("-pix_fmt"), Argument (Pix_Fmt), Argument (Path)]),
+              Path,
+              Status,
+              Input => To_String (Data));
       begin
          Assert (Status = 0, Label & ": ffmpeg could not decode the stream");
          return To_Bytes (Output);

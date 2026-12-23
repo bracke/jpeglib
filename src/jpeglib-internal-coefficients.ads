@@ -344,21 +344,4 @@ package Jpeglib.Internal.Coefficients is
       Blocks : in out Block_Array;
       State : in out Progressive.Scan_State;
       Restart : Restart_Interval := 0) return Scan_Result;
-
-   --  Huffman-codes a sequential scan from Blocks, writing restart markers every Restart MCUs.
-   --  @param Frame The frame.
-   --  @param Scan The scan header.
-   --  @param Tables The Huffman tables defined.
-   --  @param Bits The bit writer, flushed to a byte boundary at the end.
-   --  @param Blocks The blocks, in the order the scan codes them.
-   --  @param Restart The restart interval in MCUs; 0 for none.
-   --  @return The outcome and the blocks encoded: a failed frame or scan status, a missing table,
-   --  Coefficient_Invalid_Encoding or a write failure.
-   function Encode_Baseline_Scan
-     (Frame : Frames.Frame;
-      Scan : Scans.Scan;
-      Tables : Huffman.Huffman_State;
-      Bits : in out Bit_Streams.Bit_Writer;
-      Blocks : Block_Array;
-      Restart : Restart_Interval := 0) return Scan_Result;
 end Jpeglib.Internal.Coefficients;

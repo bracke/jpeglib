@@ -825,6 +825,72 @@ package body Jpeglib.Internal.Writers is
       return Write_Segment (Output, Markers.SOS, Payload);
    end Write_SOS_Lossless_CMYK;
 
+   function Write_SOF_Lossless
+     (Output : in out Streams.Destination'Class;
+      Width : Image_Width;
+      Height : Image_Height;
+      Components : Component_Index;
+      Precision : Sample_Precision;
+      Arithmetic : Boolean) return Results.Result
+   is
+   begin
+      if Width > 65_535 or else Height > 65_535 or else Components > 4 then
+         return Results.Failure (Errors.Frame_Invalid_Definition);
+      end if;
+
+      declare
+         Count : constant Natural := Natural (Components);
+         Payload : Streams.Byte_Array (1 .. 6 + 3 * Count);
+      begin
+         Payload (1 .. 6) :=
+           [Byte (Precision),
+            Byte (Natural (Height) / 256),
+            Byte (Natural (Height) mod 256),
+            Byte (Natural (Width) / 256),
+            Byte (Natural (Width) mod 256),
+            Byte (Count)];
+         for Index in 1 .. Count loop
+            Payload (4 + 3 * Index .. 6 + 3 * Index) := [Byte (Index), 16#11#, 0];
+         end loop;
+         return Write_Segment (Output, (if Arithmetic then Markers.SOF11 else Markers.SOF3), Payload);
+      end;
+   end Write_SOF_Lossless;
+
+   function Write_SOS_Lossless
+     (Output : in out Streams.Destination'Class;
+      Components : Component_Index;
+      Precision : Sample_Precision;
+      Predictor : Spectral_Selection_Index;
+      Point_Transform : Successive_Approximation_Value) return Results.Result
+   is
+   begin
+      if Components > 4
+        or else not Library_Policy.Scan_Header_Is_Legal
+                      (Lossless,
+                       Precision => Precision,
+                       Component_Total => Component_Count (Components),
+                       Scan_Components => Component_Count (Components),
+                       Spectral_Start => Predictor,
+                       Spectral_End => 0,
+                       Successive_High => 0,
+                       Successive_Low => Point_Transform)
+      then
+         return Results.Failure (Errors.Scan_Invalid_Definition);
+      end if;
+
+      declare
+         Count : constant Natural := Natural (Components);
+         Payload : Streams.Byte_Array (1 .. 4 + 2 * Count);
+      begin
+         Payload (1) := Byte (Count);
+         for Index in 1 .. Count loop
+            Payload (2 * Index .. 2 * Index + 1) := [Byte (Index), 0];
+         end loop;
+         Payload (2 + 2 * Count .. 4 + 2 * Count) := [Byte (Predictor), 0, Byte (Point_Transform)];
+         return Write_Segment (Output, Markers.SOS, Payload);
+      end;
+   end Write_SOS_Lossless;
+
    function Write_SOS_Lossless_Gray_Alpha
      (Output : in out Streams.Destination'Class;
       Predictor : Spectral_Selection_Index := 1;

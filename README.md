@@ -45,7 +45,11 @@ Huffman, arithmetic, differential, and hierarchical lossless decode and encode
 output keeps the samples; raw component output writes them at
 `Raw_Output_Precision`, or at P under `Preserve_Source_Precision`, one byte a
 sample up to 8 bits and two above; `Decode_Image` rescales them to its 8-bit
-formats, rounding S x 255 / (2 ** P - 1) to nearest),
+formats, rounding S x 255 / (2 ** P - 1) to nearest; lossless encode at every
+precision P = 2 .. 16 through `Encode_Raw_Lossless`, which takes one to four
+packed two-byte component planes and writes a SOF3 stream with an
+image-optimised Huffman table or a SOF11 arithmetic stream, refusing samples
+above 2 ** P - 1; `Encode_Image` encodes lossless at P = 8),
 and hierarchical header reporting are implemented for the public V1 API. Unknown
 two-component image decode maps the first component as gray and the second as
 alpha where the requested output format carries alpha; unknown three-component

@@ -2,6 +2,7 @@ with Jpeglib.Internal.Block_Heap;
 with Jpeglib.Coefficients;
 with Jpeglib.Internal.Baseline_Encoder;
 with Jpeglib.Internal.Checked_Arithmetic;
+with Jpeglib.Internal.Encoder_Raw_Lossless;
 with Jpeglib.Internal.Image_Blocks;
 with Jpeglib.Internal.Lossless_Coding;
 with Jpeglib.Internal.Markers;
@@ -1137,6 +1138,136 @@ package body Jpeglib.Encoding is
          return Results.Failure (Object.First_Error);
    end Encode_Raw_YCCK_Twelve_Bit;
 
+   function Encode_Raw_Lossless
+     (Object : in out Encoder;
+      Components : Raw_Component_View_Array;
+      Precision : Sample_Precision;
+      Byte_Order : Raw_Sample_Byte_Order := Most_Significant_Byte_First) return Results.Result
+   is
+      Largest_Sample : constant Natural := 2 ** Natural (Precision) - 1;
+      Count : Component_Index;
+      Width : Image_Width;
+      Height : Image_Height;
+      Format : Images.Pixel_Format;
+      Limit_Outcome : Results.Result;
+      Outcome : Results.Result;
+   begin
+      if Object.Current_State not in Initialized | Image_Defined | Accepting_Metadata then
+         Fail (Object, Errors.Invalid_State);
+         return Results.Failure (Object.First_Error);
+      elsif Object.Encode_Options.Mode not in Lossless_Huffman | Arithmetic_Lossless
+        or else Object.Encode_Options.Progressive /= No_Progressive
+      then
+         Fail (Object, Errors.Unsupported_Feature);
+         return Results.Failure (Object.First_Error);
+      elsif Components'Length not in 1 .. 4 then
+         Fail (Object, Errors.Frame_Invalid_Definition);
+         return Results.Failure (Object.First_Error);
+      end if;
+
+      Count := Component_Index (Components'Length);
+      Limit_Outcome := Validate_Raw_Component_Views (Components, Count, Object.Encode_Limits);
+      if not Results.Succeeded (Limit_Outcome) then
+         if not Errors.Is_Fatal (Object.First_Error) then
+            Object.First_Error := Limit_Outcome.First_Error;
+         end if;
+         Object.Current_State := Failed;
+         return Results.Failure (Object.First_Error);
+      end if;
+
+      --  A sample above 2 ** P - 1 is refused, not clamped or masked.
+      for Component in Components'Range loop
+         for Row in 0 .. Components (Component).Height - 1 loop
+            for Column in 0 .. Components (Component).Width - 1 loop
+               declare
+                  Value : constant Natural := Raw_Sample_At (Components (Component), Row, Column, Byte_Order);
+               begin
+                  if Value > Largest_Sample then
+                     Fail
+                       (Object,
+                        Errors.Make
+                          (Errors.Coefficient_Invalid_Encoding, (Detail => Long_Long_Integer (Value), others => <>)));
+                     return Results.Failure (Object.First_Error);
+                  end if;
+               end;
+            end loop;
+         end loop;
+      end loop;
+
+      Width := Image_Width (Components (1).Width);
+      Height := Image_Height (Components (1).Height);
+      Format :=
+        (case Count is
+            when 1 => Images.Gray_8,
+            when 2 => Images.Gray_Alpha_16,
+            when 3 => Images.RGB_24,
+            when others => Images.CMYK_32);
+      if Width > 65_535 or else Height > 65_535 then
+         Fail (Object, Errors.Frame_Invalid_Definition);
+         return Results.Failure (Object.First_Error);
+      elsif Object.Image_Is_Defined
+        and then (Object.Descriptor.Width /= Width
+                  or else Object.Descriptor.Height /= Height
+                  or else Object.Descriptor.Format /= Format)
+      then
+         Fail (Object, Errors.Frame_Invalid_Definition);
+         return Results.Failure (Object.First_Error);
+      elsif Natural (Object.Encode_Options.Lossless_Point_Transform) >= Natural (Precision) then
+         --  T.81 A.4: the point transform leaves at least one bit of every sample.
+         Fail (Object, Errors.Scan_Invalid_Definition);
+         return Results.Failure (Object.First_Error);
+      elsif not Internal.Lossless_Coding.Restart_Allowed (Object.Encode_Options.Restart, Positive (Width)) then
+         --  T.81 H.1.1: a lossless restart interval is a whole number of MCU rows; one pixel is one MCU.
+         Fail
+           (Object,
+            Errors.Make
+              (Errors.Restart_Invalid_State,
+               (Detail => Long_Long_Integer (Object.Encode_Options.Restart), others => <>)));
+         return Results.Failure (Object.First_Error);
+      end if;
+
+      Object.Descriptor :=
+        (Width => Width,
+         Height => Height,
+         Format => Format,
+         Stride => Row_Stride (Images.Minimum_Row_Bytes (Width, Format)),
+         Accessible_Bytes => Byte_Count (Width) * Byte_Count (Height) * Images.Bytes_Per_Pixel (Format));
+      Object.Image_Is_Defined := True;
+      Object.Current_State := Writing_Scans;
+
+      declare
+         function Sample (Component : Component_Index; Column, Row : Natural) return Natural is
+           (Raw_Sample_At (Components (Component), Row, Column, Byte_Order));
+
+         package Streams_Of_Samples is new Internal.Encoder_Raw_Lossless.Sample_Streams (Sample);
+      begin
+         Outcome :=
+           Streams_Of_Samples.Encode_Stream
+             (Object.Output.all,
+              Width,
+              Height,
+              Count,
+              Precision,
+              Use_Arithmetic => Object.Encode_Options.Mode = Arithmetic_Lossless,
+              Restart => Object.Encode_Options.Restart,
+              Predictor => Object.Encode_Options.Lossless_Predictor,
+              Point_Transform => Object.Encode_Options.Lossless_Point_Transform,
+              Encoded_Metadata => Object.Metadata_Segments (1 .. Object.Metadata_Segment_Count));
+      end;
+
+      if not Results.Succeeded (Outcome) then
+         Fail (Object, Outcome.First_Error);
+         return Results.Failure (Object.First_Error);
+      end if;
+
+      Object.Current_State := Completed;
+      return Results.Success;
+   exception
+      when Constraint_Error =>
+         Fail (Object, Errors.Internal_Invariant_Failed);
+         return Results.Failure (Object.First_Error);
+   end Encode_Raw_Lossless;
+
    function Encode_Image (Object : in out Encoder; Input : Images.Image_View) return Results.Result is
       Outcome : Results.Result;
    begin
@@ -1166,6 +1297,13 @@ package body Jpeglib.Encoding is
 
       if not Supports_Current_Image_Slice (Input, Object.Encode_Options) then
          Fail (Object, Errors.Unsupported_Feature);
+         return Results.Failure (Object.First_Error);
+      elsif (Is_Huffman_Lossless_Mode (Object.Encode_Options.Mode)
+             or else Is_Arithmetic_Lossless_Mode (Object.Encode_Options.Mode))
+        and then Object.Encode_Options.Lossless_Point_Transform >= 8
+      then
+         --  T.81 A.4: the point transform of an 8-bit image leaves at least one bit of every sample.
+         Fail (Object, Errors.Scan_Invalid_Definition);
          return Results.Failure (Object.First_Error);
       elsif (Is_Huffman_Lossless_Mode (Object.Encode_Options.Mode)
              or else Is_Arithmetic_Lossless_Mode (Object.Encode_Options.Mode))

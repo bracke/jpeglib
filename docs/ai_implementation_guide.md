@@ -39,6 +39,16 @@ workspaces:
   precision-12 Huffman streams.
 - Raw CMYK/YCCK progressive encode uses the four-component progressive
   component-scan path. YCCK must retain Adobe APP14 transform 2.
+- `Jpeglib.Encoding.Encode_Raw_Lossless` encodes one to four packed two-byte
+  component planes as lossless JPEG at any precision P = 2 .. 16 (T.81 Table
+  B.2): SOF3 with a Huffman table optimised for the image (categories 0 .. 16,
+  32768 being SSSS = 16 without extra bits) under `Lossless_Huffman`, SOF11
+  under `Arithmetic_Lossless`; identifiers 1 .. N, sampling 1x1, one
+  interleaved scan, no JFIF or Adobe segment. Samples above 2 ** P - 1 fail
+  with `Coefficient_Invalid_Encoding` before anything is written; the point
+  transform must be below P (`Lossless_Point_Transform_Value` is 0 .. 15, and
+  `Encode_Image`, which codes 8-bit samples, refuses 8 .. 15 with
+  `Scan_Invalid_Definition`).
 - Lossless encode modes still reject progressive-script options
   deterministically; do not generalize the 12-bit DCT policy to lossless modes.
 

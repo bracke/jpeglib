@@ -9,9 +9,10 @@ package Jpeglib.Internal.Writers is
    --  @description Each function appends one marker, one segment or one entropy-coded byte to a destination.
    --  A write fails with the destination's own error, or with Output_Limit_Exceeded when the destination
    --  accepts fewer bytes than given; a failure may leave a partial marker or segment in the destination.
-   --  Frame headers (SOFn) write 8-bit sample precision and reject a width or height above 65535 with
-   --  Frame_Invalid_Definition before writing anything. Component identifiers are 1, 2, 3 (grey, alpha;
-   --  Y, Cb, Cr) or the letters 'R', 'G', 'B' and 'C', 'M', 'Y', 'K'. Scan headers (SOS) whose spectral
+   --  Frame headers (SOFn) write 8-bit sample precision, except Write_SOF_Lossless (P = 2 .. 16), and reject
+   --  a width or height above 65535 with Frame_Invalid_Definition before writing anything. Component
+   --  identifiers are 1, 2, 3 (grey, alpha; Y, Cb, Cr), 1 .. 4 (Write_SOF_Lossless) or the letters 'R', 'G',
+   --  'B' and 'C', 'M', 'Y', 'K'. Scan headers (SOS) whose spectral
    --  selection, successive approximation or predictor values are parameters check them with
    --  Library_Policy.Scan_Header_Is_Legal (T.81 B.2.3, Table B.3, G.1.1.1, Table H.1) and fail with
    --  Scan_Invalid_Definition, before writing anything, when they are illegal.
@@ -451,6 +452,43 @@ package Jpeglib.Internal.Writers is
       Point_Transform : Successive_Approximation_Value := 0;
       DC_Table : Huffman_Table_Index := 0;
       Differential : Boolean := False) return Results.Result;
+
+   --  Writes a lossless frame header of any sample precision for Components components with identifiers
+   --  1 .. Components, each sampled 1x1 with quantization slot 0: SOF3 (Huffman) or, when Arithmetic,
+   --  SOF11.
+   --  @param Output The destination the segment is appended to.
+   --  @param Width The image width in pixels, at most 65535.
+   --  @param Height The image height in lines, at most 65535.
+   --  @param Components The number of components, 1 .. 4.
+   --  @param Precision The sample precision P, 2 .. 16 (T.81 Table B.2).
+   --  @param Arithmetic True for SOF11, False for SOF3.
+   --  @return Success; Frame_Invalid_Definition when Width or Height exceeds 65535 or Components exceeds 4
+   --  (before writing anything); otherwise the destination's error, or Output_Limit_Exceeded on a short write.
+   function Write_SOF_Lossless
+     (Output : in out Streams.Destination'Class;
+      Width : Image_Width;
+      Height : Image_Height;
+      Components : Component_Index;
+      Precision : Sample_Precision;
+      Arithmetic : Boolean) return Results.Result;
+
+   --  Writes a lossless interleaved scan header for components 1 .. Components of a frame of as many
+   --  components at precision Precision: Ss = Predictor, Se = 0, Ah = 0, Al = Point_Transform, every
+   --  component with entropy table 0.
+   --  @param Output The destination the segment is appended to.
+   --  @param Components The number of components, 1 .. 4.
+   --  @param Precision The frame's sample precision P, which bounds the point transform.
+   --  @param Predictor The predictor selection Ss, 1 .. 7 (T.81 Table H.1).
+   --  @param Point_Transform The point transform Pt (Al), below Precision.
+   --  @return Success; Scan_Invalid_Definition, before writing anything, when Library_Policy.Scan_Header_Is_Legal
+   --  refuses the scan (Components above 4, Predictor not in 1 .. 7, Point_Transform not below Precision);
+   --  otherwise the destination's error, or Output_Limit_Exceeded on a short write.
+   function Write_SOS_Lossless
+     (Output : in out Streams.Destination'Class;
+      Components : Component_Index;
+      Precision : Sample_Precision;
+      Predictor : Spectral_Selection_Index;
+      Point_Transform : Successive_Approximation_Value) return Results.Result;
 
    --  Writes a progressive scan header for component 1 alone.
    --  @param Output The destination the segment is appended to.
