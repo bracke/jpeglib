@@ -669,6 +669,19 @@ package body Jpeglib.Internal.Decoder is
       return Skip_Outcome;
    end Record_Metadata_Segment;
 
+   function Copy (Item : Header_Result) return Header_Boxes.Holder is
+   begin
+      return Box : Header_Boxes.Holder do
+         Box.Item.all := Item;
+      end return;
+   end Copy;
+
+   procedure Clear (Item : out Header_Result) is
+      Fresh : Header_Boxes.Holder;
+   begin
+      Item := Fresh.Item.all;
+   end Clear;
+
    function Image_Frame (Header : Header_Result) return Frames.Frame is
      (if Header.Hierarchical
         and then Frames.Height_Defined (Header.DHP_Frame)
@@ -719,7 +732,8 @@ package body Jpeglib.Internal.Decoder is
       Metadata_Buffer : Streams.Byte_Array_Access := null;
       Decode_Limits : Limits.Limit_Set := Limits.Default_Limits) return Header_Result
    is
-      Result : Header_Result;
+      Result_Box : Header_Boxes.Holder;
+      Result : Header_Result renames Result_Box.Item.all;
       Marker : Markers.Marker_Result;
       Segment_Outcome : Results.Result;
       Have_Frame : Boolean := False;
@@ -1035,12 +1049,13 @@ package body Jpeglib.Internal.Decoder is
       Metadata_Buffer : Streams.Byte_Array_Access := null;
       Decode_Limits : Limits.Limit_Set := Limits.Default_Limits) return Coefficient_Result
    is
-      Header : Header_Result;
    begin
-      Header :=
-        Read_Header
-          (Input, Metadata_Policy, Selected_Metadata, Metadata_Callback, Metadata_Buffer, Decode_Limits);
-      return Decode_Baseline_Coefficients (Header, Input, Blocks);
+      --  The header is the function result itself, passed on without a copy in this frame.
+      return
+        Decode_Baseline_Coefficients
+          (Read_Header (Input, Metadata_Policy, Selected_Metadata, Metadata_Callback, Metadata_Buffer, Decode_Limits),
+           Input,
+           Blocks);
    end Decode_Baseline_Coefficients;
 
    function Decode_Baseline_Coefficients
@@ -1048,8 +1063,10 @@ package body Jpeglib.Internal.Decoder is
       Input : not null access Streams.Source'Class;
       Blocks : in out Coefficients.Block_Array) return Coefficient_Result
    is
-      Result : Coefficient_Result;
-      Current_Header : Header_Result := Header;
+      Result_Box : Coefficient_Boxes.Holder;
+      Result : Coefficient_Result renames Result_Box.Item.all;
+      Current_Header_Box : Header_Boxes.Holder;
+      Current_Header : Header_Result renames Current_Header_Box.Item.all;
       Entropy : aliased Bit_Streams.Entropy_Reader (Input);
       Scan : Coefficients.Scan_Result;
       Ending : Bit_Streams.Entropy_Read_Result;
@@ -1248,6 +1265,7 @@ package body Jpeglib.Internal.Decoder is
          end loop;
       end Read_Following_Scan;
    begin
+      Current_Header := Header;
       Result.Header := Current_Header;
       if not Results.Succeeded (Current_Header.Outcome) then
          Result.Outcome := Current_Header.Outcome;
@@ -1348,8 +1366,10 @@ package body Jpeglib.Internal.Decoder is
       Input : not null access Streams.Source'Class;
       Blocks : in out Coefficients.Block_Array) return Coefficient_Result
    is
-      Result : Coefficient_Result;
-      Current_Header : Header_Result := Header;
+      Result_Box : Coefficient_Boxes.Holder;
+      Result : Coefficient_Result renames Result_Box.Item.all;
+      Current_Header_Box : Header_Boxes.Holder;
+      Current_Header : Header_Result renames Current_Header_Box.Item.all;
       Entropy : aliased Bit_Streams.Entropy_Reader (Input);
       Scan : Coefficients.Scan_Result;
       Ending : Bit_Streams.Entropy_Read_Result;
@@ -1537,6 +1557,7 @@ package body Jpeglib.Internal.Decoder is
          end loop;
       end Read_Following_Scan;
    begin
+      Current_Header := Header;
       Result.Header := Current_Header;
       if not Results.Succeeded (Current_Header.Outcome) then
          Result.Outcome := Current_Header.Outcome;
@@ -1640,12 +1661,13 @@ package body Jpeglib.Internal.Decoder is
       Metadata_Buffer : Streams.Byte_Array_Access := null;
       Decode_Limits : Limits.Limit_Set := Limits.Default_Limits) return Coefficient_Result
    is
-      Header : Header_Result;
    begin
-      Header :=
-        Read_Header
-          (Input, Metadata_Policy, Selected_Metadata, Metadata_Callback, Metadata_Buffer, Decode_Limits);
-      return Decode_Progressive_Coefficients (Header, Input, Blocks);
+      --  The header is the function result itself, passed on without a copy in this frame.
+      return
+        Decode_Progressive_Coefficients
+          (Read_Header (Input, Metadata_Policy, Selected_Metadata, Metadata_Callback, Metadata_Buffer, Decode_Limits),
+           Input,
+           Blocks);
    end Decode_Progressive_Coefficients;
 
    function Decode_Progressive_Coefficients
@@ -1653,8 +1675,10 @@ package body Jpeglib.Internal.Decoder is
       Input : not null access Streams.Source'Class;
       Blocks : in out Coefficients.Block_Array) return Coefficient_Result
    is
-      Result : Coefficient_Result;
-      Current_Header : Header_Result := Header;
+      Result_Box : Coefficient_Boxes.Holder;
+      Result : Coefficient_Result renames Result_Box.Item.all;
+      Current_Header_Box : Header_Boxes.Holder;
+      Current_Header : Header_Result renames Current_Header_Box.Item.all;
       Entropy : aliased Bit_Streams.Entropy_Reader (Input);
       Scan : Coefficients.Scan_Result;
       Ending : Bit_Streams.Entropy_Read_Result;
@@ -1792,6 +1816,7 @@ package body Jpeglib.Internal.Decoder is
          end loop;
       end Read_Following_Scan;
    begin
+      Current_Header := Header;
       Result.Header := Current_Header;
       Progressive.Reset (State);
 

@@ -23,9 +23,15 @@ package body Jpeglib.Internal.Frames is
       return (Dividend + Divisor - 1) / Divisor;
    end Ceiling_Divide;
 
+   --  The components of a frame, for reading.
+   function Items (Item : Frame) return Component_Values.Constant_Access is
+     (Component_Values.Read (Item.Component_Items))
+   with Inline;
+
    procedure Derive_Height_Geometry (Item : in out Frame) is
       Component_Width_Natural : Natural;
       Component_Height_Natural : Natural;
+      Component_Items : Component_Array renames Component_Values.Write (Item.Component_Items).all;
    begin
       Item.MCU_C := MCU_Column (Ceiling_Divide (Natural (Item.Image_W), Natural (Item.Max_H) * 8));
       Item.MCU_R := MCU_Row (Ceiling_Divide (Natural (Item.Image_H), Natural (Item.Max_V) * 8));
@@ -33,16 +39,16 @@ package body Jpeglib.Internal.Frames is
       for Index in Component_Index range 1 .. Component_Index (Item.Component_Total) loop
          Component_Width_Natural :=
            Ceiling_Divide
-             (Natural (Item.Image_W) * Natural (Item.Component_Items (Index).Horizontal_Sampling),
+             (Natural (Item.Image_W) * Natural (Component_Items (Index).Horizontal_Sampling),
               Natural (Item.Max_H));
          Component_Height_Natural :=
            Ceiling_Divide
-             (Natural (Item.Image_H) * Natural (Item.Component_Items (Index).Vertical_Sampling),
+             (Natural (Item.Image_H) * Natural (Component_Items (Index).Vertical_Sampling),
               Natural (Item.Max_V));
-         Item.Component_Items (Index).Component_Width := Image_Width (Component_Width_Natural);
-         Item.Component_Items (Index).Component_Height := Image_Height (Component_Height_Natural);
-         Item.Component_Items (Index).Block_Columns := Block_Column (Ceiling_Divide (Component_Width_Natural, 8));
-         Item.Component_Items (Index).Block_Rows := Block_Row (Ceiling_Divide (Component_Height_Natural, 8));
+         Component_Items (Index).Component_Width := Image_Width (Component_Width_Natural);
+         Component_Items (Index).Component_Height := Image_Height (Component_Height_Natural);
+         Component_Items (Index).Block_Columns := Block_Column (Ceiling_Divide (Component_Width_Natural, 8));
+         Component_Items (Index).Block_Rows := Block_Row (Ceiling_Divide (Component_Height_Natural, 8));
       end loop;
    end Derive_Height_Geometry;
 
@@ -176,7 +182,7 @@ package body Jpeglib.Internal.Frames is
          Seen (Component_Id.Value) := True;
          Result_Frame.Max_H := Sampling_Factor'Max (Result_Frame.Max_H, Sampling_Factor (H));
          Result_Frame.Max_V := Sampling_Factor'Max (Result_Frame.Max_V, Sampling_Factor (V));
-         Result_Frame.Component_Items (Index) :=
+         Component_Values.Write (Result_Frame.Component_Items) (Index) :=
            (Identifier => Component_Identifier (Component_Id.Value),
             Horizontal_Sampling => Sampling_Factor (H),
             Vertical_Sampling => Sampling_Factor (V),
@@ -290,10 +296,10 @@ package body Jpeglib.Internal.Frames is
          return False;
       end if;
       for Index in Component_Index range 1 .. Component_Index (Left.Component_Total) loop
-         if Left.Component_Items (Index).Identifier /= Right.Component_Items (Index).Identifier
-           or else Left.Component_Items (Index).Horizontal_Sampling
-                   /= Right.Component_Items (Index).Horizontal_Sampling
-           or else Left.Component_Items (Index).Vertical_Sampling /= Right.Component_Items (Index).Vertical_Sampling
+         if Items (Left) (Index).Identifier /= Items (Right) (Index).Identifier
+           or else Items (Left) (Index).Horizontal_Sampling
+                   /= Items (Right) (Index).Horizontal_Sampling
+           or else Items (Left) (Index).Vertical_Sampling /= Items (Right) (Index).Vertical_Sampling
          then
             return False;
          end if;
@@ -379,7 +385,7 @@ package body Jpeglib.Internal.Frames is
 
    function Component (Item : Frame; Index : Component_Index) return Frame_Component is
    begin
-      return Item.Component_Items (Index);
+      return Items (Item) (Index);
    end Component;
 
    function Maximum_Horizontal_Sampling (Item : Frame) return Sampling_Factor is
@@ -409,7 +415,7 @@ package body Jpeglib.Internal.Frames is
    begin
       return
         Block_Column
-          (Natural (Item.MCU_C) * Natural (Item.Component_Items (Component).Horizontal_Sampling));
+          (Natural (Item.MCU_C) * Natural (Items (Item) (Component).Horizontal_Sampling));
    end Padded_Block_Columns;
 
    function Padded_Block_Rows
@@ -419,7 +425,7 @@ package body Jpeglib.Internal.Frames is
    begin
       return
         Block_Row
-          (Natural (Item.MCU_R) * Natural (Item.Component_Items (Component).Vertical_Sampling));
+          (Natural (Item.MCU_R) * Natural (Items (Item) (Component).Vertical_Sampling));
    end Padded_Block_Rows;
 
    function Total_Blocks (Item : Frame) return Block_Count is

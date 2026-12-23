@@ -1,4 +1,5 @@
 with Jpeglib.Internal.Frames;
+with Jpeglib.Internal.Heap_Values;
 with Jpeglib.Internal.Scans;
 with Jpeglib.Results;
 
@@ -50,8 +51,17 @@ private
    --  The coefficients coded so far in a progressive frame.
    --  @field Seen Whether an accepted scan has covered the coefficient.
    --  @field Last_Low The Al of the latest accepted scan covering it.
-   type Scan_State is record
+   type Scan_Data is record
       Seen : Coefficient_Flag_Array := [others => [others => False]];
       Last_Low : Approximation_Array := [others => [others => 0]];
+   end record;
+
+   --  Scan_Data on the heap: it is 32 kilobytes.
+   package Scan_Values is new Heap_Values (Scan_Data);
+
+   --  The coefficients coded so far, held on the heap.
+   --  @field Data What the scans accepted so far coded; nothing until one is accepted.
+   type Scan_State is record
+      Data : Scan_Values.Value;
    end record;
 end Jpeglib.Internal.Progressive;

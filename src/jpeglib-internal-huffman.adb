@@ -19,7 +19,7 @@ package body Jpeglib.Internal.Huffman is
       Index : Huffman_Table_Index) return Huffman_Definition
    is
    begin
-      return State.Tables (Class) (Index);
+      return Definition_Values.Read (State.Tables).Items (Class) (Index);
    end Definition;
 
    function Counts (Definition : Huffman_Definition) return Length_Counts is
@@ -462,7 +462,7 @@ package body Jpeglib.Internal.Huffman is
             return Outcome;
          end if;
 
-         State.Tables (Class) (Index) := Candidate;
+         Definition_Values.Write (State.Tables).Items (Class) (Index) := Candidate;
          State.Present (Class) (Index) := True;
       end loop;
 
@@ -480,6 +480,7 @@ package body Jpeglib.Internal.Huffman is
 
    function Compile (Definition : Huffman_Definition) return Compile_Result is
       Result : Compile_Result;
+      Table : Compiled_Table renames Compiled_Values.Write (Result.Table.Data).all;
       Code : Natural := 0;
       Position : Natural := 1;
       Count_At_Length : Natural;
@@ -490,9 +491,9 @@ package body Jpeglib.Internal.Huffman is
 
       for Length in Code_Length loop
          Count_At_Length := Natural (Definition.Lengths (Length));
-         Result.Table.First_Code (Length) := Code;
-         Result.Table.First_Position (Length) := Position;
-         Result.Table.Count (Length) := Count_At_Length;
+         Table.First_Code (Length) := Code;
+         Table.First_Position (Length) := Position;
+         Table.Count (Length) := Count_At_Length;
          for Offset in 1 .. Count_At_Length loop
             if Position > Natural (Definition.Total) then
                return Invalid_Compile (Long_Long_Integer (Position));
@@ -500,7 +501,7 @@ package body Jpeglib.Internal.Huffman is
                return Invalid_Compile (Long_Long_Integer (Length));
             end if;
 
-            Result.Table.Entries (Symbol_Index (Position)) :=
+            Table.Entries (Symbol_Index (Position)) :=
               (Length => Length,
                Code => Huffman_Code (Code),
                Symbol => Definition.Symbols (Symbol_Index (Position)));
@@ -511,7 +512,7 @@ package body Jpeglib.Internal.Huffman is
          Code := Code * 2;
       end loop;
 
-      Result.Table.Total := Definition.Total;
+      Table.Total := Definition.Total;
       declare
          Counts : Bit_Streams.Code_Counts;
          Symbols : Bit_Streams.Code_Symbols;
@@ -522,7 +523,7 @@ package body Jpeglib.Internal.Huffman is
          for Index in Symbol_Index loop
             Symbols (Natural (Index)) := Definition.Symbols (Index);
          end loop;
-         Bit_Streams.Build_Lookahead (Result.Table.Fast, Counts, Symbols);
+         Bit_Streams.Build_Lookahead (Table.Fast, Counts, Symbols);
       end;
       return Result;
    exception
@@ -537,7 +538,7 @@ package body Jpeglib.Internal.Huffman is
       Symbol : Byte;
       Status : Bit_Streams.Read_Status;
    begin
-      Bit_Streams.Decode_Symbol (Bits, Table.Fast, Symbol, Status);
+      Bit_Streams.Decode_Symbol (Bits, Compiled_Values.Read (Table.Data).Fast, Symbol, Status);
       if Status = Bit_Streams.Read_Ok then
          return (Outcome => Results.Success, Source => Bit_Streams.Last_Source (Bits), Symbol => Symbol);
       end if;
@@ -554,7 +555,7 @@ package body Jpeglib.Internal.Huffman is
       Symbol : out Byte;
       Status : out Bit_Streams.Read_Status) is
    begin
-      Bit_Streams.Decode_Symbol (Bits, Table.Fast, Symbol, Status);
+      Bit_Streams.Decode_Symbol (Bits, Compiled_Values.Read (Table.Data).Fast, Symbol, Status);
    end Decode_Symbol;
 
    function Encode
@@ -562,14 +563,15 @@ package body Jpeglib.Internal.Huffman is
       Bits : in out Bit_Streams.Bit_Writer;
       Symbol : Byte) return Results.Result
    is
+      Compiled : Compiled_Table renames Compiled_Values.Read (Table.Data).all;
    begin
-      for Index in Symbol_Index range 1 .. Symbol_Index (Table.Total) loop
-         if Table.Entries (Index).Symbol = Symbol then
+      for Index in Symbol_Index range 1 .. Symbol_Index (Compiled.Total) loop
+         if Compiled.Entries (Index).Symbol = Symbol then
             return
               Bit_Streams.Write_Bits
                 (Bits,
-                 Bit_Streams.Entropy_Category (Table.Entries (Index).Length),
-                 Bit_Streams.Entropy_Bits (Table.Entries (Index).Code));
+                 Bit_Streams.Entropy_Category (Compiled.Entries (Index).Length),
+                 Bit_Streams.Entropy_Bits (Compiled.Entries (Index).Code));
          end if;
       end loop;
 

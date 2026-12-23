@@ -19,7 +19,8 @@ package body Jpeglib.Internal.Progressive is
 
    procedure Reset (State : out Scan_State) is
    begin
-      State := (Seen => [others => [others => False]], Last_Low => [others => [others => 0]]);
+      --  An empty value reads as no scan; no aggregate of the whole state is built.
+      State := (Data => <>);
    end Reset;
 
    function Accept_Coefficient
@@ -29,19 +30,20 @@ package body Jpeglib.Internal.Progressive is
       Ah : Successive_Approximation_Value;
       Al : Successive_Approximation_Value) return Results.Result
    is
+      Data : Scan_Data renames Scan_Values.Write (State.Data).all;
    begin
       if Ah = 0 then
-         if State.Seen (Component, Coefficient) then
+         if Data.Seen (Component, Coefficient) then
             return Invalid (Component, Coefficient, Long_Long_Integer (Al));
          end if;
-      elsif not State.Seen (Component, Coefficient)
-        or else State.Last_Low (Component, Coefficient) /= Ah
+      elsif not Data.Seen (Component, Coefficient)
+        or else Data.Last_Low (Component, Coefficient) /= Ah
       then
          return Invalid (Component, Coefficient, Long_Long_Integer (Ah));
       end if;
 
-      State.Seen (Component, Coefficient) := True;
-      State.Last_Low (Component, Coefficient) := Al;
+      Data.Seen (Component, Coefficient) := True;
+      Data.Last_Low (Component, Coefficient) := Al;
       return Results.Success;
    end Accept_Coefficient;
 
@@ -90,6 +92,6 @@ package body Jpeglib.Internal.Progressive is
       Coefficient : Coefficient_Index) return Boolean
    is
    begin
-      return State.Seen (Component, Coefficient);
+      return Scan_Values.Read (State.Data).Seen (Component, Coefficient);
    end Coefficient_Seen;
 end Jpeglib.Internal.Progressive;

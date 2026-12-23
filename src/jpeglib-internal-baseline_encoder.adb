@@ -1013,8 +1013,8 @@ package body Jpeglib.Internal.Baseline_Encoder is
             end if;
 
             declare
-               Residual_Blocks : constant Jpeglib.Coefficients.DCT_Block_Array (Blocks'Range) :=
-                 [others => [others => 0]];
+               Residual_Blocks_Room : Jpeglib.Internal.Block_Heap.Holder (Blocks'Length);
+               Residual_Blocks : Jpeglib.Coefficients.DCT_Block_Array renames Residual_Blocks_Room.Data.all;
             begin
                Outcome := Encode_Blocks (Output, DC_Definition, AC_Definition, Residual_Blocks, Restart);
                if not Results.Succeeded (Outcome) then
@@ -1152,8 +1152,8 @@ package body Jpeglib.Internal.Baseline_Encoder is
             end if;
 
             declare
-               Residual_Blocks : constant Jpeglib.Coefficients.DCT_Block_Array (Gray_Blocks'Range) :=
-                 [others => [others => 0]];
+               Residual_Blocks_Room : Jpeglib.Internal.Block_Heap.Holder (Gray_Blocks'Length);
+               Residual_Blocks : Jpeglib.Coefficients.DCT_Block_Array renames Residual_Blocks_Room.Data.all;
             begin
                Outcome :=
                  Encode_Gray_Alpha_Blocks
@@ -1277,10 +1277,10 @@ package body Jpeglib.Internal.Baseline_Encoder is
             end if;
 
             declare
-               Gray_Residual_Blocks : constant Jpeglib.Coefficients.DCT_Block_Array (Gray_Blocks'Range) :=
-                 [others => [others => 0]];
-               Alpha_Residual_Blocks : constant Jpeglib.Coefficients.DCT_Block_Array (Alpha_Blocks'Range) :=
-                 [others => [others => 0]];
+               Gray_Residual_Blocks_Room : Jpeglib.Internal.Block_Heap.Holder (Gray_Blocks'Length);
+               Gray_Residual_Blocks : Jpeglib.Coefficients.DCT_Block_Array renames Gray_Residual_Blocks_Room.Data.all;
+               Alpha_Residual_Blocks_Room : Jpeglib.Internal.Block_Heap.Holder (Alpha_Blocks'Length);
+               Alpha_Residual_Blocks : Jpeglib.Coefficients.DCT_Block_Array renames Alpha_Residual_Blocks_Room.Data.all;
             begin
                Outcome :=
                  Encode_Arithmetic_Component_Blocks
@@ -1373,8 +1373,8 @@ package body Jpeglib.Internal.Baseline_Encoder is
             end if;
 
             declare
-               Residual_Blocks : constant Jpeglib.Coefficients.DCT_Block_Array (Blocks'Range) :=
-                 [others => [others => 0]];
+               Residual_Blocks_Room : Jpeglib.Internal.Block_Heap.Holder (Blocks'Length);
+               Residual_Blocks : Jpeglib.Coefficients.DCT_Block_Array renames Residual_Blocks_Room.Data.all;
             begin
                Outcome :=
                  Encode_Arithmetic_Component_Blocks
@@ -2373,14 +2373,14 @@ package body Jpeglib.Internal.Baseline_Encoder is
             end if;
 
             declare
-               C_Residual_Blocks : constant Jpeglib.Coefficients.DCT_Block_Array (C_Blocks'Range) :=
-                 [others => [others => 0]];
-               M_Residual_Blocks : constant Jpeglib.Coefficients.DCT_Block_Array (M_Blocks'Range) :=
-                 [others => [others => 0]];
-               Y_Residual_Blocks : constant Jpeglib.Coefficients.DCT_Block_Array (Y_Blocks'Range) :=
-                 [others => [others => 0]];
-               K_Residual_Blocks : constant Jpeglib.Coefficients.DCT_Block_Array (K_Blocks'Range) :=
-                 [others => [others => 0]];
+               C_Residual_Blocks_Room : Jpeglib.Internal.Block_Heap.Holder (C_Blocks'Length);
+               C_Residual_Blocks : Jpeglib.Coefficients.DCT_Block_Array renames C_Residual_Blocks_Room.Data.all;
+               M_Residual_Blocks_Room : Jpeglib.Internal.Block_Heap.Holder (M_Blocks'Length);
+               M_Residual_Blocks : Jpeglib.Coefficients.DCT_Block_Array renames M_Residual_Blocks_Room.Data.all;
+               Y_Residual_Blocks_Room : Jpeglib.Internal.Block_Heap.Holder (Y_Blocks'Length);
+               Y_Residual_Blocks : Jpeglib.Coefficients.DCT_Block_Array renames Y_Residual_Blocks_Room.Data.all;
+               K_Residual_Blocks_Room : Jpeglib.Internal.Block_Heap.Holder (K_Blocks'Length);
+               K_Residual_Blocks : Jpeglib.Coefficients.DCT_Block_Array renames K_Residual_Blocks_Room.Data.all;
             begin
                Outcome :=
                  Encode_Arithmetic_Component_Blocks
@@ -2853,12 +2853,12 @@ package body Jpeglib.Internal.Baseline_Encoder is
             end if;
 
             declare
-               Y_Residual_Blocks : constant Jpeglib.Coefficients.DCT_Block_Array (Y_Blocks'First .. Y_Last) :=
-                 [others => [others => 0]];
-               Cb_Residual_Blocks : constant Jpeglib.Coefficients.DCT_Block_Array (Cb_Blocks'Range) :=
-                 [others => [others => 0]];
-               Cr_Residual_Blocks : constant Jpeglib.Coefficients.DCT_Block_Array (Cr_Blocks'Range) :=
-                 [others => [others => 0]];
+               Y_Residual_Blocks_Room : Jpeglib.Internal.Block_Heap.Holder (Y_Last - Y_Blocks'First + 1);
+               Y_Residual_Blocks : Jpeglib.Coefficients.DCT_Block_Array renames Y_Residual_Blocks_Room.Data.all;
+               Cb_Residual_Blocks_Room : Jpeglib.Internal.Block_Heap.Holder (Cb_Blocks'Length);
+               Cb_Residual_Blocks : Jpeglib.Coefficients.DCT_Block_Array renames Cb_Residual_Blocks_Room.Data.all;
+               Cr_Residual_Blocks_Room : Jpeglib.Internal.Block_Heap.Holder (Cr_Blocks'Length);
+               Cr_Residual_Blocks : Jpeglib.Coefficients.DCT_Block_Array renames Cr_Residual_Blocks_Room.Data.all;
             begin
                Outcome :=
                  Encode_Arithmetic_Component_Blocks
@@ -3909,12 +3909,12 @@ package body Jpeglib.Internal.Baseline_Encoder is
             end if;
 
             declare
-               Y_Residual_Blocks : constant Jpeglib.Coefficients.DCT_Block_Array (Y_Blocks'Range) :=
-                 [others => [others => 0]];
-               Cb_Residual_Blocks : constant Jpeglib.Coefficients.DCT_Block_Array (Cb_Blocks'Range) :=
-                 [others => [others => 0]];
-               Cr_Residual_Blocks : constant Jpeglib.Coefficients.DCT_Block_Array (Cr_Blocks'Range) :=
-                 [others => [others => 0]];
+               Y_Residual_Blocks_Room : Jpeglib.Internal.Block_Heap.Holder (Y_Blocks'Length);
+               Y_Residual_Blocks : Jpeglib.Coefficients.DCT_Block_Array renames Y_Residual_Blocks_Room.Data.all;
+               Cb_Residual_Blocks_Room : Jpeglib.Internal.Block_Heap.Holder (Cb_Blocks'Length);
+               Cb_Residual_Blocks : Jpeglib.Coefficients.DCT_Block_Array renames Cb_Residual_Blocks_Room.Data.all;
+               Cr_Residual_Blocks_Room : Jpeglib.Internal.Block_Heap.Holder (Cr_Blocks'Length);
+               Cr_Residual_Blocks : Jpeglib.Coefficients.DCT_Block_Array renames Cr_Residual_Blocks_Room.Data.all;
             begin
                Outcome :=
                  Encode_YCbCr_Blocks
@@ -4147,14 +4147,14 @@ package body Jpeglib.Internal.Baseline_Encoder is
             end if;
 
             declare
-               C_Residual_Blocks : constant Jpeglib.Coefficients.DCT_Block_Array (C_Blocks'Range) :=
-                 [others => [others => 0]];
-               M_Residual_Blocks : constant Jpeglib.Coefficients.DCT_Block_Array (M_Blocks'Range) :=
-                 [others => [others => 0]];
-               Y_Residual_Blocks : constant Jpeglib.Coefficients.DCT_Block_Array (Y_Blocks'Range) :=
-                 [others => [others => 0]];
-               K_Residual_Blocks : constant Jpeglib.Coefficients.DCT_Block_Array (K_Blocks'Range) :=
-                 [others => [others => 0]];
+               C_Residual_Blocks_Room : Jpeglib.Internal.Block_Heap.Holder (C_Blocks'Length);
+               C_Residual_Blocks : Jpeglib.Coefficients.DCT_Block_Array renames C_Residual_Blocks_Room.Data.all;
+               M_Residual_Blocks_Room : Jpeglib.Internal.Block_Heap.Holder (M_Blocks'Length);
+               M_Residual_Blocks : Jpeglib.Coefficients.DCT_Block_Array renames M_Residual_Blocks_Room.Data.all;
+               Y_Residual_Blocks_Room : Jpeglib.Internal.Block_Heap.Holder (Y_Blocks'Length);
+               Y_Residual_Blocks : Jpeglib.Coefficients.DCT_Block_Array renames Y_Residual_Blocks_Room.Data.all;
+               K_Residual_Blocks_Room : Jpeglib.Internal.Block_Heap.Holder (K_Blocks'Length);
+               K_Residual_Blocks : Jpeglib.Coefficients.DCT_Block_Array renames K_Residual_Blocks_Room.Data.all;
             begin
                Outcome :=
                  Encode_CMYK_Blocks

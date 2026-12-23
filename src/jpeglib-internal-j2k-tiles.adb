@@ -3,6 +3,7 @@ with Ada.Containers.Vectors;
 with Ada.Finalization;
 with Ada.Unchecked_Deallocation;
 with Jpeglib.Errors;
+with Jpeglib.Internal.Heap_Arrays;
 with Jpeglib.Internal.J2K.Tier1;
 
 package body Jpeglib.Internal.J2K.Tiles is
@@ -12,6 +13,44 @@ package body Jpeglib.Internal.J2K.Tiles is
    use type CS.Quantization_Kind;
    use type Tier1.Orientation;
    use type Streams.Byte_Array_Access;
+
+   --  Working storage whose size the codestream chooses is kept on the heap, not the stack: a tile's
+   --  components (about 200 bytes each, and Options.Max_Components may allow 16384), a code-block's
+   --  coefficients (32 KiB for 64 x 64) and the per-component bounds.
+
+   --  Heap storage of a Decoded_Tile, owned by a Tile_Holder.
+   type Decoded_Tile_Access is access Decoded_Tile;
+
+   --  Owns a default-initialized Decoded_Tile of components 0 .. Last for its lifetime.
+   --  @field Last The last component index.
+   --  @field Item The tile; never null between elaboration and finalization.
+   type Tile_Holder (Last : Natural) is new Ada.Finalization.Limited_Controlled with record
+      Item : Decoded_Tile_Access := null;
+   end record;
+
+   overriding procedure Initialize (Holder : in out Tile_Holder);
+   overriding procedure Finalize (Holder : in out Tile_Holder);
+
+   procedure Free is new Ada.Unchecked_Deallocation (Decoded_Tile, Decoded_Tile_Access);
+
+   overriding procedure Initialize (Holder : in out Tile_Holder) is
+   begin
+      Holder.Item := new Decoded_Tile (Holder.Last);
+   end Initialize;
+
+   overriding procedure Finalize (Holder : in out Tile_Holder) is
+   begin
+      Free (Holder.Item);
+   end Finalize;
+
+   --  Per-component bounds while the planes' kinds are chosen.
+   type Int64_Bound_Array is array (Natural range <>) of Int64;
+   type Real_Bound_Array is array (Natural range <>) of Long_Float;
+   type Narrow_Array is array (Natural range <>) of Boolean;
+   package Int64_Bound_Heap is new Jpeglib.Internal.Heap_Arrays (Int64, Int64_Bound_Array, 0);
+   package Real_Bound_Heap is new Jpeglib.Internal.Heap_Arrays (Long_Float, Real_Bound_Array, 0.0);
+   package Narrow_Heap is new Jpeglib.Internal.Heap_Arrays (Boolean, Narrow_Array, False);
+   package Coefficient_Heap is new Jpeglib.Internal.Heap_Arrays (Int64, Tier1.Coefficient_Array, 0);
 
    --  Tile structures ------------------------------------------------------
 
@@ -297,7 +336,8 @@ package body Jpeglib.Internal.J2K.Tiles is
       TY0 : constant Int64 := Int64'Max (Item.Tile_Y0 + Q * Item.Tile_H, Item.Y0);
       TY1 : constant Int64 := Int64'Min (Item.Tile_Y0 + (Q + 1) * Item.Tile_H, Item.Y1);
 
-      Planes : Decoded_Tile (Last_Comp);
+      Planes_Holder : Tile_Holder (Last_Comp);
+      Planes : Decoded_Tile renames Planes_Holder.Item.all;
       Comps  : Component_Tile_Array renames Planes.Comps;
 
       Resolutions : Resolution_Buffers.Buffer;
@@ -1012,7 +1052,8 @@ package body Jpeglib.Internal.J2K.Tiles is
                               Segs   : Tier1.Segment_Array (1 .. B.Segments);
                               Pos    : Positive := 1;
                               Seg_I  : Natural := B.First_Segment;
-                              Coeffs : Tier1.Coefficient_Array (0 .. W * H - 1);
+                              Coeffs_Room : Coefficient_Heap.Holder (0, W * H - 1);
+                              Coeffs : Tier1.Coefficient_Array renames Coeffs_Room.Data.all;
                               ROI    : constant Natural := Code.ROI_Shift;
                            begin
                               for K in Segs'Range loop
@@ -1082,9 +1123,12 @@ package body Jpeglib.Internal.J2K.Tiles is
       --  Chooses each component's Kind from its bands' parameters (see the
       --  package description) and returns the planes' bytes.
       function Choose_Kinds return Int64 is
-         Int_Bound  : array (0 .. Last_Comp) of Int64 := [others => 0];
-         Real_Bound : array (0 .. Last_Comp) of Long_Float := [others => 0.0];
-         Narrow     : array (0 .. Last_Comp) of Boolean := [others => False];   --  precision allows Float
+         Int_Bound_Room  : Int64_Bound_Heap.Holder (0, Last_Comp);
+         Real_Bound_Room : Real_Bound_Heap.Holder (0, Last_Comp);
+         Narrow_Room     : Narrow_Heap.Holder (0, Last_Comp);
+         Int_Bound  : Int64_Bound_Array renames Int_Bound_Room.Data.all;
+         Real_Bound : Real_Bound_Array renames Real_Bound_Room.Data.all;
+         Narrow     : Narrow_Array renames Narrow_Room.Data.all;   --  precision allows Float
          Total      : Int64 := 0;
       begin
          for C in 0 .. Last_Comp loop

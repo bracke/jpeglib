@@ -125,7 +125,7 @@ package body Jpeglib.Internal.Scans is
          end if;
 
          Seen (Frame_Index) := True;
-         Result_Scan.Component_Items (Index) :=
+         Component_Values.Write (Result_Scan.Component_Items) (Index) :=
            (Frame_Component => Frame_Index,
             DC_Table => Huffman_Table_Index (TD),
             AC_Table => Huffman_Table_Index (TA));
@@ -238,7 +238,7 @@ package body Jpeglib.Internal.Scans is
 
    function Component (Item : Scan; Index : Component_Index) return Scan_Component is
    begin
-      return Item.Component_Items (Index);
+      return Component_Values.Read (Item.Component_Items) (Index);
    end Component;
 
    function Spectral_Start (Item : Scan) return Spectral_Selection_Index is

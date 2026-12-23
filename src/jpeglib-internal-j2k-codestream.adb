@@ -1,7 +1,19 @@
+with Ada.Unchecked_Deallocation;
 with Jpeglib.Errors;
 
 package body Jpeglib.Internal.J2K.Codestream is
 
+   procedure Free is new Ada.Unchecked_Deallocation (Header, Header_Access);
+
+   overriding procedure Initialize (Holder : in out Header_Holder) is
+   begin
+      Holder.Item := new Header (Holder.Last);
+   end Initialize;
+
+   overriding procedure Finalize (Holder : in out Header_Holder) is
+   begin
+      Free (Holder.Item);
+   end Finalize;
 
    M_SOC : constant := 16#FF4F#;
    M_CAP : constant := 16#FF50#;
@@ -478,7 +490,8 @@ package body Jpeglib.Internal.J2K.Codestream is
                Count  : constant Int64 := U8 (S, Data, P + 11, Last);
                Part_Last : Int64;
                Item   : Tile_Part;
-               Scratch : Header (Main.Last);
+               Scratch_Holder : Header_Holder (Main.Last);
+               Scratch : Header renames Scratch_Holder.Item.all;
                Changes : Boolean := False;
                SOD    : Int64;
             begin

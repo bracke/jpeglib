@@ -84,14 +84,14 @@ package body Jpeglib.Internal.Quantization is
 
    function Table (State : Quantization_State; Index : Quantization_Table_Index) return Quantization_Table is
    begin
-      return State.Tables (Index);
+      return Table_Values.Read (State.Tables).Items (Index);
    end Table;
 
    function Has_Component_Table (Tables : Frame_Tables; Component : Component_Index) return Boolean is
-     (Tables.State (Component) = Latched);
+     (Frame_Table_Values.Read (Tables.Data).State (Component) = Latched);
 
    function Component_Table (Tables : Frame_Tables; Component : Component_Index) return Quantization_Table is
-     (Tables.Tables (Tables.Slot (Component)));
+     (Frame_Table_Values.Read (Tables.Data).Tables (Frame_Table_Values.Read (Tables.Data).Slot (Component)));
 
    function Latch
      (Tables : in out Frame_Tables;
@@ -99,15 +99,17 @@ package body Jpeglib.Internal.Quantization is
       State : Quantization_State;
       Index : Quantization_Table_Index) return Results.Result
    is
+      Data : Frame_Table_Data renames Frame_Table_Values.Write (Tables.Data).all;
+      Defined : Table_Store renames Table_Values.Read (State.Tables).Items;
       function Changed return Results.Result is
         (Results.Failure
            (Errors.Make
               (Errors.Table_Invalid_Definition,
                (Frame_Component => Component, Detail => Long_Long_Integer (Index), others => <>))));
    begin
-      case Tables.State (Component) is
+      case Data.State (Component) is
          when Latched =>
-            if not State.Present (Index) or else State.Tables (Index) /= Tables.Tables (Tables.Slot (Component)) then
+            if not State.Present (Index) or else Defined (Index) /= Data.Tables (Data.Slot (Component)) then
                return Changed;
             end if;
             return Results.Success;
@@ -118,25 +120,25 @@ package body Jpeglib.Internal.Quantization is
             return Results.Success;
          when Not_Coded =>
             if not State.Present (Index) then
-               Tables.State (Component) := Coded_Without_Table;
+               Data.State (Component) := Coded_Without_Table;
                return Results.Success;
             end if;
-            for Slot in 1 .. Tables.Used loop
-               if Tables.Tables (Slot) = State.Tables (Index) then
-                  Tables.State (Component) := Latched;
-                  Tables.Slot (Component) := Slot;
+            for Slot in 1 .. Data.Used loop
+               if Data.Tables (Slot) = Defined (Index) then
+                  Data.State (Component) := Latched;
+                  Data.Slot (Component) := Slot;
                   return Results.Success;
                end if;
             end loop;
-            if Tables.Used = Max_Frame_Tables then
+            if Data.Used = Max_Frame_Tables then
                return
                  Results.Failure
                    (Errors.Make (Errors.Unsupported_Feature, (Detail => Max_Frame_Tables, others => <>)));
             end if;
-            Tables.Used := Tables.Used + 1;
-            Tables.Tables (Tables.Used) := State.Tables (Index);
-            Tables.State (Component) := Latched;
-            Tables.Slot (Component) := Tables.Used;
+            Data.Used := Data.Used + 1;
+            Data.Tables (Data.Used) := Defined (Index);
+            Data.State (Component) := Latched;
+            Data.Slot (Component) := Data.Used;
             return Results.Success;
       end case;
    end Latch;
@@ -219,7 +221,7 @@ package body Jpeglib.Internal.Quantization is
             return Outcome;
          end if;
 
-         State.Tables (Index) := Candidate;
+         Table_Values.Write (State.Tables).Items (Index) := Candidate;
          State.Present (Index) := True;
       end loop;
 

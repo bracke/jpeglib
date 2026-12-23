@@ -1,6 +1,7 @@
 with Jpeglib.Internal.Arithmetic;
 with Jpeglib.Internal.Frames;
 with Jpeglib.Internal.Coefficients;
+with Jpeglib.Internal.Heap_Boxes;
 with Jpeglib.Internal.Huffman;
 with Jpeglib.Internal.Quantization;
 with Jpeglib.Internal.Scans;
@@ -79,6 +80,19 @@ package Jpeglib.Internal.Decoder is
       Saw_SOS : Boolean := False;
    end record;
 
+   --  Header_Result working copies on the heap: one is about two kilobytes, and a decode nests several.
+   package Header_Boxes is new Internal.Heap_Boxes (Header_Result);
+
+   --  A holder of a copy of Item, built in place: Box : constant Header_Boxes.Holder := Copy (Item).
+   --  @param Item The header to copy.
+   --  @return A holder whose element is a copy of Item.
+   function Copy (Item : Header_Result) return Header_Boxes.Holder;
+
+   --  Sets Item to a default-initialized Header_Result, copied from the heap: the aggregate (others => <>)
+   --  would be built on the stack first.
+   --  @param Item The header to clear.
+   procedure Clear (Item : out Header_Result);
+
    --  Reads SOI and every marker segment up to and including the first SOS.
    --  Tables, DRI and metadata are recorded; markers this decoder does not implement (DNL before a scan,
    --  reserved markers, unknown frame types) fail with Unsupported_Feature, and the frame and metadata are
@@ -134,6 +148,9 @@ package Jpeglib.Internal.Decoder is
       DNL_Seen : Boolean := False;
       Frame_Tables : Quantization.Frame_Tables;
    end record;
+
+   --  Coefficient_Result working copies on the heap, as Header_Boxes holds headers.
+   package Coefficient_Boxes is new Internal.Heap_Boxes (Coefficient_Result);
 
    --  Reads the header, then decodes a sequential Huffman-coded frame as the next function does.
    --  @param Input The source, positioned at SOI.

@@ -1,4 +1,5 @@
 with Jpeglib.Internal.Frames;
+with Jpeglib.Internal.Heap_Values;
 with Jpeglib.Internal.Segments;
 with Jpeglib.Results;
 
@@ -70,6 +71,9 @@ package Jpeglib.Internal.Scans is
    function Successive_Low (Item : Scan) return Successive_Approximation_Value;
 
 private
+   --  A scan's components, on the heap: room for 255 is a kilobyte.
+   package Component_Values is new Heap_Values (Scan_Component_Array);
+
    --  A scan header.
    --  @field Outcome Success, or why the header is invalid.
    --  @field Component_Total The number of scan components (Ns).
@@ -81,7 +85,7 @@ private
    type Scan is record
       Outcome : Results.Result := Results.Success;
       Component_Total : Component_Count := 1;
-      Component_Items : Scan_Component_Array := [others => (others => <>)];
+      Component_Items : Component_Values.Value;
       Ss : Spectral_Selection_Index := 0;
       Se : Spectral_Selection_Index := 63;
       Ah : Successive_Approximation_Value := 0;

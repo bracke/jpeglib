@@ -1,4 +1,5 @@
 with Jpeglib.Errors;
+with Jpeglib.Internal.Heap_Boxes;
 with Jpeglib.Internal.Restarts;
 with Jpeglib.Internal.Sampling;
 
@@ -2018,6 +2019,40 @@ package body Jpeglib.Internal.Coefficients is
       return Result;
    end Decode_Arithmetic_DC_EOB_Scan;
 
+   --  A copy of each scan component, by its position in the scan.
+   type Arithmetic_Scan_Component_Array is array (Component_Index) of Scans.Scan_Component;
+   --  A copy of each scan component's frame component, by its position in the scan.
+   type Arithmetic_Frame_Component_Array is array (Component_Index) of Frames.Frame_Component;
+   --  A conditioning value by position in the scan.
+   type Arithmetic_Conditioning_Array is array (Component_Index) of Arithmetic.Conditioning_Value;
+   --  A count by position in the scan.
+   type Arithmetic_Natural_Array is array (Component_Index) of Natural;
+
+   --  The working arrays of an arithmetic-coded scan, kept on the heap: the statistics bins are ten
+   --  kilobytes, the copies of up to 255 components seven more.
+   --  @field Scan_Components The scan's components.
+   --  @field Frame_Components Their frame components.
+   --  @field DC_Conditioning The DC conditioning of each scan component's table.
+   --  @field AC_Conditioning The AC conditioning of each scan component's table.
+   --  @field DC_Stats The DC statistics bins of each table.
+   --  @field AC_Stats The AC statistics bins of each table.
+   --  @field DC_Contexts The DC context of each frame component.
+   --  @field Starts The first block of each scan component's padded grid.
+   --  @field Columns The padded block columns of each scan component.
+   type Arithmetic_Scan_Work is record
+      Scan_Components : Arithmetic_Scan_Component_Array;
+      Frame_Components : Arithmetic_Frame_Component_Array;
+      DC_Conditioning : Arithmetic_Conditioning_Array := [others => 0];
+      AC_Conditioning : Arithmetic_Conditioning_Array := [others => 0];
+      DC_Stats : Arithmetic.DC_Bin_Tables;
+      AC_Stats : Arithmetic.AC_Bin_Tables;
+      DC_Contexts : Arithmetic.DC_Context_Array := [others => 0];
+      Starts : Arithmetic_Natural_Array := [others => 0];
+      Columns : Arithmetic_Natural_Array := [others => 0];
+   end record;
+
+   package Arithmetic_Work_Boxes is new Heap_Boxes (Arithmetic_Scan_Work);
+
    function Decode_Arithmetic_Sequential_Scan
      (Frame : Frames.Frame;
       Scan : Scans.Scan;
@@ -2031,10 +2066,8 @@ package body Jpeglib.Internal.Coefficients is
    is
       use type Bit_Streams.Read_Status;
 
-      type Conditioning_Array is array (Component_Index) of Arithmetic.Conditioning_Value;
-      type Scan_Component_Array is array (Component_Index) of Scans.Scan_Component;
-      type Frame_Component_Array is array (Component_Index) of Frames.Frame_Component;
-
+      Work_Box : Arithmetic_Work_Boxes.Holder;
+      Work : Arithmetic_Scan_Work renames Work_Box.Item.all;
       Result : Scan_Result;
       Decoder : Arithmetic.Decoder (Entropy);
       Outcome : Results.Result;
@@ -2045,14 +2078,14 @@ package body Jpeglib.Internal.Coefficients is
       Arithmetic_Predictor : Arithmetic.DC_Difference;
       More_Blocks : Boolean;
       Component_Total : Component_Index;
-      Scan_Components : Scan_Component_Array;
-      Frame_Components : Frame_Component_Array;
-      DC_Conditioning : Conditioning_Array := [others => 0];
-      AC_Conditioning : Conditioning_Array := [others => 0];
-      DC_Stats : Arithmetic.DC_Bin_Tables;
-      AC_Stats : Arithmetic.AC_Bin_Tables;
+      Scan_Components : Arithmetic_Scan_Component_Array renames Work.Scan_Components;
+      Frame_Components : Arithmetic_Frame_Component_Array renames Work.Frame_Components;
+      DC_Conditioning : Arithmetic_Conditioning_Array renames Work.DC_Conditioning;
+      AC_Conditioning : Arithmetic_Conditioning_Array renames Work.AC_Conditioning;
+      DC_Stats : Arithmetic.DC_Bin_Tables renames Work.DC_Stats;
+      AC_Stats : Arithmetic.AC_Bin_Tables renames Work.AC_Stats;
       Fixed_Bin : Arithmetic.Probability_Bin := Arithmetic.Fixed_Probability_Bin;
-      DC_Contexts : Arithmetic.DC_Context_Array := [others => 0];
+      DC_Contexts : Arithmetic.DC_Context_Array renames Work.DC_Contexts;
 
       --  Start the statistics of the scan's tables afresh, as libjpeg does
       --  at the start of a scan and at every restart.
@@ -2265,10 +2298,8 @@ package body Jpeglib.Internal.Coefficients is
       use type Arithmetic.DC_Difference;
       use type Bit_Streams.Read_Status;
 
-      type Natural_By_Component is array (Component_Index) of Natural;
-      type Scan_Component_Array is array (Component_Index) of Scans.Scan_Component;
-      type Frame_Component_Array is array (Component_Index) of Frames.Frame_Component;
-
+      Work_Box : Arithmetic_Work_Boxes.Holder;
+      Work : Arithmetic_Scan_Work renames Work_Box.Item.all;
       Result : Scan_Result;
       Decoder : Arithmetic.Decoder (Entropy);
       Outcome : Results.Result;
@@ -2280,9 +2311,9 @@ package body Jpeglib.Internal.Coefficients is
       Block_Start : Natural;
       Restart_State : Restarts.Restart_State;
       Fixed_Bin : Arithmetic.Probability_Bin := Arithmetic.Fixed_Probability_Bin;
-      DC_Stats : Arithmetic.DC_Bin_Tables;
-      AC_Stats : Arithmetic.AC_Bin_Tables;
-      DC_Contexts : Arithmetic.DC_Context_Array := [others => 0];
+      DC_Stats : Arithmetic.DC_Bin_Tables renames Work.DC_Stats;
+      AC_Stats : Arithmetic.AC_Bin_Tables renames Work.AC_Stats;
+      DC_Contexts : Arithmetic.DC_Context_Array renames Work.DC_Contexts;
       Refining : Boolean;
       Ss : Coefficient_Index;
       Se : Coefficient_Index;
@@ -2571,10 +2602,10 @@ package body Jpeglib.Internal.Coefficients is
       else
          declare
             Component_Total : constant Component_Index := Component_Index (Scans.Components (Scan));
-            Scan_Components : Scan_Component_Array;
-            Frame_Components : Frame_Component_Array;
-            Starts : Natural_By_Component := [others => 0];
-            Columns : Natural_By_Component := [others => 0];
+            Scan_Components : Arithmetic_Scan_Component_Array renames Work.Scan_Components;
+            Frame_Components : Arithmetic_Frame_Component_Array renames Work.Frame_Components;
+            Starts : Arithmetic_Natural_Array renames Work.Starts;
+            Columns : Arithmetic_Natural_Array renames Work.Columns;
          begin
             for Scan_Index in Component_Index range 1 .. Component_Total loop
                Scan_Components (Scan_Index) := Scans.Component (Scan, Scan_Index);

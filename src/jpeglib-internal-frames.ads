@@ -1,3 +1,4 @@
+with Jpeglib.Internal.Heap_Values;
 with Jpeglib.Internal.Segments;
 with Jpeglib.Results;
 
@@ -179,6 +180,9 @@ package Jpeglib.Internal.Frames is
    function Total_Blocks (Item : Frame) return Block_Count;
 
 private
+   --  A frame's components, on the heap: 255 of them are over five kilobytes.
+   package Component_Values is new Heap_Values (Component_Array);
+
    --  The parsed frame header.
    --  @field Outcome Success, or the failure that made the frame invalid.
    --  @field Frame_Mode_Value The frame's coding process, from its SOF marker.
@@ -212,7 +216,7 @@ private
       Max_V : Sampling_Factor := 1;
       MCU_C : MCU_Column := 0;
       MCU_R : MCU_Row := 0;
-      Component_Items : Component_Array := [others => (others => <>)];
+      Component_Items : Component_Values.Value;
       Max_Pixels : Pixel_Count := Pixel_Count'Last;
       Max_MCUs : MCU_Count := MCU_Count'Last;
       Max_Width_Limit : Image_Width := Image_Width'Last;

@@ -3,6 +3,7 @@ with Ada.Assertions;
 with Ada.Finalization;
 with Ada.Unchecked_Deallocation;
 with Jpeglib.Errors;
+with Jpeglib.Internal.Heap_Boxes;
 with Jpeglib.Internal.J2K;
 with Jpeglib.Internal.J2K.Boxes;
 with Jpeglib.Internal.J2K.Buffers;
@@ -34,6 +35,18 @@ package body Jpeglib.JPEG2000 is
    end Finalize;
 
    package Table_Buffers is new Jpeglib.Internal.J2K.Buffers (J.Int64, Jpeglib.Internal.J2K.Wavelets.Int64_Plane);
+
+   --  The working records of a decode, ten to fifteen kilobytes each, are kept on the heap, not the stack.
+   package Container_Boxes is new Jpeglib.Internal.Heap_Boxes (JB.Container);
+   package Info_Boxes is new Jpeglib.Internal.Heap_Boxes (Header_Info);
+
+   --  Sets Info to its default: copied from a default-initialized one on the heap, where the aggregate
+   --  (others => <>) would be built on the stack first.
+   procedure Clear (Info : out Header_Info) is
+      Fresh : Info_Boxes.Holder;
+   begin
+      Info := Fresh.Item.all;
+   end Clear;
 
    function Failure_For (S : J.Session) return Results.Result is
      (if S.Error.Code = Errors.No_Error then Results.Failure (Errors.Internal_Invariant_Failed)
@@ -78,8 +91,10 @@ package body Jpeglib.JPEG2000 is
       for Tile in 0 .. Natural (Item.Tiles_X * Item.Tiles_Y) - 1 loop
          declare
             Tile_Parts : JC.Part_Vectors.Vector;
-            T          : JC.Header := Item;
+            T_Holder   : JC.Header_Holder (Item.Last);
+            T          : JC.Header renames T_Holder.Item.all;
          begin
+            T := Item;
             J.Poll (S);
             while Cursor <= Natural (Parts.Length) and then Parts (Cursor).Tile = Tile loop
                Tile_Parts.Append (Parts (Cursor));
@@ -122,7 +137,7 @@ package body Jpeglib.JPEG2000 is
          Info.Channel (K).Component := Component + 1;
       end Describe;
    begin
-      Info := (others => <>);
+      Clear (Info);
       Info.Container := (if Box.Is_JP2 then JP2_File else Raw_Codestream);
       Info.Width := Dimension (R (Item.X1) - R (Item.X0));
       Info.Height := Dimension (R (Item.Y1) - R (Item.Y0));
@@ -254,7 +269,8 @@ package body Jpeglib.JPEG2000 is
       Result : out Results.Result)
    is
       S      : J.Session;
-      Box    : JB.Container;
+      Box_Holder : Container_Boxes.Holder;
+      Box    : JB.Container renames Box_Holder.Item.all;
       Holder : Byte_Holder;
 
       --  Data: the codestream's bytes.
@@ -263,7 +279,8 @@ package body Jpeglib.JPEG2000 is
       begin
          JC.Read_Component_Count (S, Data, Box.Codestream_First, Box.Codestream_Last, Count);
          declare
-            Item : JC.Header (Count - 1);
+            Item_Holder : JC.Header_Holder (Count - 1);
+            Item : JC.Header renames Item_Holder.Item.all;
             Next : J.Int64;
          begin
             JC.Read_Main_Header (S, Data, Box.Codestream_First, Box.Codestream_Last, Item, Next);
@@ -271,7 +288,7 @@ package body Jpeglib.JPEG2000 is
          end;
       end Work;
    begin
-      Info := (others => <>);
+      Clear (Info);
       S.Opts := Opts;
       JB.Parse (S, Data, Box);
       Prepare (S, Data, Box, Holder);
@@ -293,7 +310,8 @@ package body Jpeglib.JPEG2000 is
       Result : out Results.Result)
    is
       S      : J.Session;
-      Box    : JB.Container;
+      Box_Holder : Container_Boxes.Holder;
+      Box    : JB.Container renames Box_Holder.Item.all;
       Holder : Byte_Holder;
 
       --  Data: the codestream's bytes.
@@ -302,7 +320,8 @@ package body Jpeglib.JPEG2000 is
       begin
          JC.Read_Component_Count (S, Data, Box.Codestream_First, Box.Codestream_Last, Count);
          declare
-            Item   : JC.Header (Count - 1);
+            Item_Holder : JC.Header_Holder (Count - 1);
+            Item   : JC.Header renames Item_Holder.Item.all;
             Next   : J.Int64;
             Parts  : JC.Part_Vectors.Vector;
             Levels : Natural;
@@ -318,7 +337,7 @@ package body Jpeglib.JPEG2000 is
          end;
       end Work;
    begin
-      Info := (others => <>);
+      Clear (Info);
       S.Opts := Opts;
       JB.Parse (S, Data, Box);
       Prepare (S, Data, Box, Holder);
@@ -326,13 +345,13 @@ package body Jpeglib.JPEG2000 is
       Result := Results.Success;
    exception
       when J.Decode_Failure =>
-         Info := (others => <>);
+         Clear (Info);
          Result := Failure_For (S);
       when Constraint_Error | Ada.Assertions.Assertion_Error =>
-         Info := (others => <>);
+         Clear (Info);
          Result := Results.Failure (Errors.Internal_Invariant_Failed);
       when Storage_Error =>
-         Info := (others => <>);
+         Clear (Info);
          Result := Results.Failure (Errors.Output_Limit_Exceeded);
    end Read_Reduced_Header;
 
@@ -344,7 +363,8 @@ package body Jpeglib.JPEG2000 is
       Result  : out Results.Result)
    is
       S   : J.Session;
-      Box : JB.Container;
+      Box_Holder : Container_Boxes.Holder;
+      Box : JB.Container renames Box_Holder.Item.all;
    begin
       Length := 0;
       S.Opts := Opts;
@@ -409,6 +429,8 @@ package body Jpeglib.JPEG2000 is
       Entries  : Natural := 0;
       Table    : Table_Buffers.Buffer;
    end record;
+
+   package Context_Boxes is new Jpeglib.Internal.Heap_Boxes (View_Context);
 
    type View_State is record
       Tile    : not null access constant JT.Decoded_Tile;
@@ -495,9 +517,11 @@ package body Jpeglib.JPEG2000 is
       Result : out Results.Result)
    is
       S       : J.Session;
-      Box     : JB.Container;
+      Box_Holder : Container_Boxes.Holder;
+      Box     : JB.Container renames Box_Holder.Item.all;
       Holder  : Byte_Holder;
-      Context : aliased View_Context;
+      Context_Holder : Context_Boxes.Holder;
+      Context : View_Context renames Context_Holder.Item.all;
 
       type View_Sink is new JT.Sink with null record;
       overriding procedure Put_Tile (Object : in out View_Sink; Tile : JT.Decoded_Tile'Class);
@@ -554,7 +578,8 @@ package body Jpeglib.JPEG2000 is
       begin
          JC.Read_Component_Count (S, Data, Box.Codestream_First, Box.Codestream_Last, Count);
          declare
-            Item  : JC.Header (Count - 1);
+            Item_Holder : JC.Header_Holder (Count - 1);
+            Item  : JC.Header renames Item_Holder.Item.all;
             Next  : J.Int64;
             Parts : JC.Part_Vectors.Vector;
             Packed_Main : Byte_Holder;
@@ -631,12 +656,14 @@ package body Jpeglib.JPEG2000 is
                for Tile in 0 .. Natural (Item.Tiles_X * Item.Tiles_Y) - 1 loop
                   declare
                      Tile_Parts : JC.Part_Vectors.Vector;
-                     T          : JC.Header := Item;
+                     T_Holder   : JC.Header_Holder (Item.Last);
+                     T          : JC.Header renames T_Holder.Item.all;
                      Packed     : Byte_Holder;
                      Has_Packed : Boolean := False;
                      Length     : J.Int64 := 0;
                      At_P       : Positive := 1;
                   begin
+                     T := Item;
                      while Cursor <= Natural (Parts.Length) and then Parts (Cursor).Tile = Tile loop
                         Tile_Parts.Append (Parts (Cursor));
                         Cursor := Cursor + 1;
@@ -694,7 +721,7 @@ package body Jpeglib.JPEG2000 is
          end;
       end Work;
    begin
-      Info := (others => <>);
+      Clear (Info);
       Peak := 0;
       S.Opts := Opts;
       JB.Parse (S, Data, Box);
@@ -838,7 +865,8 @@ package body Jpeglib.JPEG2000 is
       procedure Prepare (S : in out J.Session; Info : Header_Info) is null;
       procedure Consume (S : in out J.Session; View : Tile_View) is null;
       procedure Run is new Drive (True, Prepare, Consume);
-      Info : Header_Info;
+      Info_Holder : Info_Boxes.Holder;
+      Info : Header_Info renames Info_Holder.Item.all;
       Peak : J.Int64;
    begin
       Run (Data, Opts, Info, Peak, Result);

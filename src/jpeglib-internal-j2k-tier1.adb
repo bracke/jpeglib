@@ -1,5 +1,6 @@
 with Interfaces;
 with Jpeglib.Errors;
+with Jpeglib.Internal.Heap_Arrays;
 with Jpeglib.Internal.J2K.Codestream;
 with Jpeglib.Internal.MQ;
 
@@ -8,6 +9,12 @@ package body Jpeglib.Internal.J2K.Tier1 is
    use type Interfaces.Unsigned_8;
    use type Interfaces.Unsigned_64;
    package CS renames Jpeglib.Internal.J2K.Codestream;
+
+   --  A code-block's state flags and magnitudes, on the heap: a 64 x 64 code-block's are 36 KiB.
+   type Flag_Array is array (Natural range <>) of Interfaces.Unsigned_8;
+   type Magnitude_Array is array (Natural range <>) of Interfaces.Unsigned_64;
+   package Flag_Heap is new Jpeglib.Internal.Heap_Arrays (Interfaces.Unsigned_8, Flag_Array, 0);
+   package Magnitude_Heap is new Jpeglib.Internal.Heap_Arrays (Interfaces.Unsigned_64, Magnitude_Array, 0);
 
    SIG     : constant Interfaces.Unsigned_8 := 1;
    NEG     : constant Interfaces.Unsigned_8 := 2;
@@ -40,8 +47,10 @@ package body Jpeglib.Internal.J2K.Tier1 is
       Output   : out Coefficient_Array)
    is
       Stride : constant Natural := Width + 2;
-      Flags  : array (0 .. Stride * (Height + 2) - 1) of Interfaces.Unsigned_8 := [others => 0];
-      Mag    : array (0 .. Width * Height - 1) of Interfaces.Unsigned_64 := [others => 0];
+      Flags_Room : Flag_Heap.Holder (0, Stride * (Height + 2) - 1);
+      Mag_Room   : Magnitude_Heap.Holder (0, Width * Height - 1);
+      Flags  : Flag_Array renames Flags_Room.Data.all;
+      Mag    : Magnitude_Array renames Mag_Room.Data.all;
 
       Bypass  : constant Boolean := (Style / CS.Style_Bypass) mod 2 = 1;
       Reset   : constant Boolean := (Style / CS.Style_Reset) mod 2 = 1;

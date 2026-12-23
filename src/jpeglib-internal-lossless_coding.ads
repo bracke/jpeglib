@@ -110,6 +110,16 @@ package Jpeglib.Internal.Lossless_Coding is
    --  @return The bins.
    function Initial_Bins return Bin_Array;
 
+   --  The statistics of each conditioning table a scan may use.
+   type Bin_Tables is array (Table_Index) of Bin_Array;
+
+   --  Statistics of every table in their initial state, as a decoder keeps them on the heap: five
+   --  kilobytes.
+   --  @field Tables Each table's bins, Initial_Bins to begin with.
+   type Bin_Set is record
+      Tables : Bin_Tables := [others => Initial_Bins];
+   end record;
+
    --  The classification of a difference for conditioning: 0 zero, 1 small positive, 2 small negative,
    --  3 large positive, 4 large negative (T.81 F.1.4.4.1.2: small means a magnitude above 0 when
    --  L = 0 or 2 ** (L - 1) when L > 0, and at most 2 ** U).

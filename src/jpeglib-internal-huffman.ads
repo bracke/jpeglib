@@ -1,5 +1,6 @@
 with Jpeglib.Internal.Segments;
 with Jpeglib.Internal.Bit_Streams;
+with Jpeglib.Internal.Heap_Values;
 with Jpeglib.Results;
 
 --  @summary
@@ -191,13 +192,22 @@ private
    --  @field First_Position The position in Entries of the first code of each length.
    --  @field Count The number of codes of each length.
    --  @field Fast The lookahead table the fast decoder uses.
-   type Compiled_Huffman is record
+   type Compiled_Table is record
       Entries : Compiled_Entries := [others => (others => <>)];
       Total : Symbol_Count := 0;
       First_Code : Per_Length := [others => 0];
       First_Position : Per_Length := [others => 1];
       Count : Per_Length := [others => 0];
       Fast : Bit_Streams.Lookahead_Table;
+   end record;
+
+   --  Compiled tables on the heap: one is four kilobytes, and a scan keeps two for each component.
+   package Compiled_Values is new Heap_Values (Compiled_Table);
+
+   --  A compiled table, held on the heap.
+   --  @field Data The table; empty until compiled.
+   type Compiled_Huffman is record
+      Data : Compiled_Values.Value;
    end record;
 
    --  Whether each destination of one class is defined.
@@ -209,11 +219,19 @@ private
    --  The tables per class and destination.
    type Definition_By_Class is array (Huffman_Class) of Definition_By_Index;
 
+   --  The tables per class and destination.
+   --  @field Items Each class and destination's table; empty until defined.
+   type Definition_Store is record
+      Items : Definition_By_Class := [others => [others => (others => <>)]];
+   end record;
+   --  The tables of a Huffman_State on the heap: eight definitions are over two kilobytes.
+   package Definition_Values is new Heap_Values (Definition_Store);
+
    --  The defined tables.
    --  @field Present Whether each class and destination has been defined.
    --  @field Tables Each class and destination's table; empty until defined.
    type Huffman_State is record
       Present : Presence_By_Class := [others => [others => False]];
-      Tables : Definition_By_Class := [others => [others => (others => <>)]];
+      Tables : Definition_Values.Value;
    end record;
 end Jpeglib.Internal.Huffman;

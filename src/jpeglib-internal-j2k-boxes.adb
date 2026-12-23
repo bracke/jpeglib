@@ -1,6 +1,10 @@
 with Jpeglib.Errors;
+with Jpeglib.Internal.Heap_Boxes;
 
 package body Jpeglib.Internal.J2K.Boxes is
+
+   --  Containers on the heap: one is ten kilobytes.
+   package Container_Boxes is new Jpeglib.Internal.Heap_Boxes (Container);
 
    use type Interfaces.Unsigned_32;
 
@@ -63,8 +67,10 @@ package body Jpeglib.Internal.J2K.Boxes is
       Found_Code        : Boolean := False;
 
       --  The jpch and jplh boxes of codestream 0 and compositing layer 0.
-      Code_Header  : Container;
-      Layer_Header : Container;
+      Code_Header_Box  : Container_Boxes.Holder;
+      Layer_Header_Box : Container_Boxes.Holder;
+      Code_Header  : Container renames Code_Header_Box.Item.all;
+      Layer_Header : Container renames Layer_Header_Box.Item.all;
 
       procedure Read_Image_Header (Into : in out Container; P, L : Int64) is
       begin
@@ -582,7 +588,12 @@ package body Jpeglib.Internal.J2K.Boxes is
       procedure Walk_Top is new Each_Box (Visit_Top);
 
    begin
-      Item := (others => <>);
+      declare
+         --  A fresh container copied in: the aggregate (others => <>) would be built on the stack first.
+         Fresh : Container_Boxes.Holder;
+      begin
+         Item := Fresh.Item.all;
+      end;
       if Last - First + 1 >= 2 and then Data (Data'First) = 16#FF# and then Data (Data'First + 1) = 16#4F# then
          Item.Codestream_First := First;
          Item.Codestream_Last := Last;

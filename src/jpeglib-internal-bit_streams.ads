@@ -130,7 +130,8 @@ package Jpeglib.Internal.Bit_Streams is
    --  A Huffman table as the fast decoder reads it: a 256-entry lookahead
    --  table for the codes of up to eight bits, and libjpeg's per-length
    --  largest code and symbol offset for the longer ones.
-   type Lookahead_Table is private;
+   type Lookahead_Table is private
+   with Preelaborable_Initialization;
 
    --  The number of Huffman codes of each length 1 .. 16 (BITS of a DHT table).
    type Code_Counts is array (1 .. 16) of Natural;

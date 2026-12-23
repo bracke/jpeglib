@@ -5,11 +5,12 @@ with Jpeglib.Internal.Huffman;
 --  A scan's compiled Huffman tables, one for each component, kept on the heap
 --  rather than the stack.
 --  @description
---  A compiled table is about two hundred kilobytes, and a lossless scan held
---  one for each of up to four components in its frame: three quarters of a
---  megabyte, a third of a thread's stack of the default size. Held here,
---  they are allocated when the holder is elaborated and given back when it
---  goes out of scope.
+--  A lossless scan holds one compiled table for each of up to four
+--  components in its frame. A table's lookup data (about four kilobytes) is
+--  itself on the heap (Jpeglib.Internal.Heap_Values), and the array of
+--  tables is kept here too, so neither takes room on the caller's stack. Held
+--  here, they are allocated when the holder is elaborated and given back
+--  when it goes out of scope.
 package Jpeglib.Internal.Huffman_Heap is
    pragma Preelaborate;
 

@@ -1,3 +1,4 @@
+with Jpeglib.Internal.Heap_Values;
 with Jpeglib.Internal.Segments;
 with Jpeglib.Results;
 
@@ -100,12 +101,20 @@ private
    --  The table at each destination.
    type Table_Store is array (Quantization_Table_Index) of Quantization_Table;
 
+   --  The tables at the destinations.
+   --  @field Items Each destination's table; all ones until defined.
+   type Table_Store_Data is record
+      Items : Table_Store := [others => [others => 1]];
+   end record;
+   --  The tables of a Quantization_State on the heap.
+   package Table_Values is new Heap_Values (Table_Store_Data);
+
    --  The defined tables.
    --  @field Present Whether each destination has been defined.
-   --  @field Tables Each destination's table; all ones until defined.
+   --  @field Tables Each destination's table, on the heap; all ones until defined.
    type Quantization_State is record
       Present : Table_Presence := [others => False];
-      Tables : Table_Store := [others => [others => 1]];
+      Tables : Table_Values.Value;
    end record;
 
    --  A copy in Frame_Tables, or none.
@@ -127,10 +136,19 @@ private
    --  @field Tables The copies, 1 .. Used.
    --  @field State What each component has recorded.
    --  @field Slot With Latched, the component's copy.
-   type Frame_Tables is record
+   type Frame_Table_Data is record
       Used : Frame_Table_Slot := 0;
       Tables : Frame_Table_Store := [others => [others => 1]];
       State : Component_Latch_Array := [others => Not_Coded];
       Slot : Component_Slot_Array := [others => 0];
+   end record;
+
+   --  Frame_Table_Data on the heap: it is over five kilobytes.
+   package Frame_Table_Values is new Heap_Values (Frame_Table_Data);
+
+   --  The copies, held on the heap.
+   --  @field Data The copies and which component uses which.
+   type Frame_Tables is record
+      Data : Frame_Table_Values.Value;
    end record;
 end Jpeglib.Internal.Quantization;

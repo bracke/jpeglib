@@ -21,8 +21,17 @@ with Jpeglib.Internal.Huffman_Heap;
 with Jpeglib.Internal.Lossless_Coding;
 with Jpeglib.Internal.Lossless_Heap;
 with Jpeglib.Internal.Checked_Arithmetic;
+with Jpeglib.Internal.Heap_Arrays;
+with Jpeglib.Internal.Heap_Boxes;
 
 package body Jpeglib.Decoding is
+
+   --  Columns of a component plane, one per output column.
+   type Column_Array is array (Natural range <>) of Natural;
+   --  Rows of columns on the heap: an image may be 65535 pixels wide.
+   package Column_Heap is new Internal.Heap_Arrays (Natural, Column_Array, 0);
+   --  A lossless scan's statistics on the heap.
+   package Bin_Boxes is new Internal.Heap_Boxes (Internal.Lossless_Coding.Bin_Set);
    use Jpeglib.Internal.Decoder_Continuations;
    use type Internal.Frames.Sampling_Factor;
    use type Internal.Sampling.Visible_Sample_Count;
@@ -299,17 +308,22 @@ package body Jpeglib.Decoding is
            Decode_Options.Raw_Byte_Order);
    end Raw_Sample_At;
 
-   --  Decodes a DCT frame's coefficients into Blocks, whatever its process and entropy coding.
-   function Decode_DCT_Coefficients
+   --  Decodes a DCT frame's coefficients into Blocks, whatever its process and entropy coding. A procedure,
+   --  so that the result is written in place rather than returned through a copy on the stack.
+   procedure Decode_DCT_Coefficients
      (Header : Internal.Decoder.Header_Result;
       Input : not null access Streams.Source'Class;
-      Blocks : in out Jpeglib.Coefficients.DCT_Block_Array) return Internal.Decoder.Coefficient_Result is
-     (if Internal.Frames.Mode (Header.Frame) in Progressive_DCT | Differential_Progressive_DCT then
-        Internal.Decoder.Decode_Progressive_Coefficients (Header, Input, Blocks)
+      Blocks : in out Jpeglib.Coefficients.DCT_Block_Array;
+      Result : out Internal.Decoder.Coefficient_Result) is
+   begin
+      if Internal.Frames.Mode (Header.Frame) in Progressive_DCT | Differential_Progressive_DCT then
+         Result := Internal.Decoder.Decode_Progressive_Coefficients (Header, Input, Blocks);
       elsif Header.Entropy = Entropy_Mode'Val (1) then
-        Internal.Decoder.Decode_Arithmetic_Coefficients (Header, Input, Blocks)
+         Result := Internal.Decoder.Decode_Arithmetic_Coefficients (Header, Input, Blocks);
       else
-        Internal.Decoder.Decode_Baseline_Coefficients (Header, Input, Blocks));
+         Result := Internal.Decoder.Decode_Baseline_Coefficients (Header, Input, Blocks);
+      end if;
+   end Decode_DCT_Coefficients;
 
    --  The frames after the first of a DCT image whose first frame Base_Result decoded. For a hierarchical
    --  image, the differential frames are decoded (T.81 Annex J); when Planes is null, they must leave the
@@ -333,13 +347,15 @@ package body Jpeglib.Decoding is
       Held_Bytes : Byte_Count;
       Planes : access Reconstruction'Class) return Results.Result
    is
-      Header : Internal.Decoder.Header_Result := Base_Result.Header;
+      Header_Box : Internal.Decoder.Header_Boxes.Holder;
+      Header : Internal.Decoder.Header_Result renames Header_Box.Item.all;
       --  Copied before Object.Saved_Header, which First_Header may be, changes.
       First_Scan : constant Internal.Scans.Scan := First_Header.Scan;
       Outcome : Results.Result := Results.Success;
       Progressive : constant Boolean :=
         Internal.Frames.Mode (First_Header.Frame) in Progressive_DCT | Differential_Progressive_DCT;
    begin
+      Header := Base_Result.Header;
       if Planes /= null and then Base_Result.Header.Hierarchical then
          Outcome :=
            Set_From_Blocks
@@ -472,7 +488,7 @@ package body Jpeglib.Decoding is
       Object.Decode_Limits := Decode_Limits;
       Object.First_Error := Errors.Make (Errors.No_Error);
       Object.Header_Info := (others => <>);
-      Object.Saved_Header := (others => <>);
+      Internal.Decoder.Clear (Object.Saved_Header);
       Object.Current_State := Initialized;
    end Initialize;
 
@@ -481,7 +497,7 @@ package body Jpeglib.Decoding is
       Object.Input := Input.all'Unchecked_Access;
       Object.First_Error := Errors.Make (Errors.No_Error);
       Object.Header_Info := (others => <>);
-      Object.Saved_Header := (others => <>);
+      Internal.Decoder.Clear (Object.Saved_Header);
       Object.Current_State := Initialized;
    end Reset;
 
@@ -491,7 +507,8 @@ package body Jpeglib.Decoding is
    end State;
 
    function Read_Header (Object : in out Decoder) return Results.Result is
-      Header_Result : Internal.Decoder.Header_Result;
+      Header_Box : Internal.Decoder.Header_Boxes.Holder;
+      Header_Result : Internal.Decoder.Header_Result renames Header_Box.Item.all;
    begin
       if Object.Current_State not in Initialized | Header_Ready then
          Fail (Object, Errors.Invalid_State);
@@ -607,7 +624,8 @@ package body Jpeglib.Decoding is
            (Component : Component_Index; Column : Natural; Row : Natural) return Natural) := null;
       Charged : Byte_Count := 0) return Results.Result
    is
-      Result : Internal.Decoder.Coefficient_Result;
+      Result_Box : Internal.Decoder.Coefficient_Boxes.Holder;
+      Result : Internal.Decoder.Coefficient_Result renames Result_Box.Item.all;
       Header_Outcome : Results.Result;
       Height_Provisionally_Defined : Boolean := False;
 
@@ -1212,13 +1230,20 @@ package body Jpeglib.Decoding is
             --  R in row R mod (Vertical + 1), for the Da and Db conditioning (T.81 H.1.2.3.1).
             Ring_Rows : constant Positive := (if Use_Arithmetic then Tallest_MCU + 1 else 1);
             Ring_Width : constant Positive := (if Use_Arithmetic then Widest_Row else 1);
-            Differences : array (Scan_Slot, 0 .. Ring_Rows - 1, 0 .. Ring_Width - 1) of Coding.Coded_Difference :=
-              [others => [others => [others => 0]]];
+            --  On the heap, Ring_Rows lines of Ring_Width differences a slot, line R from R * Ring_Width + 1.
+            Differences_Room : Internal.Lossless_Heap.Sample_Holder (Scan_Total_Components, Ring_Rows * Ring_Width);
+            Differences : Internal.Decoder_Continuations.Lossless_Sample_Array renames Differences_Room.Data.all;
+            subtype Ring_Row is Natural range 0 .. Ring_Rows - 1;
+            subtype Ring_Column is Natural range 0 .. Ring_Width - 1;
+            --  The position in Differences of column Column of ring line Line.
+            function At_Ring (Line : Ring_Row; Column : Ring_Column) return Positive is
+              (Line * Ring_Width + Column + 1);
 
             Entropy : aliased Internal.Bit_Streams.Entropy_Reader (Object.Input);
             Bits : Internal.Bit_Streams.Bit_Reader (Entropy'Access);
             Arithmetic_Decoder : Internal.Arithmetic.Decoder (Entropy'Access);
-            Bins : array (Table_Index) of Coding.Bin_Array := [others => Coding.Initial_Bins];
+            Bins_Box : Bin_Boxes.Holder;
+            Bins : Coding.Bin_Tables renames Bins_Box.Item.Tables;
             Tables_Heap : Internal.Huffman_Heap.Holder (Natural (Scan_Total_Components));
             Tables : Internal.Huffman_Heap.Compiled_Array renames Tables_Heap.Data.all;
             Restart_State : Internal.Restarts.Restart_State;
@@ -1261,15 +1286,17 @@ package body Jpeglib.Decoding is
                        Coding.Decode_Difference
                          (Arithmetic_Decoder,
                           Bins (Scan_Component.DC_Table),
-                          Da => (if Column = 0 then 0 else Differences (Slot, Row mod Ring, Column - 1)),
-                          Db => (if Row = First_Rows (Slot) then 0 else Differences (Slot, (Row - 1) mod Ring, Column)),
+                          Da => (if Column = 0 then 0 else Differences (Slot, At_Ring (Row mod Ring, Column - 1))),
+                          Db =>
+                            (if Row = First_Rows (Slot) then 0
+                             else Differences (Slot, At_Ring ((Row - 1) mod Ring, Column))),
                           Conditioning =>
                             Internal.Arithmetic.Value
                               (Header.Arithmetic_State, Internal.Arithmetic.DC, Scan_Component.DC_Table));
                   begin
                      if Results.Succeeded (Decoded.Outcome) then
                         Value := Decoded.Value;
-                        Differences (Slot, Row mod Ring, Column) := Value;
+                        Differences (Slot, At_Ring (Row mod Ring, Column)) := Value;
                      end if;
                      return Decoded.Outcome;
                   end;
@@ -1360,7 +1387,9 @@ package body Jpeglib.Decoding is
                   end loop;
                   if Use_Arithmetic then
                      Internal.Arithmetic.Reset (Arithmetic_Decoder);
-                     Bins := [others => Coding.Initial_Bins];
+                     for Table of Bins loop
+                        Table := Coding.Initial_Bins;
+                     end loop;
                   end if;
                end if;
                return Outcome;
@@ -1560,7 +1589,7 @@ package body Jpeglib.Decoding is
       end if;
 
       Object.Current_State := Decoding;
-      Result := Decode_DCT_Coefficients (Object.Saved_Header, Object.Input, Blocks);
+      Decode_DCT_Coefficients (Object.Saved_Header, Object.Input, Blocks, Result);
 
       if not Results.Succeeded (Result.Outcome) then
          if not Errors.Is_Fatal (Object.First_Error) then
@@ -1604,7 +1633,8 @@ package body Jpeglib.Decoding is
       Charged : Byte_Count := 0) return Results.Result
    is
       Header_Outcome : Results.Result;
-      Header : Internal.Decoder.Header_Result;
+      Header_Box : Internal.Decoder.Header_Boxes.Holder;
+      Header : Internal.Decoder.Header_Result renames Header_Box.Item.all;
       Required_Blocks : Block_Count;
       --  The reconstruction of a hierarchical DCT image, frame by frame (T.81 J.2.1).
       Planes : aliased Reconstruction;
@@ -2035,10 +2065,13 @@ package body Jpeglib.Decoding is
       begin
          Object.Current_State := Decoding;
          declare
-            First_Header : constant Internal.Decoder.Header_Result := Object.Saved_Header;
-            Result : constant Internal.Decoder.Coefficient_Result :=
-              Decode_DCT_Coefficients (First_Header, Object.Input, Blocks);
+            First_Header_Box : constant Internal.Decoder.Header_Boxes.Holder :=
+              Internal.Decoder.Copy (Object.Saved_Header);
+            First_Header : Internal.Decoder.Header_Result renames First_Header_Box.Item.all;
+            Result_Box : Internal.Decoder.Coefficient_Boxes.Holder;
+            Result : Internal.Decoder.Coefficient_Result renames Result_Box.Item.all;
          begin
+            Decode_DCT_Coefficients (First_Header, Object.Input, Blocks, Result);
             if not Results.Succeeded (Result.Outcome) then
                Fail_With (Object, Result.Outcome.First_Error);
                return Results.Failure (Object.First_Error);
@@ -2098,7 +2131,8 @@ package body Jpeglib.Decoding is
       end Halted;
 
       Header_Outcome : Results.Result;
-      Header : Internal.Decoder.Header_Result;
+      Header_Box : Internal.Decoder.Header_Boxes.Holder;
+      Header : Internal.Decoder.Header_Result renames Header_Box.Item.all;
       --  The reconstruction of a hierarchical DCT image, frame by frame (T.81 J.2.1).
       Planes : aliased Reconstruction;
       Table : Internal.Quantization.Quantization_Table;
@@ -2798,7 +2832,6 @@ package body Jpeglib.Decoding is
             --  Each pixel written takes the sample of each reduced plane
             --  that lies under it: a subsampled component's is repeated.
             declare
-               type Component_Columns is array (Natural range <>) of Natural;
                Out_Width : constant Natural := Reduced_Dimension (Width);
                Out_Height : constant Natural := Reduced_Dimension (Height);
                W1 : constant Natural :=
@@ -2807,7 +2840,12 @@ package body Jpeglib.Decoding is
                  Part (Natural (C2_Component.Component_Width), Across_Factor (C2_Component));
                W3 : constant Natural :=
                  Part (Natural (C3_Component.Component_Width), Across_Factor (C3_Component));
-               X1, X2, X3 : Component_Columns (0 .. Natural'Max (Out_Width, 1) - 1) := [others => 0];
+               X1_Room : Column_Heap.Holder (0, Natural'Max (Out_Width, 1) - 1);
+               X2_Room : Column_Heap.Holder (0, Natural'Max (Out_Width, 1) - 1);
+               X3_Room : Column_Heap.Holder (0, Natural'Max (Out_Width, 1) - 1);
+               X1 : Column_Array renames X1_Room.Data.all;
+               X2 : Column_Array renames X2_Room.Data.all;
+               X3 : Column_Array renames X3_Room.Data.all;
                R1, R2, R3 : Natural;
 
                function Column_Under
@@ -2926,9 +2964,12 @@ package body Jpeglib.Decoding is
                  Internal.Upsampling.Geometry (Header.Frame, 3, Method);
                Direct : constant Boolean :=
                  Header_Color_Model in YCbCr | RGB and then Can_Write_Direct_Output_Rows (Width, Height);
-               C1_Row : Jpeglib.Streams.Byte_Array (1 .. Width);
-               C2_Row : Jpeglib.Streams.Byte_Array (1 .. Width);
-               C3_Row : Jpeglib.Streams.Byte_Array (1 .. Width);
+               C1_Row_Room : Internal.Plane_Heap.Holder (Width, 0);
+               C1_Row : Jpeglib.Streams.Byte_Array renames C1_Row_Room.Data.all;
+               C2_Row_Room : Internal.Plane_Heap.Holder (Width, 0);
+               C2_Row : Jpeglib.Streams.Byte_Array renames C2_Row_Room.Data.all;
+               C3_Row_Room : Internal.Plane_Heap.Holder (Width, 0);
+               C3_Row : Jpeglib.Streams.Byte_Array renames C3_Row_Room.Data.all;
                Written : Natural;
             begin
                for Row in Natural range 0 .. Height - 1 loop
@@ -3696,10 +3737,13 @@ package body Jpeglib.Decoding is
       begin
          Object.Current_State := Decoding;
          declare
-            First_Header : constant Internal.Decoder.Header_Result := Object.Saved_Header;
-            Result : constant Internal.Decoder.Coefficient_Result :=
-              Decode_DCT_Coefficients (First_Header, Object.Input, Blocks);
+            First_Header_Box : constant Internal.Decoder.Header_Boxes.Holder :=
+              Internal.Decoder.Copy (Object.Saved_Header);
+            First_Header : Internal.Decoder.Header_Result renames First_Header_Box.Item.all;
+            Result_Box : Internal.Decoder.Coefficient_Boxes.Holder;
+            Result : Internal.Decoder.Coefficient_Result renames Result_Box.Item.all;
          begin
+            Decode_DCT_Coefficients (First_Header, Object.Input, Blocks, Result);
             if not Results.Succeeded (Result.Outcome) then
                Fail_With (Object, Result.Outcome.First_Error);
                return Results.Failure (Object.First_Error);
@@ -3974,10 +4018,14 @@ package body Jpeglib.Decoding is
                        Internal.Upsampling.Geometry (Header.Frame, 3, Method);
                      K_Geometry : constant Internal.Upsampling.Component_Geometry :=
                        Internal.Upsampling.Geometry (Header.Frame, 4, Method);
-                     C_Row : Jpeglib.Streams.Byte_Array (1 .. Width);
-                     M_Row : Jpeglib.Streams.Byte_Array (1 .. Width);
-                     Y_Row : Jpeglib.Streams.Byte_Array (1 .. Width);
-                     K_Row : Jpeglib.Streams.Byte_Array (1 .. Width);
+                     C_Row_Room : Internal.Plane_Heap.Holder (Width, 0);
+                     C_Row : Jpeglib.Streams.Byte_Array renames C_Row_Room.Data.all;
+                     M_Row_Room : Internal.Plane_Heap.Holder (Width, 0);
+                     M_Row : Jpeglib.Streams.Byte_Array renames M_Row_Room.Data.all;
+                     Y_Row_Room : Internal.Plane_Heap.Holder (Width, 0);
+                     Y_Row : Jpeglib.Streams.Byte_Array renames Y_Row_Room.Data.all;
+                     K_Row_Room : Internal.Plane_Heap.Holder (Width, 0);
+                     K_Row : Jpeglib.Streams.Byte_Array renames K_Row_Room.Data.all;
                      Written : Natural;
                   begin
                      for Row in Natural range 0 .. Height - 1 loop
@@ -4037,10 +4085,14 @@ package body Jpeglib.Decoding is
                        Internal.Upsampling.Geometry (Header.Frame, 3, Method);
                      K_Geometry : constant Internal.Upsampling.Component_Geometry :=
                        Internal.Upsampling.Geometry (Header.Frame, 4, Method);
-                     C_Row : Jpeglib.Streams.Byte_Array (1 .. Width);
-                     M_Row : Jpeglib.Streams.Byte_Array (1 .. Width);
-                     Y_Row : Jpeglib.Streams.Byte_Array (1 .. Width);
-                     K_Row : Jpeglib.Streams.Byte_Array (1 .. Width);
+                     C_Row_Room : Internal.Plane_Heap.Holder (Width, 0);
+                     C_Row : Jpeglib.Streams.Byte_Array renames C_Row_Room.Data.all;
+                     M_Row_Room : Internal.Plane_Heap.Holder (Width, 0);
+                     M_Row : Jpeglib.Streams.Byte_Array renames M_Row_Room.Data.all;
+                     Y_Row_Room : Internal.Plane_Heap.Holder (Width, 0);
+                     Y_Row : Jpeglib.Streams.Byte_Array renames Y_Row_Room.Data.all;
+                     K_Row_Room : Internal.Plane_Heap.Holder (Width, 0);
+                     K_Row : Jpeglib.Streams.Byte_Array renames K_Row_Room.Data.all;
                   begin
                      for Row in Natural range 0 .. Height - 1 loop
                         exit when Halted;

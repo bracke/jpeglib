@@ -1,4 +1,5 @@
 with Ada.Containers.Vectors;
+with Ada.Finalization;
 with Interfaces;
 with Jpeglib.Streams;
 
@@ -183,6 +184,26 @@ package Jpeglib.Internal.J2K.Codestream is
       Changes          : Change_Vectors.Vector;   --  POC entries in order
       Packed           : Span_Vectors.Vector;     --  PPM (main) or PPT (tile) segments
    end record;
+
+   --  Heap storage of a Header, owned by a Header_Holder.
+   type Header_Access is access Header;
+
+   --  Owns a default-initialized Header of components 0 .. Last on the heap for its lifetime. A header is
+   --  about 330 bytes a component, 85 KiB at 256, more than a task's stack should hold, and
+   --  Options.Max_Components may allow up to 16384; it is fixed-size bookkeeping bounded by that option,
+   --  not charged to the working memory, as it was not on the stack.
+   --  @field Last The last component index.
+   --  @field Item The header; never null between elaboration and finalization.
+   type Header_Holder (Last : Natural) is new Ada.Finalization.Limited_Controlled with record
+      Item : Header_Access := null;
+   end record;
+
+   --  Allocates Holder.Item.
+   --  @param Holder The holder being elaborated.
+   overriding procedure Initialize (Holder : in out Header_Holder);
+   --  Gives the header back; Holder.Item becomes null.
+   --  @param Holder The holder going out of scope.
+   overriding procedure Finalize (Holder : in out Header_Holder);
 
    --  Where one tile-part lies in the codestream.
    --  @field Tile Isot: the tile index.

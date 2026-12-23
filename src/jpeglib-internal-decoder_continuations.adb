@@ -7,7 +7,9 @@ with Jpeglib.Internal.Block_Heap;
 with Jpeglib.Internal.Bytes;
 with Jpeglib.Internal.Decoding_Support;
 with Jpeglib.Internal.Huffman;
+with Jpeglib.Internal.Heap_Boxes;
 with Jpeglib.Internal.Huffman_Heap;
+with Jpeglib.Internal.Lossless_Heap;
 with Jpeglib.Internal.Lossless_Coding;
 with Jpeglib.Internal.Restarts;
 with Jpeglib.Internal.Scans;
@@ -21,6 +23,8 @@ package body Jpeglib.Internal.Decoder_Continuations is
    use type Jpeglib.Coefficients.Quantized_Coefficient;
 
    package Coding renames Internal.Lossless_Coding;
+   --  A lossless scan's statistics on the heap.
+   package Bin_Boxes is new Internal.Heap_Boxes (Coding.Bin_Set);
 
    procedure Free is new Ada.Unchecked_Deallocation (Sample_Values, Sample_Values_Access);
    procedure Free is new Ada.Unchecked_Deallocation (Component_Plane_Array, Component_Plane_Array_Access);
@@ -600,11 +604,9 @@ package body Jpeglib.Internal.Decoder_Continuations is
             Progressive : constant Boolean := Frames.Mode (Header.Frame) = Differential_Progressive_DCT;
             Separate_Order : constant Boolean := Progressive or else Scans.Components (Header.Scan) = 1;
             Padded_Order : constant Boolean := Progressive and then Header.Entropy = Jpeglib.Arithmetic;
-            Result : constant Internal.Decoder.Coefficient_Result :=
-              (if Progressive then Internal.Decoder.Decode_Progressive_Coefficients (Header, Input, Blocks)
-               elsif Header.Entropy = Jpeglib.Arithmetic
-               then Internal.Decoder.Decode_Arithmetic_Coefficients (Header, Input, Blocks)
-               else Internal.Decoder.Decode_Baseline_Coefficients (Header, Input, Blocks));
+            --  On the heap, set first thing in the block's statements.
+            Result_Box : Internal.Decoder.Coefficient_Boxes.Holder;
+            Result : Internal.Decoder.Coefficient_Result renames Result_Box.Item.all;
             Failure : Results.Result := Results.Success;
 
             procedure Apply
@@ -643,6 +645,13 @@ package body Jpeglib.Internal.Decoder_Continuations is
 
             procedure Apply_All is new Visit_Blocks (Apply);
          begin
+            if Progressive then
+               Result := Internal.Decoder.Decode_Progressive_Coefficients (Header, Input, Blocks);
+            elsif Header.Entropy = Jpeglib.Arithmetic then
+               Result := Internal.Decoder.Decode_Arithmetic_Coefficients (Header, Input, Blocks);
+            else
+               Result := Internal.Decoder.Decode_Baseline_Coefficients (Header, Input, Blocks);
+            end if;
             if not Results.Succeeded (Result.Outcome) then
                return Result.Outcome;
             end if;
@@ -730,13 +739,20 @@ package body Jpeglib.Internal.Decoder_Continuations is
          --  the two-dimensional model (H.1.2.3), which differential frames use too (J.1.4).
          Ring_Rows : constant Positive := (if Use_Arithmetic then Tallest_MCU + 1 else 1);
          Ring_Width : constant Positive := (if Use_Arithmetic then Widest_Row else 1);
-         Differences : array (Scan_Slot, 0 .. Ring_Rows - 1, 0 .. Ring_Width - 1) of Coding.Coded_Difference :=
-           [others => [others => [others => 0]]];
+         --  On the heap, Ring_Rows lines of Ring_Width differences a slot, line R from R * Ring_Width + 1.
+         Differences_Room : Lossless_Heap.Sample_Holder (Scan_Total_Components, Ring_Rows * Ring_Width);
+         Differences : Lossless_Sample_Array renames Differences_Room.Data.all;
+         subtype Ring_Row is Natural range 0 .. Ring_Rows - 1;
+         subtype Ring_Column is Natural range 0 .. Ring_Width - 1;
+         --  The position in Differences of column Column of ring line Line.
+         function At_Ring (Line : Ring_Row; Column : Ring_Column) return Positive is
+           (Line * Ring_Width + Column + 1);
 
          Entropy : aliased Bit_Streams.Entropy_Reader (Input);
          Bits : Bit_Streams.Bit_Reader (Entropy'Access);
          Arithmetic_Decoder : Arithmetic.Decoder (Entropy'Access);
-         Bins : array (Table_Index) of Coding.Bin_Array := [others => Coding.Initial_Bins];
+         Bins_Box : Bin_Boxes.Holder;
+         Bins : Coding.Bin_Tables renames Bins_Box.Item.Tables;
          Tables_Heap : Huffman_Heap.Holder (Natural (Scan_Total_Components));
          Tables : Huffman_Heap.Compiled_Array renames Tables_Heap.Data.all;
          Restart_State : Restarts.Restart_State;
@@ -774,14 +790,16 @@ package body Jpeglib.Internal.Decoder_Continuations is
                     Coding.Decode_Difference
                       (Arithmetic_Decoder,
                        Bins (Scan_Component.DC_Table),
-                       Da => (if Column = 0 then 0 else Differences (Slot, Row mod Ring, Column - 1)),
-                       Db => (if Row = First_Rows (Slot) then 0 else Differences (Slot, (Row - 1) mod Ring, Column)),
+                       Da => (if Column = 0 then 0 else Differences (Slot, At_Ring (Row mod Ring, Column - 1))),
+                       Db =>
+                         (if Row = First_Rows (Slot) then 0
+                          else Differences (Slot, At_Ring ((Row - 1) mod Ring, Column))),
                        Conditioning =>
                          Arithmetic.Value (Header.Arithmetic_State, Arithmetic.DC, Scan_Component.DC_Table));
                begin
                   if Results.Succeeded (Decoded.Outcome) then
                      Value := Decoded.Value;
-                     Differences (Slot, Row mod Ring, Column) := Value;
+                     Differences (Slot, At_Ring (Row mod Ring, Column)) := Value;
                   end if;
                   return Decoded.Outcome;
                end;
@@ -872,7 +890,9 @@ package body Jpeglib.Internal.Decoder_Continuations is
                end loop;
                if Use_Arithmetic then
                   Arithmetic.Reset (Arithmetic_Decoder);
-                  Bins := [others => Coding.Initial_Bins];
+                  for Table of Bins loop
+                     Table := Coding.Initial_Bins;
+                  end loop;
                end if;
             end if;
             return Result;
