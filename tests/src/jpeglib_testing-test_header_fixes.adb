@@ -324,7 +324,7 @@ package body Jpeglib_Testing.Test_Header_Fixes is
          JE.Hierarchical_Differential_Sequential_DCT, JE.Hierarchical_Arithmetic_Differential_Sequential_DCT,
          JE.Differential_Lossless_Huffman, JE.Arithmetic_Differential_Lossless,
          JE.Hierarchical_Differential_Lossless_Huffman, JE.Hierarchical_Arithmetic_Differential_Lossless];
-      Rejected : Jpeglib.Results.Result;
+      Outcome : Jpeglib.Results.Result;
    begin
       for Mode of Modes loop
          declare
@@ -372,13 +372,21 @@ package body Jpeglib_Testing.Test_Header_Fixes is
          end;
       end loop;
 
+      --  T.81 J.1: differential frames may be progressive; a progressive script writes SOF2 then a
+      --  differential progressive frame (SOF6) of zero coefficients, which the decoder reads back.
       declare
          Item : constant Encoded :=
-           Encode (JE.Differential_Sequential_DCT, JI.Gray_8, Rejected, Progressive => JE.Balanced_Progressive);
+           Encode (JE.Differential_Sequential_DCT, JI.Gray_8, Outcome, Progressive => JE.Balanced_Progressive);
+         Stream : constant Parsed_Stream := Parse (Item.Data);
+         Pixels : Jpeglib.Streams.Byte_Array (1 .. 16 * 8);
+         Info : JD.Image_Info;
       begin
-         Assert
-           (Rejected.First_Error.Code = Jpeglib.Errors.Unsupported_Feature, "differential progressive was not refused");
-         Assert (Item.Last = 0, "differential progressive wrote bytes");
+         Assert (Jpeglib.Results.Succeeded (Outcome), "differential progressive encode failed");
+         Assert (Find (Stream, Markers.DHP) > 0, "differential progressive wrote no DHP");
+         Assert (Find (Stream, Markers.SOF2) > 0, "differential progressive wrote no SOF2");
+         Assert (Find (Stream, Markers.SOF6) > Find (Stream, Markers.SOF2), "differential progressive wrote no SOF6");
+         Decode (Item, JI.Gray_8, 16, 8, Pixels, Info, "differential progressive");
+         Assert (Info.Mode = Jpeglib.Progressive_DCT, "differential progressive first frame mode mismatch");
       end;
    end Differential_Hierarchical_Sequence;
 

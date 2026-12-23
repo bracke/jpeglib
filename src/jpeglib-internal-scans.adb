@@ -145,7 +145,16 @@ package body Jpeglib.Internal.Scans is
          Result_Scan.Outcome := Approximation_Byte.Outcome;
          return Result_Scan;
       elsif (not Lossless and then (Spectral_Start_Byte.Value > 63 or else Spectral_End_Byte.Value > 63))
-        or else (Lossless and then (Spectral_Start_Byte.Value not in 1 .. 7 or else Spectral_End_Byte.Value /= 0))
+        or else (Lossless and then Spectral_End_Byte.Value /= 0)
+        --  T.81 Table B.3, note b: Ss is the predictor 1 .. 7 of a lossless scan, and "0 for lossless
+        --  differential frames in the hierarchical mode"; Table H.1: selection value 0 "shall only be
+        --  used for differential coding in the hierarchical mode of operation".
+        or else (Lossless
+                 and then Frames.Mode (Frame) = Differential_Lossless
+                 and then Spectral_Start_Byte.Value /= 0)
+        or else (Lossless
+                 and then Frames.Mode (Frame) /= Differential_Lossless
+                 and then Spectral_Start_Byte.Value not in 1 .. 7)
       then
          Result_Scan.Outcome := Invalid (Segment, Spectral_Start_Byte.Source);
          return Result_Scan;

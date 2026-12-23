@@ -27,19 +27,17 @@ supported independently of `Decode_Image`.
 
 Progressive pixel reconstruction is covered for the current grayscale DC-only,
 grayscale DC+AC multi-scan, Huffman YCbCr/RGB, and arithmetic DC-first
-YCbCr/RGB/CMYK/YCCK image scopes. DHP-marked hierarchical streams are covered
-for the parsed frame and same-geometry Huffman and arithmetic
-differential-lossless continuation frames with zero residual deltas; coefficient
-decode, covered grayscale raw/image decode, 2/3/4-component raw decode, and
-covered three- and four-component image decode also compose same-geometry
-Huffman continuation frames carrying nonzero residual deltas before exposing
-DC-only sample blocks, component planes, or pixels. Covered single-component
-coefficient/raw/image decode, covered two-component coefficient/raw/gray-alpha
-image decode, generated three- and four-component raw decode, and generated
-three- and four-component RGB-family image decode also compose same-geometry
-arithmetic continuation frames carrying nonzero residual deltas. Duplicate color scan and
-incomplete color scan inputs remain unsupported or invalid according to the
-parsed structure.
+YCbCr/RGB/CMYK/YCCK image scopes. DHP-marked hierarchical streams (T.81 Annex J) are reconstructed in the sample
+domain: the non-differential first frame, then any number of differential
+frames of one or more sequential, progressive or lossless scans, each
+upsampled by a preceding EXP segment with the J.1.1.2 filter and refined by its
+differences added modulo 2^16 (J.2.1). Coefficient decode of a hierarchical DCT
+stream returns the first frame's coefficients when every differential frame
+codes zero differences without EXP, and refuses any other stream with
+`Unsupported_Feature`: the refined image is not a set of coefficients.
+Lossless coefficient decode exposes the final samples as DC-only blocks.
+Duplicate color scan and incomplete color scan inputs remain unsupported or
+invalid according to the parsed structure.
 
 ## Fixture Corpus
 

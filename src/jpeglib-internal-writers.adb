@@ -750,7 +750,8 @@ package body Jpeglib.Internal.Writers is
      (Output : in out Streams.Destination'Class;
       Predictor : Spectral_Selection_Index := 1;
       Point_Transform : Successive_Approximation_Value := 0;
-      DC_Table : Huffman_Table_Index := 0) return Results.Result
+      DC_Table : Huffman_Table_Index := 0;
+      Differential : Boolean := False) return Results.Result
    is
       Payload : constant Streams.Byte_Array :=
         [1,
@@ -760,7 +761,8 @@ package body Jpeglib.Internal.Writers is
          0,
          Byte (Point_Transform)];
    begin
-      if not Scan_Is_Legal (Lossless, 1, Predictor, 0, 0, Point_Transform) then
+      if not Scan_Is_Legal
+        ((if Differential then Differential_Lossless else Lossless), 1, Predictor, 0, 0, Point_Transform) then
          return Results.Failure (Errors.Scan_Invalid_Definition);
       end if;
 
@@ -771,7 +773,8 @@ package body Jpeglib.Internal.Writers is
      (Output : in out Streams.Destination'Class;
       Predictor : Spectral_Selection_Index := 1;
       Point_Transform : Successive_Approximation_Value := 0;
-      DC_Table : Huffman_Table_Index := 0) return Results.Result
+      DC_Table : Huffman_Table_Index := 0;
+      Differential : Boolean := False) return Results.Result
    is
       Payload : constant Streams.Byte_Array :=
         [3,
@@ -785,7 +788,8 @@ package body Jpeglib.Internal.Writers is
          0,
          Byte (Point_Transform)];
    begin
-      if not Scan_Is_Legal (Lossless, 3, Predictor, 0, 0, Point_Transform) then
+      if not Scan_Is_Legal
+        ((if Differential then Differential_Lossless else Lossless), 3, Predictor, 0, 0, Point_Transform) then
          return Results.Failure (Errors.Scan_Invalid_Definition);
       end if;
 
@@ -796,7 +800,8 @@ package body Jpeglib.Internal.Writers is
      (Output : in out Streams.Destination'Class;
       Predictor : Spectral_Selection_Index := 1;
       Point_Transform : Successive_Approximation_Value := 0;
-      DC_Table : Huffman_Table_Index := 0) return Results.Result
+      DC_Table : Huffman_Table_Index := 0;
+      Differential : Boolean := False) return Results.Result
    is
       Payload : constant Streams.Byte_Array :=
         [4,
@@ -812,7 +817,8 @@ package body Jpeglib.Internal.Writers is
          0,
          Byte (Point_Transform)];
    begin
-      if not Scan_Is_Legal (Lossless, 4, Predictor, 0, 0, Point_Transform) then
+      if not Scan_Is_Legal
+        ((if Differential then Differential_Lossless else Lossless), 4, Predictor, 0, 0, Point_Transform) then
          return Results.Failure (Errors.Scan_Invalid_Definition);
       end if;
 
@@ -823,7 +829,8 @@ package body Jpeglib.Internal.Writers is
      (Output : in out Streams.Destination'Class;
       Predictor : Spectral_Selection_Index := 1;
       Point_Transform : Successive_Approximation_Value := 0;
-      DC_Table : Huffman_Table_Index := 0) return Results.Result
+      DC_Table : Huffman_Table_Index := 0;
+      Differential : Boolean := False) return Results.Result
    is
       Payload : constant Streams.Byte_Array :=
         [2,
@@ -835,7 +842,8 @@ package body Jpeglib.Internal.Writers is
          0,
          Byte (Point_Transform)];
    begin
-      if not Scan_Is_Legal (Lossless, 2, Predictor, 0, 0, Point_Transform) then
+      if not Scan_Is_Legal
+        ((if Differential then Differential_Lossless else Lossless), 2, Predictor, 0, 0, Point_Transform) then
          return Results.Failure (Errors.Scan_Invalid_Definition);
       end if;
 

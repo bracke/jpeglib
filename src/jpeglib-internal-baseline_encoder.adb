@@ -973,7 +973,7 @@ package body Jpeglib.Internal.Baseline_Encoder is
                Restart,
                DC_Definition,
                AC_Definition,
-               Zero_Residual_Frame => Hierarchical and then not Differential);
+               Zero_Residual_Frame => Hierarchical or else Differential);
          end if;
 
          Outcome :=
@@ -1459,7 +1459,9 @@ package body Jpeglib.Internal.Baseline_Encoder is
             return Outcome;
          end if;
 
-         Outcome := Writers.Write_SOS_Lossless_Grayscale (Output);
+         --  T.81 J.1.3.2: the differences are coded without prediction, "The prediction selection
+         --  parameter in the scan header shall be set to zero".
+         Outcome := Writers.Write_SOS_Lossless_Grayscale (Output, Predictor => 0, Differential => True);
          if not Results.Succeeded (Outcome) then
             return Outcome;
          end if;
@@ -1557,7 +1559,9 @@ package body Jpeglib.Internal.Baseline_Encoder is
             return Outcome;
          end if;
 
-         Outcome := Writers.Write_SOS_Lossless_Gray_Alpha (Output);
+         --  T.81 J.1.3.2: the differences are coded without prediction, "The prediction selection
+         --  parameter in the scan header shall be set to zero".
+         Outcome := Writers.Write_SOS_Lossless_Gray_Alpha (Output, Predictor => 0, Differential => True);
          if not Results.Succeeded (Outcome) then
             return Outcome;
          end if;
@@ -1655,7 +1659,9 @@ package body Jpeglib.Internal.Baseline_Encoder is
             return Outcome;
          end if;
 
-         Outcome := Writers.Write_SOS_Lossless_Grayscale (Output);
+         --  T.81 J.1.3.2: the differences are coded without prediction, "The prediction selection
+         --  parameter in the scan header shall be set to zero".
+         Outcome := Writers.Write_SOS_Lossless_Grayscale (Output, Predictor => 0, Differential => True);
          if not Results.Succeeded (Outcome) then
             return Outcome;
          end if;
@@ -1752,7 +1758,9 @@ package body Jpeglib.Internal.Baseline_Encoder is
             return Outcome;
          end if;
 
-         Outcome := Writers.Write_SOS_Lossless_Gray_Alpha (Output);
+         --  T.81 J.1.3.2: the differences are coded without prediction, "The prediction selection
+         --  parameter in the scan header shall be set to zero".
+         Outcome := Writers.Write_SOS_Lossless_Gray_Alpha (Output, Predictor => 0, Differential => True);
          if not Results.Succeeded (Outcome) then
             return Outcome;
          end if;
@@ -1849,7 +1857,9 @@ package body Jpeglib.Internal.Baseline_Encoder is
             return Outcome;
          end if;
 
-         Outcome := Writers.Write_SOS_Lossless_RGB (Output);
+         --  T.81 J.1.3.2: the differences are coded without prediction, "The prediction selection
+         --  parameter in the scan header shall be set to zero".
+         Outcome := Writers.Write_SOS_Lossless_RGB (Output, Predictor => 0, Differential => True);
          if not Results.Succeeded (Outcome) then
             return Outcome;
          end if;
@@ -1950,7 +1960,9 @@ package body Jpeglib.Internal.Baseline_Encoder is
             return Outcome;
          end if;
 
-         Outcome := Writers.Write_SOS_Lossless_CMYK (Output);
+         --  T.81 J.1.3.2: the differences are coded without prediction, "The prediction selection
+         --  parameter in the scan header shall be set to zero".
+         Outcome := Writers.Write_SOS_Lossless_CMYK (Output, Predictor => 0, Differential => True);
          if not Results.Succeeded (Outcome) then
             return Outcome;
          end if;
@@ -2047,7 +2059,9 @@ package body Jpeglib.Internal.Baseline_Encoder is
             return Outcome;
          end if;
 
-         Outcome := Writers.Write_SOS_Lossless_RGB (Output);
+         --  T.81 J.1.3.2: the differences are coded without prediction, "The prediction selection
+         --  parameter in the scan header shall be set to zero".
+         Outcome := Writers.Write_SOS_Lossless_RGB (Output, Predictor => 0, Differential => True);
          if not Results.Succeeded (Outcome) then
             return Outcome;
          end if;
@@ -2149,7 +2163,9 @@ package body Jpeglib.Internal.Baseline_Encoder is
             return Outcome;
          end if;
 
-         Outcome := Writers.Write_SOS_Lossless_CMYK (Output);
+         --  T.81 J.1.3.2: the differences are coded without prediction, "The prediction selection
+         --  parameter in the scan header shall be set to zero".
+         Outcome := Writers.Write_SOS_Lossless_CMYK (Output, Predictor => 0, Differential => True);
          if not Results.Succeeded (Outcome) then
             return Outcome;
          end if;
@@ -2433,13 +2449,6 @@ package body Jpeglib.Internal.Baseline_Encoder is
         Block_Count (Positive (Natural (Padded_Width) / 8)) * Block_Count (Positive (Natural (Padded_Height) / 8));
       Outcome : Results.Result;
    begin
-      --  A differential frame occurs only in a hierarchical process, after DHP and a non-differential
-      --  frame (T.81 Annex J, B.3). This encoder writes no differential progressive frame after the
-      --  progressive one (its own decoder cannot yet read such a continuation), so it refuses the request.
-      if Differential then
-         return Results.Failure (Errors.Unsupported_Feature);
-      end if;
-
       if not Fits_Positive_Range (Full_Count)
         or else not Fits_Positive_Range (Padded_Count)
         or else Block_Total > Block_Count (Positive'Last)
@@ -2545,38 +2554,60 @@ package body Jpeglib.Internal.Baseline_Encoder is
             return Outcome;
          end if;
 
-         Outcome :=
-           Encode_Arithmetic_Progressive_Fast_Preview_Blocks
-             (Output, C_Blocks, Restart, Refine, Grayscale => False,
-              Component => Component_Identifier (Character'Pos ('C')),
-              Refinement_Bitplanes => 2);
-         if not Results.Succeeded (Outcome) then
-            return Outcome;
-         end if;
-         Outcome :=
-           Encode_Arithmetic_Progressive_Fast_Preview_Blocks
-             (Output, M_Blocks, Restart, Refine, Grayscale => False,
-              Component => Component_Identifier (Character'Pos ('M')),
-              Refinement_Bitplanes => 2);
-         if not Results.Succeeded (Outcome) then
-            return Outcome;
-         end if;
-         Outcome :=
-           Encode_Arithmetic_Progressive_Fast_Preview_Blocks
-             (Output, Y_Blocks, Restart, Refine, Grayscale => False,
-              Component => Component_Identifier (Character'Pos ('Y')),
-              Refinement_Bitplanes => 2);
-         if not Results.Succeeded (Outcome) then
-            return Outcome;
-         end if;
-         Outcome :=
-           Encode_Arithmetic_Progressive_Fast_Preview_Blocks
-             (Output, K_Blocks, Restart, Refine, Grayscale => False,
-              Component => Component_Identifier (Character'Pos ('K')),
-              Refinement_Bitplanes => 2);
-         if not Results.Succeeded (Outcome) then
-            return Outcome;
-         end if;
+         --  T.81 J.1: with Differential, a differential progressive frame (SOF14) follows the first frame
+         --  and codes the difference from its reconstruction with the same progression; every coefficient
+         --  of it is zero, so it leaves the image unchanged (J.2.1), and its DC coefficients are coded
+         --  without prediction (J.1.2, J.2.3.1).
+         for Frame_Number in 1 .. (if Differential then 2 else 1) loop
+            if Frame_Number = 2 then
+               Outcome :=
+                 Write_DCT_SOF_CMYK
+                   (Output,
+                    Marker => Markers.SOF14,
+                    Width => Input.Descriptor.Width,
+                    Height => Input.Descriptor.Height);
+               if not Results.Succeeded (Outcome) then
+                  return Outcome;
+               end if;
+               C_Blocks := [others => [others => 0]];
+               M_Blocks := [others => [others => 0]];
+               Y_Blocks := [others => [others => 0]];
+               K_Blocks := [others => [others => 0]];
+            end if;
+
+            Outcome :=
+              Encode_Arithmetic_Progressive_Fast_Preview_Blocks
+                (Output, C_Blocks, Restart, Refine, Grayscale => False,
+                 Component => Component_Identifier (Character'Pos ('C')),
+                 Refinement_Bitplanes => 2);
+            if not Results.Succeeded (Outcome) then
+               return Outcome;
+            end if;
+            Outcome :=
+              Encode_Arithmetic_Progressive_Fast_Preview_Blocks
+                (Output, M_Blocks, Restart, Refine, Grayscale => False,
+                 Component => Component_Identifier (Character'Pos ('M')),
+                 Refinement_Bitplanes => 2);
+            if not Results.Succeeded (Outcome) then
+               return Outcome;
+            end if;
+            Outcome :=
+              Encode_Arithmetic_Progressive_Fast_Preview_Blocks
+                (Output, Y_Blocks, Restart, Refine, Grayscale => False,
+                 Component => Component_Identifier (Character'Pos ('Y')),
+                 Refinement_Bitplanes => 2);
+            if not Results.Succeeded (Outcome) then
+               return Outcome;
+            end if;
+            Outcome :=
+              Encode_Arithmetic_Progressive_Fast_Preview_Blocks
+                (Output, K_Blocks, Restart, Refine, Grayscale => False,
+                 Component => Component_Identifier (Character'Pos ('K')),
+                 Refinement_Bitplanes => 2);
+            if not Results.Succeeded (Outcome) then
+               return Outcome;
+            end if;
+         end loop;
       end;
 
       return Writers.Write_Marker (Output, Markers.EOI);
@@ -2886,13 +2917,6 @@ package body Jpeglib.Internal.Baseline_Encoder is
       Chroma_Block_Total : constant Block_Count := Block_Count (Chroma_Block_Columns) * Block_Count (Chroma_Block_Rows);
       Outcome : Results.Result;
    begin
-      --  A differential frame occurs only in a hierarchical process, after DHP and a non-differential
-      --  frame (T.81 Annex J, B.3). This encoder writes no differential progressive frame after the
-      --  progressive one (its own decoder cannot yet read such a continuation), so it refuses the request.
-      if Differential then
-         return Results.Failure (Errors.Unsupported_Feature);
-      end if;
-
       if not Fits_Positive_Range (Full_Count)
         or else not Fits_Positive_Range (Chroma_Actual_Count)
         or else not Fits_Positive_Range (Y_Padded_Count)
@@ -3037,51 +3061,74 @@ package body Jpeglib.Internal.Baseline_Encoder is
             return Outcome;
          end if;
 
-         Keep_Scan_Blocks (Y_Blocks, Y_Block_Columns, Width_N, Height_N, Y_Last);
-         Outcome :=
-           Encode_Arithmetic_Progressive_Fast_Preview_Blocks
-             (Output,
-              Y_Blocks (Y_Blocks'First .. Y_Last),
-              Restart,
-              Refine,
-              Grayscale => False,
-              Component => 1,
-              DC_Table => 0,
-              AC_Table => 0,
-              Refinement_Bitplanes => 2);
-         if not Results.Succeeded (Outcome) then
-            return Outcome;
-         end if;
+         --  T.81 J.1: with Differential, a differential progressive frame (SOF14) follows the first frame
+         --  and codes the difference from its reconstruction with the same progression; every coefficient
+         --  of it is zero, so it leaves the image unchanged (J.2.1), and its DC coefficients are coded
+         --  without prediction (J.1.2, J.2.3.1).
+         for Frame_Number in 1 .. (if Differential then 2 else 1) loop
+            if Frame_Number = 2 then
+               Outcome :=
+                 Write_DCT_SOF_YCbCr
+                    (Output,
+                     Marker => Markers.SOF14,
+                     Width => Input.Descriptor.Width,
+                     Height => Input.Descriptor.Height,
+                     Luma_Horizontal_Sampling => Layout.Chroma_Horizontal_Factor,
+                     Luma_Vertical_Sampling => Layout.Chroma_Vertical_Factor);
+               if not Results.Succeeded (Outcome) then
+                  return Outcome;
+               end if;
+               Y_Blocks := [others => [others => 0]];
+               Cb_Blocks := [others => [others => 0]];
+               Cr_Blocks := [others => [others => 0]];
+            end if;
 
-         Outcome :=
-           Encode_Arithmetic_Progressive_Fast_Preview_Blocks
-             (Output,
-              Cb_Blocks,
-              Restart,
-              Refine,
-              Grayscale => False,
-              Component => 2,
-              DC_Table => 1,
-              AC_Table => 1,
-              Refinement_Bitplanes => 2);
-         if not Results.Succeeded (Outcome) then
-            return Outcome;
-         end if;
+            Keep_Scan_Blocks (Y_Blocks, Y_Block_Columns, Width_N, Height_N, Y_Last);
+            Outcome :=
+              Encode_Arithmetic_Progressive_Fast_Preview_Blocks
+                (Output,
+                 Y_Blocks (Y_Blocks'First .. Y_Last),
+                 Restart,
+                 Refine,
+                 Grayscale => False,
+                 Component => 1,
+                 DC_Table => 0,
+                 AC_Table => 0,
+                 Refinement_Bitplanes => 2);
+            if not Results.Succeeded (Outcome) then
+               return Outcome;
+            end if;
 
-         Outcome :=
-           Encode_Arithmetic_Progressive_Fast_Preview_Blocks
-             (Output,
-              Cr_Blocks,
-              Restart,
-              Refine,
-              Grayscale => False,
-              Component => 3,
-              DC_Table => 1,
-              AC_Table => 1,
-              Refinement_Bitplanes => 2);
-         if not Results.Succeeded (Outcome) then
-            return Outcome;
-         end if;
+            Outcome :=
+              Encode_Arithmetic_Progressive_Fast_Preview_Blocks
+                (Output,
+                 Cb_Blocks,
+                 Restart,
+                 Refine,
+                 Grayscale => False,
+                 Component => 2,
+                 DC_Table => 1,
+                 AC_Table => 1,
+                 Refinement_Bitplanes => 2);
+            if not Results.Succeeded (Outcome) then
+               return Outcome;
+            end if;
+
+            Outcome :=
+              Encode_Arithmetic_Progressive_Fast_Preview_Blocks
+                (Output,
+                 Cr_Blocks,
+                 Restart,
+                 Refine,
+                 Grayscale => False,
+                 Component => 3,
+                 DC_Table => 1,
+                 AC_Table => 1,
+                 Refinement_Bitplanes => 2);
+            if not Results.Succeeded (Outcome) then
+               return Outcome;
+            end if;
+         end loop;
       end;
 
       return Writers.Write_Marker (Output, Markers.EOI);
@@ -3108,13 +3155,6 @@ package body Jpeglib.Internal.Baseline_Encoder is
       Needed : Block_Count;
       Outcome : Results.Result;
    begin
-      --  A differential frame occurs only in a hierarchical process, after DHP and a non-differential
-      --  frame (T.81 Annex J, B.3). This encoder writes no differential progressive frame after the
-      --  progressive one (its own decoder cannot yet read such a continuation), so it refuses the request.
-      if Differential then
-         return Results.Failure (Errors.Unsupported_Feature);
-      end if;
-
       if Huffman.Symbol_Total (DC_Definition) = 0 or else Huffman.Symbol_Total (AC_Definition) = 0 then
          return Results.Failure (Errors.Internal_Invariant_Failed);
       end if;
@@ -3137,7 +3177,12 @@ package body Jpeglib.Internal.Baseline_Encoder is
 
          if Optimize_Huffman then
             Encoder_Huffman_Optimization.Optimized_Definitions_For_Blocks
-              (Blocks, Restart, DC_Definition, AC_Definition, Refine => Refine);
+              (Blocks,
+               Restart,
+               DC_Definition,
+               AC_Definition,
+               Refine => Refine,
+               Zero_Residual_Frame => Differential);
          end if;
 
          Outcome :=
@@ -3155,10 +3200,26 @@ package body Jpeglib.Internal.Baseline_Encoder is
             return Outcome;
          end if;
 
-         Outcome := Encode_Progressive_Blocks (Output, DC_Definition, AC_Definition, Blocks, Restart, Refine);
-         if not Results.Succeeded (Outcome) then
-            return Outcome;
-         end if;
+         --  T.81 J.1: with Differential, a differential progressive frame (SOF6) follows the first frame
+         --  and codes the difference from its reconstruction with the same progression; every coefficient
+         --  of it is zero, so it leaves the image unchanged (J.2.1), and its DC coefficients are coded
+         --  without prediction (J.1.2, J.2.3.1).
+         for Frame_Number in 1 .. (if Differential then 2 else 1) loop
+            if Frame_Number = 2 then
+               Outcome :=
+                 Write_DCT_SOF_Grayscale
+                   (Output, Marker => Markers.SOF6, Width => Input.Descriptor.Width, Height => Input.Descriptor.Height);
+               if not Results.Succeeded (Outcome) then
+                  return Outcome;
+               end if;
+               Blocks := [others => [others => 0]];
+            end if;
+
+            Outcome := Encode_Progressive_Blocks (Output, DC_Definition, AC_Definition, Blocks, Restart, Refine);
+            if not Results.Succeeded (Outcome) then
+               return Outcome;
+            end if;
+         end loop;
       end;
 
       return Writers.Write_Marker (Output, Markers.EOI);
@@ -3185,13 +3246,6 @@ package body Jpeglib.Internal.Baseline_Encoder is
       Samples_Needed : Byte_Count;
       Outcome : Results.Result;
    begin
-      --  A differential frame occurs only in a hierarchical process, after DHP and a non-differential
-      --  frame (T.81 Annex J, B.3). This encoder writes no differential progressive frame after the
-      --  progressive one (its own decoder cannot yet read such a continuation), so it refuses the request.
-      if Differential then
-         return Results.Failure (Errors.Unsupported_Feature);
-      end if;
-
       Needed := Image_Blocks.Required_Block_Count (Input.Descriptor);
       if Needed > Block_Count (Positive'Last) then
          return Results.Failure (Errors.Output_Limit_Exceeded);
@@ -3259,122 +3313,138 @@ package body Jpeglib.Internal.Baseline_Encoder is
             return Outcome;
          end if;
 
-         Outcome :=
-           Encode_Progressive_Component_Scan_With_Header
-             (Output,
-              DC_Definition,
-              Component => 1,
-              Blocks => Gray_Blocks,
-              Restart => Restart,
-              DC_Scan => True,
-              Refinement => False,
-              Al => (if Refine then 2 else 0));
-         if not Results.Succeeded (Outcome) then
-            return Outcome;
-         end if;
-
-         Outcome :=
-           Encode_Progressive_Component_Scan_With_Header
-             (Output,
-              DC_Definition,
-              Component => 2,
-              Blocks => Alpha_Blocks,
-              Restart => Restart,
-              DC_Scan => True,
-              Refinement => False,
-              Al => (if Refine then 2 else 0));
-         if not Results.Succeeded (Outcome) then
-            return Outcome;
-         end if;
-
-         Outcome :=
-           Encode_Progressive_Component_Scan_With_Header
-             (Output,
-              AC_Definition,
-              Component => 1,
-              Blocks => Gray_Blocks,
-              Restart => Restart,
-              DC_Scan => False,
-              Refinement => False,
-              Al => (if Refine then 2 else 0));
-         if not Results.Succeeded (Outcome) then
-            return Outcome;
-         end if;
-
-         Outcome :=
-           Encode_Progressive_Component_Scan_With_Header
-             (Output,
-              AC_Definition,
-              Component => 2,
-              Blocks => Alpha_Blocks,
-              Restart => Restart,
-              DC_Scan => False,
-              Refinement => False,
-              Al => (if Refine then 2 else 0));
-         if not Results.Succeeded (Outcome) then
-            return Outcome;
-         end if;
-
-         if Refine then
-            for Refinement_Al in reverse Successive_Approximation_Value range 0 .. 1 loop
+         --  T.81 J.1: with Differential, a differential progressive frame (SOF6) follows the first frame
+         --  and codes the difference from its reconstruction with the same progression; every coefficient
+         --  of it is zero, so it leaves the image unchanged (J.2.1), and its DC coefficients are coded
+         --  without prediction (J.1.2, J.2.3.1).
+         for Frame_Number in 1 .. (if Differential then 2 else 1) loop
+            if Frame_Number = 2 then
                Outcome :=
-                 Encode_Progressive_Component_Scan_With_Header
-                   (Output,
-                    DC_Definition,
-                    Component => 1,
-                    Blocks => Gray_Blocks,
-                    Restart => Restart,
-                    DC_Scan => True,
-                    Refinement => True,
-                    Al => Refinement_Al);
+                 Write_DCT_SOF_Gray_Alpha
+                   (Output, Marker => Markers.SOF6, Width => Input.Descriptor.Width, Height => Input.Descriptor.Height);
                if not Results.Succeeded (Outcome) then
                   return Outcome;
                end if;
+               Gray_Blocks := [others => [others => 0]];
+               Alpha_Blocks := [others => [others => 0]];
+            end if;
 
-               Outcome :=
-                 Encode_Progressive_Component_Scan_With_Header
-                   (Output,
-                    DC_Definition,
-                    Component => 2,
-                    Blocks => Alpha_Blocks,
-                    Restart => Restart,
-                    DC_Scan => True,
-                    Refinement => True,
-                    Al => Refinement_Al);
-               if not Results.Succeeded (Outcome) then
-                  return Outcome;
-               end if;
+            Outcome :=
+              Encode_Progressive_Component_Scan_With_Header
+                (Output,
+                 DC_Definition,
+                 Component => 1,
+                 Blocks => Gray_Blocks,
+                 Restart => Restart,
+                 DC_Scan => True,
+                 Refinement => False,
+                 Al => (if Refine then 2 else 0));
+            if not Results.Succeeded (Outcome) then
+               return Outcome;
+            end if;
 
-               Outcome :=
-                 Encode_Progressive_Component_Scan_With_Header
-                   (Output,
-                    AC_Definition,
-                    Component => 1,
-                    Blocks => Gray_Blocks,
-                    Restart => Restart,
-                    DC_Scan => False,
-                    Refinement => True,
-                    Al => Refinement_Al);
-               if not Results.Succeeded (Outcome) then
-                  return Outcome;
-               end if;
+            Outcome :=
+              Encode_Progressive_Component_Scan_With_Header
+                (Output,
+                 DC_Definition,
+                 Component => 2,
+                 Blocks => Alpha_Blocks,
+                 Restart => Restart,
+                 DC_Scan => True,
+                 Refinement => False,
+                 Al => (if Refine then 2 else 0));
+            if not Results.Succeeded (Outcome) then
+               return Outcome;
+            end if;
 
-               Outcome :=
-                 Encode_Progressive_Component_Scan_With_Header
-                   (Output,
-                    AC_Definition,
-                    Component => 2,
-                    Blocks => Alpha_Blocks,
-                    Restart => Restart,
-                    DC_Scan => False,
-                    Refinement => True,
-                    Al => Refinement_Al);
-               if not Results.Succeeded (Outcome) then
-                  return Outcome;
-               end if;
-            end loop;
-         end if;
+            Outcome :=
+              Encode_Progressive_Component_Scan_With_Header
+                (Output,
+                 AC_Definition,
+                 Component => 1,
+                 Blocks => Gray_Blocks,
+                 Restart => Restart,
+                 DC_Scan => False,
+                 Refinement => False,
+                 Al => (if Refine then 2 else 0));
+            if not Results.Succeeded (Outcome) then
+               return Outcome;
+            end if;
 
+            Outcome :=
+              Encode_Progressive_Component_Scan_With_Header
+                (Output,
+                 AC_Definition,
+                 Component => 2,
+                 Blocks => Alpha_Blocks,
+                 Restart => Restart,
+                 DC_Scan => False,
+                 Refinement => False,
+                 Al => (if Refine then 2 else 0));
+            if not Results.Succeeded (Outcome) then
+               return Outcome;
+            end if;
+
+            if Refine then
+               for Refinement_Al in reverse Successive_Approximation_Value range 0 .. 1 loop
+                  Outcome :=
+                    Encode_Progressive_Component_Scan_With_Header
+                      (Output,
+                       DC_Definition,
+                       Component => 1,
+                       Blocks => Gray_Blocks,
+                       Restart => Restart,
+                       DC_Scan => True,
+                       Refinement => True,
+                       Al => Refinement_Al);
+                  if not Results.Succeeded (Outcome) then
+                     return Outcome;
+                  end if;
+
+                  Outcome :=
+                    Encode_Progressive_Component_Scan_With_Header
+                      (Output,
+                       DC_Definition,
+                       Component => 2,
+                       Blocks => Alpha_Blocks,
+                       Restart => Restart,
+                       DC_Scan => True,
+                       Refinement => True,
+                       Al => Refinement_Al);
+                  if not Results.Succeeded (Outcome) then
+                     return Outcome;
+                  end if;
+
+                  Outcome :=
+                    Encode_Progressive_Component_Scan_With_Header
+                      (Output,
+                       AC_Definition,
+                       Component => 1,
+                       Blocks => Gray_Blocks,
+                       Restart => Restart,
+                       DC_Scan => False,
+                       Refinement => True,
+                       Al => Refinement_Al);
+                  if not Results.Succeeded (Outcome) then
+                     return Outcome;
+                  end if;
+
+                  Outcome :=
+                    Encode_Progressive_Component_Scan_With_Header
+                      (Output,
+                       AC_Definition,
+                       Component => 2,
+                       Blocks => Alpha_Blocks,
+                       Restart => Restart,
+                       DC_Scan => False,
+                       Refinement => True,
+                       Al => Refinement_Al);
+                  if not Results.Succeeded (Outcome) then
+                     return Outcome;
+                  end if;
+               end loop;
+            end if;
+         end loop;
       end;
 
       return Writers.Write_Marker (Output, Markers.EOI);
@@ -3398,13 +3468,6 @@ package body Jpeglib.Internal.Baseline_Encoder is
       Needed : Block_Count;
       Outcome : Results.Result;
    begin
-      --  A differential frame occurs only in a hierarchical process, after DHP and a non-differential
-      --  frame (T.81 Annex J, B.3). This encoder writes no differential progressive frame after the
-      --  progressive one (its own decoder cannot yet read such a continuation), so it refuses the request.
-      if Differential then
-         return Results.Failure (Errors.Unsupported_Feature);
-      end if;
-
       Needed := Image_Blocks.Required_Block_Count (Input.Descriptor);
       if Needed > Block_Count (Positive'Last) then
          return Results.Failure (Errors.Output_Limit_Exceeded);
@@ -3430,16 +3493,35 @@ package body Jpeglib.Internal.Baseline_Encoder is
             return Outcome;
          end if;
 
-         Outcome :=
-           Encode_Arithmetic_Progressive_Fast_Preview_Blocks
-             (Output,
-              Blocks,
-              Restart,
-              Refine,
-              Refinement_Bitplanes => 2);
-         if not Results.Succeeded (Outcome) then
-            return Outcome;
-         end if;
+         --  T.81 J.1: with Differential, a differential progressive frame (SOF14) follows the first frame
+         --  and codes the difference from its reconstruction with the same progression; every coefficient
+         --  of it is zero, so it leaves the image unchanged (J.2.1), and its DC coefficients are coded
+         --  without prediction (J.1.2, J.2.3.1).
+         for Frame_Number in 1 .. (if Differential then 2 else 1) loop
+            if Frame_Number = 2 then
+               Outcome :=
+                 Write_DCT_SOF_Grayscale
+                   (Output,
+                    Marker => Markers.SOF14,
+                    Width => Input.Descriptor.Width,
+                    Height => Input.Descriptor.Height);
+               if not Results.Succeeded (Outcome) then
+                  return Outcome;
+               end if;
+               Blocks := [others => [others => 0]];
+            end if;
+
+            Outcome :=
+              Encode_Arithmetic_Progressive_Fast_Preview_Blocks
+                (Output,
+                 Blocks,
+                 Restart,
+                 Refine,
+                 Refinement_Bitplanes => 2);
+            if not Results.Succeeded (Outcome) then
+               return Outcome;
+            end if;
+         end loop;
       end;
 
       return Writers.Write_Marker (Output, Markers.EOI);
@@ -3464,13 +3546,6 @@ package body Jpeglib.Internal.Baseline_Encoder is
       Samples_Needed : Byte_Count;
       Outcome : Results.Result;
    begin
-      --  A differential frame occurs only in a hierarchical process, after DHP and a non-differential
-      --  frame (T.81 Annex J, B.3). This encoder writes no differential progressive frame after the
-      --  progressive one (its own decoder cannot yet read such a continuation), so it refuses the request.
-      if Differential then
-         return Results.Failure (Errors.Unsupported_Feature);
-      end if;
-
       Needed := Image_Blocks.Required_Block_Count (Input.Descriptor);
       if Needed > Block_Count (Positive'Last) then
          return Results.Failure (Errors.Output_Limit_Exceeded);
@@ -3530,12 +3605,32 @@ package body Jpeglib.Internal.Baseline_Encoder is
             return Outcome;
          end if;
 
-         Outcome :=
-           Encode_Arithmetic_Progressive_Gray_Alpha_Blocks
-             (Output, Gray_Blocks, Alpha_Blocks, Restart, Refine);
-         if not Results.Succeeded (Outcome) then
-            return Outcome;
-         end if;
+         --  T.81 J.1: with Differential, a differential progressive frame (SOF14) follows the first frame
+         --  and codes the difference from its reconstruction with the same progression; every coefficient
+         --  of it is zero, so it leaves the image unchanged (J.2.1), and its DC coefficients are coded
+         --  without prediction (J.1.2, J.2.3.1).
+         for Frame_Number in 1 .. (if Differential then 2 else 1) loop
+            if Frame_Number = 2 then
+               Outcome :=
+                 Write_DCT_SOF_Gray_Alpha
+                   (Output,
+                    Marker => Markers.SOF14,
+                    Width => Input.Descriptor.Width,
+                    Height => Input.Descriptor.Height);
+               if not Results.Succeeded (Outcome) then
+                  return Outcome;
+               end if;
+               Gray_Blocks := [others => [others => 0]];
+               Alpha_Blocks := [others => [others => 0]];
+            end if;
+
+            Outcome :=
+              Encode_Arithmetic_Progressive_Gray_Alpha_Blocks
+                (Output, Gray_Blocks, Alpha_Blocks, Restart, Refine);
+            if not Results.Succeeded (Outcome) then
+               return Outcome;
+            end if;
+         end loop;
       end;
 
       return Writers.Write_Marker (Output, Markers.EOI);
@@ -3729,7 +3824,7 @@ package body Jpeglib.Internal.Baseline_Encoder is
                Luma_AC_Definition,
                Chroma_DC_Definition,
                Chroma_AC_Definition,
-               Zero_Residual_Frame => Hierarchical and then not Differential);
+               Zero_Residual_Frame => Hierarchical or else Differential);
          end if;
 
          Outcome :=
@@ -4070,13 +4165,6 @@ package body Jpeglib.Internal.Baseline_Encoder is
         Block_Count (Positive (Natural (Padded_Width) / 8)) * Block_Count (Positive (Natural (Padded_Height) / 8));
       Outcome : Results.Result;
    begin
-      --  A differential frame occurs only in a hierarchical process, after DHP and a non-differential
-      --  frame (T.81 Annex J, B.3). This encoder writes no differential progressive frame after the
-      --  progressive one (its own decoder cannot yet read such a continuation), so it refuses the request.
-      if Differential then
-         return Results.Failure (Errors.Unsupported_Feature);
-      end if;
-
       if Huffman.Symbol_Total (DC_Definition) = 0 or else Huffman.Symbol_Total (AC_Definition) = 0 then
          return Results.Failure (Errors.Internal_Invariant_Failed);
       elsif not Fits_Positive_Range (Full_Count)
@@ -4177,54 +4265,73 @@ package body Jpeglib.Internal.Baseline_Encoder is
             return Outcome;
          end if;
 
-         Outcome :=
-           Encode_Progressive_Component_Blocks
-             (Output,
-              DC_Definition,
-              AC_Definition,
-              Component_Identifier (Character'Pos ('C')),
-              C_Blocks,
-              Restart,
-              Refine);
-         if not Results.Succeeded (Outcome) then
-            return Outcome;
-         end if;
-         Outcome :=
-           Encode_Progressive_Component_Blocks
-             (Output,
-              DC_Definition,
-              AC_Definition,
-              Component_Identifier (Character'Pos ('M')),
-              M_Blocks,
-              Restart,
-              Refine);
-         if not Results.Succeeded (Outcome) then
-            return Outcome;
-         end if;
-         Outcome :=
-           Encode_Progressive_Component_Blocks
-             (Output,
-              DC_Definition,
-              AC_Definition,
-              Component_Identifier (Character'Pos ('Y')),
-              Y_Blocks,
-              Restart,
-              Refine);
-         if not Results.Succeeded (Outcome) then
-            return Outcome;
-         end if;
-         Outcome :=
-           Encode_Progressive_Component_Blocks
-             (Output,
-              DC_Definition,
-              AC_Definition,
-              Component_Identifier (Character'Pos ('K')),
-              K_Blocks,
-              Restart,
-              Refine);
-         if not Results.Succeeded (Outcome) then
-            return Outcome;
-         end if;
+         --  T.81 J.1: with Differential, a differential progressive frame (SOF6) follows the first frame
+         --  and codes the difference from its reconstruction with the same progression; every coefficient
+         --  of it is zero, so it leaves the image unchanged (J.2.1), and its DC coefficients are coded
+         --  without prediction (J.1.2, J.2.3.1).
+         for Frame_Number in 1 .. (if Differential then 2 else 1) loop
+            if Frame_Number = 2 then
+               Outcome :=
+                 Write_DCT_SOF_CMYK
+                   (Output, Marker => Markers.SOF6, Width => Input.Descriptor.Width, Height => Input.Descriptor.Height);
+               if not Results.Succeeded (Outcome) then
+                  return Outcome;
+               end if;
+               C_Blocks := [others => [others => 0]];
+               M_Blocks := [others => [others => 0]];
+               Y_Blocks := [others => [others => 0]];
+               K_Blocks := [others => [others => 0]];
+            end if;
+
+            Outcome :=
+              Encode_Progressive_Component_Blocks
+                (Output,
+                 DC_Definition,
+                 AC_Definition,
+                 Component_Identifier (Character'Pos ('C')),
+                 C_Blocks,
+                 Restart,
+                 Refine);
+            if not Results.Succeeded (Outcome) then
+               return Outcome;
+            end if;
+            Outcome :=
+              Encode_Progressive_Component_Blocks
+                (Output,
+                 DC_Definition,
+                 AC_Definition,
+                 Component_Identifier (Character'Pos ('M')),
+                 M_Blocks,
+                 Restart,
+                 Refine);
+            if not Results.Succeeded (Outcome) then
+               return Outcome;
+            end if;
+            Outcome :=
+              Encode_Progressive_Component_Blocks
+                (Output,
+                 DC_Definition,
+                 AC_Definition,
+                 Component_Identifier (Character'Pos ('Y')),
+                 Y_Blocks,
+                 Restart,
+                 Refine);
+            if not Results.Succeeded (Outcome) then
+               return Outcome;
+            end if;
+            Outcome :=
+              Encode_Progressive_Component_Blocks
+                (Output,
+                 DC_Definition,
+                 AC_Definition,
+                 Component_Identifier (Character'Pos ('K')),
+                 K_Blocks,
+                 Restart,
+                 Refine);
+            if not Results.Succeeded (Outcome) then
+               return Outcome;
+            end if;
+         end loop;
       end;
 
       return Writers.Write_Marker (Output, Markers.EOI);
@@ -4283,13 +4390,6 @@ package body Jpeglib.Internal.Baseline_Encoder is
       Chroma_Block_Total : constant Block_Count := Block_Count (Chroma_Block_Columns) * Block_Count (Chroma_Block_Rows);
       Outcome : Results.Result;
    begin
-      --  A differential frame occurs only in a hierarchical process, after DHP and a non-differential
-      --  frame (T.81 Annex J, B.3). This encoder writes no differential progressive frame after the
-      --  progressive one (its own decoder cannot yet read such a continuation), so it refuses the request.
-      if Differential then
-         return Results.Failure (Errors.Unsupported_Feature);
-      end if;
-
       if Huffman.Symbol_Total (Luma_DC_Definition) = 0
         or else Huffman.Symbol_Total (Luma_AC_Definition) = 0
         or else Huffman.Symbol_Total (Chroma_DC_Definition) = 0
@@ -4458,30 +4558,76 @@ package body Jpeglib.Internal.Baseline_Encoder is
             return Outcome;
          end if;
 
-         Outcome :=
-           Encode_Progressive_YCbCr_Blocks
-             (Output,
-              Luma_DC_Definition,
-              Luma_AC_Definition,
-              Chroma_DC_Definition,
-              Chroma_AC_Definition,
-              Y_Blocks,
-              Cb_Blocks,
-              Cr_Blocks,
-              Y_Block_Columns,
-              Chroma_Block_Columns,
-              Y_Component_Block_Columns,
-              Y_Component_Block_Rows,
-              Chroma_Component_Block_Columns,
-              Chroma_Component_Block_Rows,
-              MCU_Columns_N,
-              MCU_Rows_N,
-              Layout,
-              Restart,
-              Refine);
-         if not Results.Succeeded (Outcome) then
-            return Outcome;
-         end if;
+         --  T.81 J.1: with Differential, a differential progressive frame (SOF6) follows the first frame
+         --  and codes the difference from its reconstruction with the same progression; every coefficient
+         --  of it is zero, so it leaves the image unchanged (J.2.1), and its DC coefficients are coded
+         --  without prediction (J.1.2, J.2.3.1).
+         for Frame_Number in 1 .. (if Differential then 2 else 1) loop
+            if Frame_Number = 2 then
+               if Optimize_Huffman then
+                  --  Optimized tables need not code the zero frame's symbols; the standard ones do
+                  --  (DC category 0, EOB). Tables may be redefined before a frame (T.81 B.2.4, B.3).
+                  Luma_DC_Definition := Huffman.Standard_Luminance_DC;
+                  Luma_AC_Definition := Huffman.Standard_Luminance_AC;
+                  Chroma_DC_Definition := Huffman.Standard_Chrominance_DC;
+                  Chroma_AC_Definition := Huffman.Standard_Chrominance_AC;
+                  for Table in Positive range 1 .. 4 loop
+                     Outcome :=
+                       Writers.Write_DHT
+                         (Output,
+                          (if Table mod 2 = 1 then Huffman.DC else Huffman.AC),
+                          (if Table <= 2 then 0 else 1),
+                          (case Table is
+                             when 1 => Luma_DC_Definition,
+                             when 2 => Luma_AC_Definition,
+                             when 3 => Chroma_DC_Definition,
+                             when others => Chroma_AC_Definition));
+                     if not Results.Succeeded (Outcome) then
+                        return Outcome;
+                     end if;
+                  end loop;
+               end if;
+               Outcome :=
+                 Write_DCT_SOF_YCbCr
+                    (Output,
+                     Marker => Markers.SOF6,
+                     Width => Input.Descriptor.Width,
+                     Height => Input.Descriptor.Height,
+                     Luma_Horizontal_Sampling => Layout.Chroma_Horizontal_Factor,
+                     Luma_Vertical_Sampling => Layout.Chroma_Vertical_Factor);
+               if not Results.Succeeded (Outcome) then
+                  return Outcome;
+               end if;
+               Y_Blocks := [others => [others => 0]];
+               Cb_Blocks := [others => [others => 0]];
+               Cr_Blocks := [others => [others => 0]];
+            end if;
+
+            Outcome :=
+              Encode_Progressive_YCbCr_Blocks
+                (Output,
+                 Luma_DC_Definition,
+                 Luma_AC_Definition,
+                 Chroma_DC_Definition,
+                 Chroma_AC_Definition,
+                 Y_Blocks,
+                 Cb_Blocks,
+                 Cr_Blocks,
+                 Y_Block_Columns,
+                 Chroma_Block_Columns,
+                 Y_Component_Block_Columns,
+                 Y_Component_Block_Rows,
+                 Chroma_Component_Block_Columns,
+                 Chroma_Component_Block_Rows,
+                 MCU_Columns_N,
+                 MCU_Rows_N,
+                 Layout,
+                 Restart,
+                 Refine);
+            if not Results.Succeeded (Outcome) then
+               return Outcome;
+            end if;
+         end loop;
       end;
 
       return Writers.Write_Marker (Output, Markers.EOI);

@@ -44,6 +44,8 @@ package Jpeglib.Internal.Decoder is
    --  @field Has_Adobe_APP14_Transform Whether an Adobe APP14 segment was read.
    --  @field Adobe_APP14_Transform Its transform flag (0 none, 1 YCbCr, 2 YCCK).
    --  @field Hierarchical Whether a DHP marker was read.
+   --  @field DHP_Frame The DHP segment, parsed as a frame header (T.81 B.3.2): the components, size and
+   --  sampling factors of the completed hierarchical image; meaningful when Hierarchical.
    --  @field Retained_Metadata_Summaries The number of entries of Metadata_Summaries in use.
    --  @field Metadata_Summaries Summaries of the metadata segments the policy retains, in file order; segments
    --  beyond Max_Header_Summaries get none.
@@ -71,6 +73,7 @@ package Jpeglib.Internal.Decoder is
       Has_Adobe_APP14_Transform : Boolean := False;
       Adobe_APP14_Transform : Natural range 0 .. 255 := 0;
       Hierarchical : Boolean := False;
+      DHP_Frame : Frames.Frame;
       Retained_Metadata_Summaries : Natural range 0 .. Metadata.Max_Header_Summaries := 0;
       Metadata_Summaries : Metadata.Segment_Summary_Array := [others => (others => <>)];
       Saw_SOS : Boolean := False;
@@ -96,20 +99,38 @@ package Jpeglib.Internal.Decoder is
       Metadata_Buffer : Streams.Byte_Array_Access := null;
       Decode_Limits : Limits.Limit_Set := Limits.Default_Limits) return Header_Result;
 
+   --  The frame that describes the decoded image: for a hierarchical image whose DHP segment gives a
+   --  height, the first frame with the DHP segment's size, which the last frame must have (T.81 B.3.2:
+   --  the DHP segment "defines the image components, size, and sampling factors for the completed
+   --  hierarchical sequence of frames"); otherwise the first frame itself.
+   --  @param Header A header from Read_Header.
+   --  @return The frame of the image's size, with the first frame's process, precision, components and
+   --  limits.
+   function Image_Frame (Header : Header_Result) return Frames.Frame;
+
    --  The coefficients decoded, or the reason decoding stopped.
    --  @field Outcome Success, or the first failure.
    --  @field Header The header state after the last scan header read.
    --  @field Blocks_Decoded The blocks decoded: distinct blocks for a sequential frame, block decodes over
    --  all scans for a progressive one.
-   --  @field Ending_Marker The first marker after the last scan's entropy-coded data (such as EOI); 0 on
+   --  @field Ending_Marker The marker that ended the frame, after the tables and DNL segment that follow its
+   --  last scan: EOI or, in a hierarchical image, the next frame's SOF or the EXP segment before it; 0 on
    --  failure.
    --  @field Ending_Source The source offset of that marker.
+   --  @field DNL_Seen Whether a DNL segment followed a scan of the frame.
+   --  @field Frame_Quantization_State The quantization tables as at the frame's last scan header, those that
+   --  dequantize the frame: T.81 B.2.2, Tqi, the table "shall have been installed in this destination by the
+   --  time the decoder is ready to decode the scan(s) containing component Ci" and not changed "until all
+   --  scans containing Ci have been completed"; a DQT segment after the last scan, before the next frame of
+   --  a hierarchical image, is in Header only.
    type Coefficient_Result is record
       Outcome : Results.Result := Results.Success;
       Header : Header_Result;
       Blocks_Decoded : Block_Count := 0;
       Ending_Marker : Marker_Code := 0;
       Ending_Source : Source_Offset := 0;
+      DNL_Seen : Boolean := False;
+      Frame_Quantization_State : Quantization.Quantization_State;
    end record;
 
    --  Reads the header, then decodes a sequential Huffman-coded frame as the next function does.

@@ -154,6 +154,11 @@ sampling, color, metadata, recovery, then public orchestration.
   coefficient, raw component, and image decode now reconstruct predictor-coded
   samples through the lossless path, including 12-bit grayscale SOF7/SOF15
   coverage.
+  Hierarchical streams are reconstructed in the sample domain (T.81 Annex J,
+  invariant IMAGE-009B): any number of differential frames of one or more
+  sequential, progressive or lossless scans, EXP upsampling with the J.1.1.2
+  filter, differences added modulo 2^16, lossless differences without
+  prediction (Ss = 0) times 2^Pt. The coverage history follows.
   Covered DHP-marked hierarchical JPEG streams are now reconstructed through
   public coefficient, raw component, and image decode while preserving
   hierarchical header reporting, including single-frame hierarchical streams

@@ -17,10 +17,14 @@ with Jpeglib.Streams;
 --
 --  A differential frame occurs only in a hierarchical process, after DHP and a non-differential frame
 --  (T.81 Annex J, B.3). So Differential implies Hierarchical: the first frame is always
---  non-differential, a hierarchical sequential or lossless stream ends with a same-geometry
---  differential frame of zero residuals, and a progressive function given Differential fails with
---  Unsupported_Feature before anything is written. DHP has the frame-header syntax (B.3.2). Writing starts before all
---  scans are coded, so after a failure Output may hold a partial stream; nothing is rolled back.
+--  non-differential, and a hierarchical sequential or lossless stream ends with a same-geometry
+--  differential frame of zero residuals. A progressive function given Differential writes after the
+--  progressive frame a same-geometry differential progressive frame (SOF6 or SOF14, J.1) with the same
+--  progression and every coefficient zero; a Hierarchical progressive stream without Differential has
+--  the one progressive frame. Before that frame a Huffman function with optimized tables codes the zero
+--  frame's symbols too (DC category 0, EOB), or writes the Annex K tables again. DHP has the
+--  frame-header syntax (B.3.2). Writing starts before all scans are coded, so after a failure Output
+--  may hold a partial stream; nothing is rolled back.
 --
 --  DCT functions quantize with the T.81 Annex K tables scaled by an IJG quality (one table for gray and
 --  CMYK components, a second, chrominance, table for Cb and Cr). Huffman coding uses the Annex K tables
@@ -360,8 +364,8 @@ package Jpeglib.Internal.Baseline_Encoder is
    --  @param Quality The IJG quality, 1 .. 100, scaling the Annex K luminance table used and written in DQT.
    --  @param Refine True codes the first scans with point transform 2 and adds DC and AC refinement scans
    --  for bits 1 and 0; False codes the two first scans at full precision.
-   --  @param Differential True fails with Unsupported_Feature before anything is written: no
-   --  differential progressive frame is written after the progressive one (see the package description).
+   --  @param Differential True writes DHP and, after the progressive frame, a differential progressive
+   --  frame of zero coefficients with the same progression (see the package description).
    --  @param Hierarchical True writes a DHP segment before the frame; no further frame is written.
    --  @param Encoded_Metadata Segments written in order right after SOI and the application header; each
    --  payload must be non-null.
@@ -388,8 +392,8 @@ package Jpeglib.Internal.Baseline_Encoder is
    --  and written in DQT.
    --  @param Refine True codes the first scans with a point transform and adds successive approximation
    --  refinement scans; False codes the first scans at full precision.
-   --  @param Differential True fails with Unsupported_Feature before anything is written: no
-   --  differential progressive frame is written after the progressive one (see the package description).
+   --  @param Differential True writes DHP and, after the progressive frame, a differential progressive
+   --  frame of zero coefficients with the same progression (see the package description).
    --  @param Hierarchical True writes a DHP segment before the frame; no further frame is written.
    --  @param Encoded_Metadata Segments written in order right after SOI and the application header; each
    --  payload must be non-null.
@@ -479,8 +483,8 @@ package Jpeglib.Internal.Baseline_Encoder is
    --  tables used and written in DQT.
    --  @param Refine True codes the first scans with a point transform and adds successive approximation
    --  refinement scans; False codes the first scans at full precision.
-   --  @param Differential True fails with Unsupported_Feature before anything is written: no
-   --  differential progressive frame is written after the progressive one (see the package description).
+   --  @param Differential True writes DHP and, after the progressive frame, a differential progressive
+   --  frame of zero coefficients with the same progression (see the package description).
    --  @param Hierarchical True writes a DHP segment before the frame; no further frame is written.
    --  @param Encoded_Metadata Segments written in order right after SOI and the application header; each
    --  payload must be non-null.
@@ -509,8 +513,8 @@ package Jpeglib.Internal.Baseline_Encoder is
    --  @param Quality The IJG quality, 1 .. 100, scaling the Annex K luminance table used and written in DQT.
    --  @param Refine True codes each component's first scans with point transform 2 and adds DC and AC
    --  refinement scans for bits 1 and 0; False codes the first scans at full precision.
-   --  @param Differential True fails with Unsupported_Feature before anything is written: no
-   --  differential progressive frame is written after the progressive one (see the package description).
+   --  @param Differential True writes DHP and, after the progressive frame, a differential progressive
+   --  frame of zero coefficients with the same progression (see the package description).
    --  @param Hierarchical True writes a DHP segment before the frame; no further frame is written.
    --  @param YCCK True writes the Adobe APP14 segment with transform 2 (the samples are YCCK); False with
    --  transform 0 (CMYK). The samples themselves are not converted.
@@ -757,8 +761,8 @@ package Jpeglib.Internal.Baseline_Encoder is
    --  for bits 1 and 0; False codes the two first scans at full precision.
    --  @param Optimize_Huffman True to replace the Annex K luminance tables with tables built from the
    --  symbols the progressive scans code, refinement scans included.
-   --  @param Differential True fails with Unsupported_Feature before anything is written: no
-   --  differential progressive frame is written after the progressive one (see the package description).
+   --  @param Differential True writes DHP and, after the progressive frame, a differential progressive
+   --  frame of zero coefficients with the same progression (see the package description).
    --  @param Hierarchical True writes a DHP segment before the frame; no further frame is written.
    --  @param Encoded_Metadata Segments written in order right after SOI and the application header; each
    --  payload must be non-null.
@@ -788,8 +792,8 @@ package Jpeglib.Internal.Baseline_Encoder is
    --  and written in DQT.
    --  @param Refine True codes the first scans with point transform 2 and adds the refinement scans; False
    --  codes the first scans at full precision.
-   --  @param Differential True fails with Unsupported_Feature before anything is written: no
-   --  differential progressive frame is written after the progressive one (see the package description).
+   --  @param Differential True writes DHP and, after the progressive frame, a differential progressive
+   --  frame of zero coefficients with the same progression (see the package description).
    --  @param Hierarchical True writes a DHP segment before the frame; no further frame is written.
    --  @param Encoded_Metadata Segments written in order right after SOI and the application header; each
    --  payload must be non-null.
@@ -881,8 +885,8 @@ package Jpeglib.Internal.Baseline_Encoder is
    --  refinement scans for bits 1 and 0; False codes the first scans at full precision.
    --  @param Optimize_Huffman True to replace the four Annex K tables with tables built from the symbols
    --  the progressive scans code, refinement scans included.
-   --  @param Differential True fails with Unsupported_Feature before anything is written: no
-   --  differential progressive frame is written after the progressive one (see the package description).
+   --  @param Differential True writes DHP and, after the progressive frame, a differential progressive
+   --  frame of zero coefficients with the same progression (see the package description).
    --  @param Hierarchical True writes a DHP segment before the frame; no further frame is written.
    --  @param Encoded_Metadata Segments written in order right after SOI and the application header; each
    --  payload must be non-null.
@@ -912,8 +916,8 @@ package Jpeglib.Internal.Baseline_Encoder is
    --  @param Quality The IJG quality, 1 .. 100, scaling the Annex K luminance table used and written in DQT.
    --  @param Refine True codes each component's first scans with point transform 2 and adds DC and AC
    --  refinement scans for bits 1 and 0; False codes the first scans at full precision.
-   --  @param Differential True fails with Unsupported_Feature before anything is written: no
-   --  differential progressive frame is written after the progressive one (see the package description).
+   --  @param Differential True writes DHP and, after the progressive frame, a differential progressive
+   --  frame of zero coefficients with the same progression (see the package description).
    --  @param Hierarchical True writes a DHP segment before the frame; no further frame is written.
    --  @param YCCK True writes the Adobe APP14 segment with transform 2 (the samples are YCCK); False with
    --  transform 0 (CMYK). The samples themselves are not converted.

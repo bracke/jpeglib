@@ -283,6 +283,49 @@ package body Jpeglib.Internal.Frames is
       Item.Scans_Seen := From.Scans_Seen;
    end Inherit_Limits;
 
+   function Same_Components (Left : Frame; Right : Frame) return Boolean is
+   begin
+      if Left.Component_Total /= Right.Component_Total then
+         return False;
+      end if;
+      for Index in Component_Index range 1 .. Component_Index (Left.Component_Total) loop
+         if Left.Component_Items (Index).Identifier /= Right.Component_Items (Index).Identifier
+           or else Left.Component_Items (Index).Horizontal_Sampling
+                   /= Right.Component_Items (Index).Horizontal_Sampling
+           or else Left.Component_Items (Index).Vertical_Sampling /= Right.Component_Items (Index).Vertical_Sampling
+         then
+            return False;
+         end if;
+      end loop;
+      return True;
+   end Same_Components;
+
+   function Check_Limits (Item : Frame) return Results.Result is
+     (if Results.Succeeded (Item.Outcome) then Within_Limits (Item) else Item.Outcome);
+
+   function Resized
+     (Item : Frame;
+      Width : Image_Width;
+      Height : Image_Height) return Frame
+   is
+      Result_Frame : Frame := Item;
+   begin
+      if not Results.Succeeded (Item.Outcome) then
+         return Result_Frame;
+      end if;
+
+      Result_Frame.Image_W := Width;
+      Result_Frame.Image_H := Height;
+      Result_Frame.Image_H_Defined := True;
+      Derive_Height_Geometry (Result_Frame);
+      Result_Frame.Outcome := Within_Limits (Result_Frame);
+      return Result_Frame;
+   exception
+      when Constraint_Error =>
+         Result_Frame.Outcome := Results.Failure (Errors.Internal_Invariant_Failed);
+         return Result_Frame;
+   end Resized;
+
    procedure Count_Scan (Item : in out Frame; Outcome : out Results.Result) is
    begin
       if Item.Scans_Seen >= Natural (Item.Max_Scans) then

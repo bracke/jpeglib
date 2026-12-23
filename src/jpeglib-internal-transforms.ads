@@ -21,6 +21,9 @@ package Jpeglib.Internal.Transforms is
    type Sample_Value_Block is array (Coefficient_Index) of Sample_Value;
    --  A block of 8-bit samples in natural order.
    type Sample_Block is array (Coefficient_Index) of Byte;
+   --  A block of two's complement differences in natural order, as the inverse DCT of a differential
+   --  frame gives them (T.81 J.2.3.1).
+   type Difference_Block is array (Coefficient_Index) of Interfaces.Integer_64;
 
    --  Multiplies each coefficient by its quantization table entry.
    --  @param Block The quantized coefficients.
@@ -124,6 +127,24 @@ package Jpeglib.Internal.Transforms is
    function Reconstruct_Block_Values
      (Block : Dequantized_Block;
       Precision : Sample_Precision := 8) return Sample_Value_Block;
+   --  Full inverse DCT of a block of a differential frame: "the IDCT of the differential output is
+   --  calculated without the level shift" (T.81 J.2.3.1), and without clamping.
+   --  @param Block The dequantized coefficients.
+   --  @param Precision The frame's sample precision; it selects the intermediate scaling, as for
+   --  Reconstruct_Block_Values.
+   --  @return The differences, rounded to integers.
+   function Reconstruct_Difference
+     (Block : Dequantized_Block;
+      Precision : Sample_Precision := 8) return Difference_Block;
+
+   --  A native-precision sample as an 8-bit output sample, as Reconstruct_Block gives it.
+   --  @param Value The sample, in 0 .. 2 ** Precision - 1.
+   --  @param Precision The frame's sample precision.
+   --  @return Value above 8 bits scaled to 0 .. 255, rounded; values above 2 ** Precision - 1 give 255.
+   function To_Output_Byte
+     (Value : Sample_Value;
+      Precision : Sample_Precision := 8) return Byte;
+
    --  Inverse DCT of a block whose AC coefficients are all zero, at native precision.
    --  @param Block The dequantized coefficients; only the DC term is used.
    --  @param Precision The frame's sample precision.

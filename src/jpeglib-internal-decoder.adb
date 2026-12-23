@@ -669,6 +669,48 @@ package body Jpeglib.Internal.Decoder is
       return Skip_Outcome;
    end Record_Metadata_Segment;
 
+   function Image_Frame (Header : Header_Result) return Frames.Frame is
+     (if Header.Hierarchical
+        and then Frames.Height_Defined (Header.DHP_Frame)
+        and then Frames.Height_Defined (Header.Frame)
+        and then Results.Succeeded (Frames.Status (Header.Frame))
+      then Frames.Resized (Header.Frame, Frames.Width (Header.DHP_Frame), Frames.Height (Header.DHP_Frame))
+      else Header.Frame);
+
+   --  Whether the first frame of an image may be the one Header holds. A differential frame occurs only in
+   --  the hierarchical mode, after a non-differential frame (T.81 B.3: "The differential frames ... shall
+   --  follow the initial non-differential frame"). In the hierarchical mode the frame has the components
+   --  and sampling factors of the DHP segment, which "defines the image components, size, and sampling
+   --  factors for the completed hierarchical sequence of frames" (B.3.2), its precision, and no more
+   --  samples per line or lines (B.3).
+   function First_Frame_Allowed
+     (Header : Header_Result;
+      Marker : Markers.Marker_Result) return Results.Result
+   is
+      Invalid : constant Results.Result :=
+        Results.Failure
+          (Errors.Make
+             (Errors.Frame_Invalid_Definition,
+              (Source => Marker.Source, Marker => Marker.Marker, others => <>)));
+   begin
+      if Frames.Mode (Header.Frame) in Differential_Sequential_DCT | Differential_Progressive_DCT
+                                     | Differential_Lossless
+      then
+         return Invalid;
+      elsif not Header.Hierarchical then
+         return Results.Success;
+      elsif Frames.Precision (Header.Frame) /= Frames.Precision (Header.DHP_Frame)
+        or else not Frames.Same_Components (Header.Frame, Header.DHP_Frame)
+        or else Frames.Width (Header.Frame) > Frames.Width (Header.DHP_Frame)
+        or else (Frames.Height_Defined (Header.DHP_Frame)
+                 and then Frames.Height_Defined (Header.Frame)
+                 and then Frames.Height (Header.Frame) > Frames.Height (Header.DHP_Frame))
+      then
+         return Invalid;
+      end if;
+      return Results.Success;
+   end First_Frame_Allowed;
+
    function Read_Header
      (Input : not null access Streams.Source'Class;
       Metadata_Policy : Metadata.Metadata_Policy := Metadata.Parse_Known_Without_Retention;
@@ -748,8 +790,47 @@ package body Jpeglib.Internal.Decoder is
                end if;
             end;
          elsif Marker.Marker = Markers.DHP then
+            --  T.81 B.3.2: "The DHP segment shall precede the first frame; a single DHP segment shall
+            --  occur in the compressed image data." Its syntax is the frame header's, with every
+            --  quantization table selector zero.
+            if Have_Frame or else Result.Hierarchical then
+               Result.Outcome := Unexpected (Marker.Marker, Marker.Source);
+               return Result;
+            end if;
+
             Result.Hierarchical := True;
-            Result.Outcome := Skip_Length_Bearing (Input, Marker.Marker, Marker.Source);
+            declare
+               Segment : Segments.Segment_Reader := Segments.Open (Input, Marker.Marker, Marker.Source);
+            begin
+               Result.Outcome := Segments.Status (Segment);
+               if Results.Succeeded (Result.Outcome) then
+                  Result.DHP_Frame := Frames.Parse_SOF (Segment, Lossless);
+                  Result.Outcome := Frames.Status (Result.DHP_Frame);
+               end if;
+               if Results.Succeeded (Result.Outcome) then
+                  for Index in Component_Index range 1 .. Component_Index (Frames.Components (Result.DHP_Frame))
+                  loop
+                     if Frames.Component (Result.DHP_Frame, Index).Quantization_Table /= 0 then
+                        Result.Outcome :=
+                          Results.Failure
+                            (Errors.Make
+                               (Errors.Frame_Invalid_Definition,
+                                (Source => Marker.Source, Marker => Marker.Marker, Frame_Component => Index,
+                                 others => <>)));
+                     end if;
+                  end loop;
+               end if;
+               if Results.Succeeded (Result.Outcome) then
+                  Result.Outcome :=
+                    Frames.Limit
+                      (Result.DHP_Frame, Decode_Limits.Max_Pixels, Decode_Limits.Max_MCUs,
+                       Decode_Limits.Max_Width, Decode_Limits.Max_Height, Decode_Limits.Max_Scans);
+               end if;
+            end;
+         elsif Marker.Marker = Markers.EXP then
+            --  T.81 B.3.3: EXP comes only before a differential frame, never before the first frame.
+            Result.Outcome := Unexpected (Marker.Marker, Marker.Source);
+            return Result;
          elsif Marker.Marker = Markers.DNL
            or else Markers.Is_Reserved (Marker.Marker)
          then
@@ -825,6 +906,9 @@ package body Jpeglib.Internal.Decoder is
                                     others => <>)));
                         end if;
                      end;
+                  end if;
+                  if Results.Succeeded (Result.Outcome) then
+                     Result.Outcome := First_Frame_Allowed (Result, Marker);
                   end if;
                   Have_Frame := Results.Succeeded (Result.Outcome);
                   if Have_Frame then
@@ -940,7 +1024,7 @@ package body Jpeglib.Internal.Decoder is
       Input : not null access Streams.Source'Class;
       Blocks : in out Coefficients.Block_Array) return Coefficient_Result
    is
-      Result : Coefficient_Result;
+      Result : Coefficient_Result := (Frame_Quantization_State => Header.Quantization_State, others => <>);
       Current_Header : Header_Result := Header;
       Entropy : aliased Bit_Streams.Entropy_Reader (Input);
       Scan : Coefficients.Scan_Result;
@@ -1014,17 +1098,23 @@ package body Jpeglib.Internal.Decoder is
                return Marker.Outcome;
             elsif Marker.Marker = Markers.EOI then
                Current_Header.Saw_SOS := False;
+               Pending := Marker;
                return Results.Success;
-            elsif Markers.Is_Frame (Marker.Marker)
+            elsif (Markers.Is_Frame (Marker.Marker) or else Marker.Marker = Markers.EXP)
               and then Current_Header.Hierarchical
               and then All_Frame_Components_Seen
             then
+               --  The next frame of a hierarchical image, or the EXP segment before it (T.81 B.3.3), ends
+               --  this frame; it is reported as the ending marker, after the tables read before it.
                Current_Header.Saw_SOS := False;
+               Pending := Marker;
                return Results.Success;
             elsif Markers.Is_Restart (Marker.Marker)
               or else Marker.Marker = Markers.SOI
               or else Markers.Is_Frame (Marker.Marker)
+              or else Marker.Marker = Markers.EXP
             then
+               --  EXP occurs only before a differential frame of a hierarchical image (T.81 B.3.3).
                return Unexpected (Marker.Marker, Marker.Source);
             elsif Marker.Marker = Markers.TEM then
                null;
@@ -1095,9 +1185,13 @@ package body Jpeglib.Internal.Decoder is
                      end if;
                   end if;
                   Current_Header.Saw_SOS := Results.Succeeded (Outcome);
+                  if Current_Header.Saw_SOS then
+                     Result.Frame_Quantization_State := Current_Header.Quantization_State;
+                  end if;
                   return Outcome;
                end;
             elsif Marker.Marker = Markers.DNL then
+               Result.DNL_Seen := True;
                declare
                   Outcome : constant Results.Result := Parse_DNL (Input, Marker.Source, Current_Header.Frame);
                begin
@@ -1225,7 +1319,7 @@ package body Jpeglib.Internal.Decoder is
       Input : not null access Streams.Source'Class;
       Blocks : in out Coefficients.Block_Array) return Coefficient_Result
    is
-      Result : Coefficient_Result;
+      Result : Coefficient_Result := (Frame_Quantization_State => Header.Quantization_State, others => <>);
       Current_Header : Header_Result := Header;
       Entropy : aliased Bit_Streams.Entropy_Reader (Input);
       Scan : Coefficients.Scan_Result;
@@ -1300,17 +1394,23 @@ package body Jpeglib.Internal.Decoder is
                return Marker.Outcome;
             elsif Marker.Marker = Markers.EOI then
                Current_Header.Saw_SOS := False;
+               Pending := Marker;
                return Results.Success;
-            elsif Markers.Is_Frame (Marker.Marker)
+            elsif (Markers.Is_Frame (Marker.Marker) or else Marker.Marker = Markers.EXP)
               and then Current_Header.Hierarchical
               and then All_Frame_Components_Seen
             then
+               --  The next frame of a hierarchical image, or the EXP segment before it (T.81 B.3.3), ends
+               --  this frame; it is reported as the ending marker, after the tables read before it.
                Current_Header.Saw_SOS := False;
+               Pending := Marker;
                return Results.Success;
             elsif Markers.Is_Restart (Marker.Marker)
               or else Marker.Marker = Markers.SOI
               or else Markers.Is_Frame (Marker.Marker)
+              or else Marker.Marker = Markers.EXP
             then
+               --  EXP occurs only before a differential frame of a hierarchical image (T.81 B.3.3).
                return Unexpected (Marker.Marker, Marker.Source);
             elsif Marker.Marker = Markers.TEM then
                null;
@@ -1357,9 +1457,13 @@ package body Jpeglib.Internal.Decoder is
                      end if;
                   end if;
                   Current_Header.Saw_SOS := Results.Succeeded (Outcome);
+                  if Current_Header.Saw_SOS then
+                     Result.Frame_Quantization_State := Current_Header.Quantization_State;
+                  end if;
                   return Outcome;
                end;
             elsif Marker.Marker = Markers.DNL then
+               Result.DNL_Seen := True;
                declare
                   Outcome : constant Results.Result := Parse_DNL (Input, Marker.Source, Current_Header.Frame);
                begin
@@ -1503,7 +1607,7 @@ package body Jpeglib.Internal.Decoder is
       Input : not null access Streams.Source'Class;
       Blocks : in out Coefficients.Block_Array) return Coefficient_Result
    is
-      Result : Coefficient_Result;
+      Result : Coefficient_Result := (Frame_Quantization_State => Header.Quantization_State, others => <>);
       Current_Header : Header_Result := Header;
       Entropy : aliased Bit_Streams.Entropy_Reader (Input);
       Scan : Coefficients.Scan_Result;
@@ -1522,11 +1626,21 @@ package body Jpeglib.Internal.Decoder is
                return Marker.Outcome;
             elsif Marker.Marker = Markers.EOI then
                Current_Header.Saw_SOS := False;
+               Pending := Marker;
+               return Results.Success;
+            elsif (Markers.Is_Frame (Marker.Marker) or else Marker.Marker = Markers.EXP)
+              and then Current_Header.Hierarchical
+            then
+               --  The next frame of a hierarchical image, or the EXP segment before it (T.81 B.3.3).
+               Current_Header.Saw_SOS := False;
+               Pending := Marker;
                return Results.Success;
             elsif Markers.Is_Restart (Marker.Marker)
               or else Marker.Marker = Markers.SOI
               or else Markers.Is_Frame (Marker.Marker)
+              or else Marker.Marker = Markers.EXP
             then
+               --  EXP occurs only before a differential frame of a hierarchical image (T.81 B.3.3).
                return Unexpected (Marker.Marker, Marker.Source);
             elsif Marker.Marker = Markers.TEM then
                null;
@@ -1597,9 +1711,13 @@ package body Jpeglib.Internal.Decoder is
                      end if;
                   end if;
                   Current_Header.Saw_SOS := Results.Succeeded (Outcome);
+                  if Current_Header.Saw_SOS then
+                     Result.Frame_Quantization_State := Current_Header.Quantization_State;
+                  end if;
                   return Outcome;
                end;
             elsif Marker.Marker = Markers.DNL then
+               Result.DNL_Seen := True;
                declare
                   Outcome : constant Results.Result := Parse_DNL (Input, Marker.Source, Current_Header.Frame);
                begin
@@ -1712,7 +1830,8 @@ package body Jpeglib.Internal.Decoder is
 
          Pending := Bit_Streams.Take_Pending_Marker (Entropy);
          exit when Pending.Marker = Markers.EOI
-           or else (Current_Header.Hierarchical and then Markers.Is_Frame (Pending.Marker));
+           or else (Current_Header.Hierarchical
+                    and then (Markers.Is_Frame (Pending.Marker) or else Pending.Marker = Markers.EXP));
 
          Result.Outcome := Read_Following_Scan (Pending);
          if not Results.Succeeded (Result.Outcome) then

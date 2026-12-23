@@ -386,14 +386,17 @@ package Jpeglib.Internal.Writers is
    --  @param Predictor The predictor selection Ss, 1 .. 7 (T.81 Table H.1).
    --  @param Point_Transform The point transform Pt (Al), below the frame's 8-bit precision.
    --  @param DC_Table The component's entropy table slot (Td); Ta is 0.
+   --  @param Differential True for the scan of a differential (SOF7, SOF15) frame, whose Predictor shall
+   --  be 0 (T.81 J.1.3.2: "The prediction selection parameter in the scan header shall be set to zero").
    --  @return Success; Scan_Invalid_Definition, before writing anything, when Predictor is not in 1 .. 7
-   --  or Point_Transform exceeds 7; otherwise the destination's error, or Output_Limit_Exceeded on a
-   --  short write.
+   --  (not 0 when Differential) or Point_Transform exceeds 7; otherwise the destination's error, or
+   --  Output_Limit_Exceeded on a short write.
    function Write_SOS_Lossless_Grayscale
      (Output : in out Streams.Destination'Class;
       Predictor : Spectral_Selection_Index := 1;
       Point_Transform : Successive_Approximation_Value := 0;
-      DC_Table : Huffman_Table_Index := 0) return Results.Result;
+      DC_Table : Huffman_Table_Index := 0;
+      Differential : Boolean := False) return Results.Result;
 
    --  Writes a lossless interleaved scan header for components 1 and 2: Ss = Predictor, Se = 0, Ah = 0,
    --  Al = Point_Transform.
@@ -401,14 +404,17 @@ package Jpeglib.Internal.Writers is
    --  @param Predictor The predictor selection Ss, 1 .. 7 (T.81 Table H.1).
    --  @param Point_Transform The point transform Pt (Al), below the frame's 8-bit precision.
    --  @param DC_Table The entropy table slot (Td) of both components; Ta is 0.
+   --  @param Differential True for the scan of a differential (SOF7, SOF15) frame, whose Predictor shall
+   --  be 0 (T.81 J.1.3.2).
    --  @return Success; Scan_Invalid_Definition, before writing anything, when Predictor is not in 1 .. 7
-   --  or Point_Transform exceeds 7; otherwise the destination's error, or Output_Limit_Exceeded on a
-   --  short write.
+   --  (not 0 when Differential) or Point_Transform exceeds 7; otherwise the destination's error, or
+   --  Output_Limit_Exceeded on a short write.
    function Write_SOS_Lossless_Gray_Alpha
      (Output : in out Streams.Destination'Class;
       Predictor : Spectral_Selection_Index := 1;
       Point_Transform : Successive_Approximation_Value := 0;
-      DC_Table : Huffman_Table_Index := 0) return Results.Result;
+      DC_Table : Huffman_Table_Index := 0;
+      Differential : Boolean := False) return Results.Result;
 
    --  Writes a lossless interleaved scan header for components 'R', 'G', 'B': Ss = Predictor, Se = 0,
    --  Ah = 0, Al = Point_Transform.
@@ -416,14 +422,17 @@ package Jpeglib.Internal.Writers is
    --  @param Predictor The predictor selection Ss, 1 .. 7 (T.81 Table H.1).
    --  @param Point_Transform The point transform Pt (Al), below the frame's 8-bit precision.
    --  @param DC_Table The entropy table slot (Td) of all three components; Ta is 0.
+   --  @param Differential True for the scan of a differential (SOF7, SOF15) frame, whose Predictor shall
+   --  be 0 (T.81 J.1.3.2).
    --  @return Success; Scan_Invalid_Definition, before writing anything, when Predictor is not in 1 .. 7
-   --  or Point_Transform exceeds 7; otherwise the destination's error, or Output_Limit_Exceeded on a
-   --  short write.
+   --  (not 0 when Differential) or Point_Transform exceeds 7; otherwise the destination's error, or
+   --  Output_Limit_Exceeded on a short write.
    function Write_SOS_Lossless_RGB
      (Output : in out Streams.Destination'Class;
       Predictor : Spectral_Selection_Index := 1;
       Point_Transform : Successive_Approximation_Value := 0;
-      DC_Table : Huffman_Table_Index := 0) return Results.Result;
+      DC_Table : Huffman_Table_Index := 0;
+      Differential : Boolean := False) return Results.Result;
 
    --  Writes a lossless interleaved scan header for components 'C', 'M', 'Y', 'K': Ss = Predictor, Se = 0,
    --  Ah = 0, Al = Point_Transform.
@@ -431,14 +440,17 @@ package Jpeglib.Internal.Writers is
    --  @param Predictor The predictor selection Ss, 1 .. 7 (T.81 Table H.1).
    --  @param Point_Transform The point transform Pt (Al), below the frame's 8-bit precision.
    --  @param DC_Table The entropy table slot (Td) of all four components; Ta is 0.
+   --  @param Differential True for the scan of a differential (SOF7, SOF15) frame, whose Predictor shall
+   --  be 0 (T.81 J.1.3.2).
    --  @return Success; Scan_Invalid_Definition, before writing anything, when Predictor is not in 1 .. 7
-   --  or Point_Transform exceeds 7; otherwise the destination's error, or Output_Limit_Exceeded on a
-   --  short write.
+   --  (not 0 when Differential) or Point_Transform exceeds 7; otherwise the destination's error, or
+   --  Output_Limit_Exceeded on a short write.
    function Write_SOS_Lossless_CMYK
      (Output : in out Streams.Destination'Class;
       Predictor : Spectral_Selection_Index := 1;
       Point_Transform : Successive_Approximation_Value := 0;
-      DC_Table : Huffman_Table_Index := 0) return Results.Result;
+      DC_Table : Huffman_Table_Index := 0;
+      Differential : Boolean := False) return Results.Result;
 
    --  Writes a progressive scan header for component 1 alone.
    --  @param Output The destination the segment is appended to.

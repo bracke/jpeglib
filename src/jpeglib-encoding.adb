@@ -305,14 +305,13 @@ package body Jpeglib.Encoding is
         | Hierarchical_Differential_Lossless_Huffman | Hierarchical_Arithmetic_Differential_Lossless);
 
    --  A differential frame occurs only in a hierarchical process after DHP and a non-differential frame
-   --  (T.81 Annex J, B.3). The encoder writes a differential frame of zero residuals after sequential
-   --  and lossless frames only, so a differential mode with a progressive script is not supported.
+   --  (T.81 Annex J, B.3). A differential mode writes a differential frame of zero residuals of the first
+   --  frame's process: sequential (SOF5, SOF13), progressive with the same script (SOF6, SOF14, J.1) or
+   --  lossless (SOF7, SOF15).
    function Supports_Current_Image_Slice
      (Input : Images.Image_View;
       Encode_Options : Options) return Boolean
    is
-     (not (Is_Differential_DCT_Mode (Encode_Options.Mode) and then Encode_Options.Progressive /= No_Progressive)
-      and then
      (case Encode_Options.Mode is
         when Sequential_DCT
            | Differential_Sequential_DCT
@@ -354,7 +353,7 @@ package body Jpeglib.Encoding is
            or else Input.Descriptor.Format = Images.Gray_Alpha_16
            or else Is_RGB_Family (Input.Descriptor.Format)
            or else Is_CMYK_Family (Input.Descriptor.Format))
-          and then Encode_Options.Progressive = No_Progressive));
+          and then Encode_Options.Progressive = No_Progressive);
 
    function Metadata_Supported (Marker : Marker_Code) return Boolean is
      (Internal.Markers.Is_APP (Marker) or else Marker = Internal.Markers.COM);
@@ -439,12 +438,6 @@ package body Jpeglib.Encoding is
          end if;
       elsif Bytes_Per_Pixel_Target < 0.80 then
          Resolved.Quality := Positive'Min (Resolved.Quality, 72);
-      end if;
-
-      --  A differential mode writes no progressive frame (T.81 Annex J; see Supports_Current_Image_Slice),
-      --  so a size target never switches it to a progressive script.
-      if Is_Differential_DCT_Mode (Encode_Options.Mode) then
-         Resolved.Progressive := Encode_Options.Progressive;
       end if;
 
       return Resolved;

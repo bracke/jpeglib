@@ -97,6 +97,28 @@ package Jpeglib.Internal.Frames is
    --  @param Item The new frame.
    --  @param From The frame before it.
    procedure Inherit_Limits (Item : in out Frame; From : Frame);
+   --  Whether two frames have the same components, in the same order, with the same identifiers and
+   --  sampling factors (the quantization table selectors may differ).
+   --  @param Left A frame.
+   --  @param Right Another frame.
+   --  @return True when the component counts, identifiers and sampling factors agree.
+   function Same_Components (Left : Frame; Right : Frame) return Boolean;
+   --  The frame against the limits Limit set or Inherit_Limits gave it.
+   --  @param Item The frame.
+   --  @return The frame's own failure; Pixel_Count_Exceeded when its width, height, pixels or MCUs exceed
+   --  a limit; Success otherwise (also while the height is not defined, after the width is checked).
+   function Check_Limits (Item : Frame) return Results.Result;
+   --  The frame with another size: the same process, precision, components, sampling factors, table
+   --  selectors, limits and scan count, and the geometry derived from Width and Height.
+   --  @param Item The frame.
+   --  @param Width The number of samples per line.
+   --  @param Height The number of lines.
+   --  @return The resized frame; its Status is Item's failure, or Pixel_Count_Exceeded when the new size
+   --  exceeds Item's limits.
+   function Resized
+     (Item : Frame;
+      Width : Image_Width;
+      Height : Image_Height) return Frame;
    --  Counts one more scan of the image against the Max_Scans limit Limit set.
    --  @param Item The frame the scan belongs to.
    --  @param Outcome Success, or Metadata_Limit_Exceeded with the scan count as its detail.
