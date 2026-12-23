@@ -2,6 +2,60 @@
 
 ## 0.1.0-dev
 
+- Encoder headers now conform to T.81. DHP carries the frame-header
+  syntax (B.3.2). Differential modes produce hierarchical streams: DHP, a
+  non-differential frame, then a zero-residual differential frame (Annex
+  J); a differential mode with a progressive script, including the Photo
+  and Small_File presets, is refused with `Unsupported_Feature`, and the
+  decoded header reports the first frame's mode. JFIF APP0 is written only
+  for grey and YCbCr; RGB and CMYK get an Adobe APP14 with transform 0,
+  YCCK transform 2, right after SOI, and grey+alpha no application segment.
+  12-bit streams may carry 16-bit DQT tables (B.2.4.1). `Library_Policy`
+  states the scan and frame rules once and the SOS and frame writers check
+  them before writing (`Scan_Invalid_Definition`; `Frame_Invalid_Definition`
+  for a DCT precision other than 8 or 12). `Jpeglib.Coefficients.Encoding`
+  bounds its stream by `Max_Output_Bytes`, applies the metadata limits,
+  rejects coefficients outside the F.1.2 categories of the precision with
+  `Coefficient_Invalid_Encoding`, reports a wrong block count with
+  `Frame_Invalid_Definition` (was `Output_Limit_Exceeded`) and checks YCbCr
+  block grids against Width and Height (A.2.4). Eight unused internal frame
+  writers were removed.
+- DCT entropy coding fixed. Optimized Huffman tables reset DC prediction at
+  every restart interval, cover progressive refinement scans
+  (`Optimize_Huffman` was ignored with refinement, including in
+  `Photo_Preset`) and the zero-residual frame of hierarchical encodes, and
+  never assign the all-ones code, which libjpeg rejected. Grey+alpha scans
+  keep one DC predictor per component and count restart intervals in MCUs.
+  Progressive YCbCr coefficient encoding no longer codes MCU padding blocks
+  in non-interleaved scans, which corrupted images whose size is not a
+  multiple of the MCU. AC refinement scans check their table; arithmetic
+  scans use the conditioning declared for their table and check
+  coefficient ranges before writing; AC category 16 is rejected instead of
+  being coded as ZRL; Gray_8 sequential encoding honours
+  `Optimize_Huffman`; `Fill_CMYK_Planes` reports the samples of all four
+  planes.
+- Lossless JPEG now follows T.81 Annex H. Restarts reset the prediction as
+  at the start of the scan, and a restart interval must be a whole number
+  of MCU rows (`Restart_Invalid_State` otherwise, when encoding and
+  decoding). Predictors 5, 6 and 7 halve by arithmetic right shift;
+  differences are taken modulo 2**16; decoded samples are multiplied by
+  2**Pt, and Pt >= P is rejected. Arithmetic lossless coding uses the
+  two-dimensional Da/Db model with one statistics area per table; files
+  written by earlier versions were not conformant and do not decode with
+  this one. Separate scans of sampled components are read in raster order,
+  and padding samples of interleaved scans are decoded and dropped. Huffman
+  lossless output matches ffmpeg. The lossless CMYK scan writers no longer
+  take the unused YCCK flag.
+- The decoder infers the colour model in the order of IJG libjpeg 9: for
+  three components, identifiers 1, 2, 3 are YCbCr and 'R', 'G', 'B' are
+  RGB; otherwise a JFIF APP0 means YCbCr, an Adobe APP14 means RGB for
+  transform 0 and YCbCr for any other, and YCbCr is assumed without either.
+  Four components are YCCK under an Adobe APP14 with a nonzero transform
+  and CMYK otherwise. Files with other component identifiers used to report
+  Unknown and decode without colour conversion; only two-component and
+  wider-than-four frames remain Unknown. The lossless sample count behind
+  `Image_Info.Coefficient_Blocks` reports an overflow or an undefined
+  height as a failure instead of a count of zero.
 - Fixed: decoding into `Gray_8` or `Gray_Alpha_16` from colour data wrote
   the red channel; it now writes the luminance (T.871 Y; a YCbCr source
   writes its own Y, grey stays exact).
