@@ -76,13 +76,31 @@ package Jpeglib.Internal.Frames is
    --  Frame_Invalid_Definition when another height is already defined;
    --  Pixel_Count_Exceeded over a limit; or the frame's own failure.
    function Define_Height (Item : in out Frame; Height : Image_Height) return Results.Result;
-   --  Limit: the pixels and MCUs the frame may hold, checked now and again whenever a height given later --
-   --  by a DNL marker or a caller's output -- is defined.
+   --  Limit: the width, height, pixels and MCUs the frame may hold, checked now and again whenever a height
+   --  given later -- by a DNL marker or a caller's output -- is defined, and the scans Count_Scan admits.
    --  @param Item Frame, parsed.
    --  @param Max_Pixels Most pixels.
    --  @param Max_MCUs Most MCUs.
-   --  @return Success, or Pixel_Count_Exceeded with the pixels or MCUs as its detail.
-   function Limit (Item : in out Frame; Max_Pixels : Pixel_Count; Max_MCUs : MCU_Count) return Results.Result;
+   --  @param Max_Width Most samples per line.
+   --  @param Max_Height Most lines.
+   --  @param Max_Scans Most scans, counted by Count_Scan.
+   --  @return Success, or Pixel_Count_Exceeded with the width, height, pixels or MCUs as its detail.
+   function Limit
+     (Item : in out Frame;
+      Max_Pixels : Pixel_Count;
+      Max_MCUs : MCU_Count;
+      Max_Width : Image_Width := Image_Width'Last;
+      Max_Height : Image_Height := Image_Height'Last;
+      Max_Scans : Scan_Number := Scan_Number'Last) return Results.Result;
+   --  Gives a frame parsed later in the same image (a hierarchical frame) the limits and the scan count of
+   --  the frame before it, so Max_Scans counts every scan of the image.
+   --  @param Item The new frame.
+   --  @param From The frame before it.
+   procedure Inherit_Limits (Item : in out Frame; From : Frame);
+   --  Counts one more scan of the image against the Max_Scans limit Limit set.
+   --  @param Item The frame the scan belongs to.
+   --  @param Outcome Success, or Metadata_Limit_Exceeded with the scan count as its detail.
+   procedure Count_Scan (Item : in out Frame; Outcome : out Results.Result);
    --  The sample precision (P).
    --  @param Item The frame.
    --  @return Bits per sample.
@@ -156,6 +174,10 @@ private
    --  @field Component_Items The components, 1 .. Component_Total in use.
    --  @field Max_Pixels The pixel limit Limit set; unlimited before.
    --  @field Max_MCUs The MCU limit Limit set; unlimited before.
+   --  @field Max_Width_Limit The width limit Limit set; unlimited before.
+   --  @field Max_Height_Limit The height limit Limit set; unlimited before.
+   --  @field Max_Scans The scan limit Limit set; unlimited before.
+   --  @field Scans_Seen The scans Count_Scan counted, including those of earlier frames of the image.
    type Frame is record
       Outcome : Results.Result := Results.Success;
       Frame_Mode_Value : Frame_Mode := Unsupported_Frame;
@@ -171,5 +193,9 @@ private
       Component_Items : Component_Array := [others => (others => <>)];
       Max_Pixels : Pixel_Count := Pixel_Count'Last;
       Max_MCUs : MCU_Count := MCU_Count'Last;
+      Max_Width_Limit : Image_Width := Image_Width'Last;
+      Max_Height_Limit : Image_Height := Image_Height'Last;
+      Max_Scans : Scan_Number := Scan_Number'Last;
+      Scans_Seen : Natural := 0;
    end record;
 end Jpeglib.Internal.Frames;

@@ -806,7 +806,9 @@ package body Jpeglib.Internal.Decoder is
                      --  marker gives later is held to the same limits when it is defined.
                      declare
                         Limited_Outcome : constant Results.Result :=
-                          Frames.Limit (Result.Frame, Decode_Limits.Max_Pixels, Decode_Limits.Max_MCUs);
+                          Frames.Limit
+                            (Result.Frame, Decode_Limits.Max_Pixels, Decode_Limits.Max_MCUs,
+                             Decode_Limits.Max_Width, Decode_Limits.Max_Height, Decode_Limits.Max_Scans);
                      begin
                         if not Results.Succeeded (Limited_Outcome) then
                            Result.Outcome :=
@@ -855,6 +857,9 @@ package body Jpeglib.Internal.Decoder is
                        Progressive => Frames.Mode (Result.Frame) in Progressive_DCT | Differential_Progressive_DCT,
                        Lossless => Frames.Mode (Result.Frame) in Lossless | Differential_Lossless);
                   Result.Outcome := Scans.Status (Result.Scan);
+                  if Results.Succeeded (Result.Outcome) then
+                     Frames.Count_Scan (Result.Frame, Result.Outcome);
+                  end if;
                end if;
             end;
 
@@ -1081,6 +1086,9 @@ package body Jpeglib.Internal.Decoder is
                           Segment,
                           Progressive => False);
                      Outcome := Scans.Status (Current_Header.Scan);
+                     if Results.Succeeded (Outcome) then
+                        Frames.Count_Scan (Current_Header.Frame, Outcome);
+                     end if;
                   end if;
                   Current_Header.Saw_SOS := Results.Succeeded (Outcome);
                   return Outcome;
@@ -1340,6 +1348,9 @@ package body Jpeglib.Internal.Decoder is
                           Segment,
                           Progressive => False);
                      Outcome := Scans.Status (Current_Header.Scan);
+                     if Results.Succeeded (Outcome) then
+                        Frames.Count_Scan (Current_Header.Frame, Outcome);
+                     end if;
                   end if;
                   Current_Header.Saw_SOS := Results.Succeeded (Outcome);
                   return Outcome;
@@ -1577,6 +1588,9 @@ package body Jpeglib.Internal.Decoder is
                           Segment,
                           Progressive => True);
                      Outcome := Scans.Status (Current_Header.Scan);
+                     if Results.Succeeded (Outcome) then
+                        Frames.Count_Scan (Current_Header.Frame, Outcome);
+                     end if;
                   end if;
                   Current_Header.Saw_SOS := Results.Succeeded (Outcome);
                   return Outcome;

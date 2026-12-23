@@ -91,7 +91,6 @@ package Jpeglib.Decoding is
       Least_Significant_Byte_First);
 
    --  Decoding options, fixed by Initialize.
-   --  @field Strictness Accepted for compatibility; the decoder currently applies the same rules in every mode.
    --  @field Metadata How APPn and COM segments are handled: parsed, retained in Metadata_Buffer or streamed.
    --  @field Selected_Metadata The metadata kinds retained under Metadata.Preserve_Selected.
    --  @field Metadata_Callback The procedure that receives metadata under Metadata.Stream_To_Callback.
@@ -109,8 +108,8 @@ package Jpeglib.Decoding is
    --  @field IDCT_Scaling The size Decode_Image decodes at.
    --  @field Upsampling The upsampling of subsampled components in Decode_Image. Raw
    --  component and coefficient decode are not upsampled.
-   --  @field Output_Format Not read by the decoder: Decode_Image writes the format of the output view's
-   --  descriptor.
+   --  @field Output_Format The pixel format Decode_Image writes; the output view's descriptor must have this
+   --  format, else Decode_Image fails with Invalid_State.
    --  @field Alpha_Fill The value Decode_Image writes to the alpha byte of formats that have one.
    --  @field Raw_Output_Precision Requested raw output precision when Raw_Precision does not preserve
    --  the source precision. Precision 8 uses one byte per raw sample; wider
@@ -126,7 +125,6 @@ package Jpeglib.Decoding is
    --  decoder is Cancelled, and the output's contents are unspecified. It
    --  runs on the decoding task and must not call this decoder.
    type Options is record
-      Strictness : Strictness_Mode := Strict;
       Metadata : Jpeglib.Metadata.Metadata_Policy := Jpeglib.Metadata.Parse_Known_Without_Retention;
       Selected_Metadata : Jpeglib.Metadata.Kind_Set := [others => False];
       Metadata_Callback : Jpeglib.Metadata.Callback_Access := null;
@@ -306,7 +304,8 @@ package Jpeglib.Decoding is
       Source_Precision : Sample_Precision) return Boolean;
 
    --  Read a packed raw sample, returning Output_Limit_Exceeded instead of
-   --  raising or indexing invalid caller storage.
+   --  raising or indexing invalid caller storage, and Invalid_State for a stored
+   --  value above 4095.
    --  @param View The raw component view.
    --  @param Row Row index, 0 first.
    --  @param Column Column index, 0 first.
@@ -320,7 +319,8 @@ package Jpeglib.Decoding is
       Output_Precision : Sample_Precision;
       Byte_Order : Raw_Sample_Byte_Order := Most_Significant_Byte_First) return Raw_Sample_Result;
    --  Read a packed raw sample, returning Output_Limit_Exceeded instead of
-   --  raising or indexing invalid caller storage.
+   --  raising or indexing invalid caller storage, and Invalid_State for a stored
+   --  value above 4095.
    --  @param View The raw component view.
    --  @param Row Row index, 0 first.
    --  @param Column Column index, 0 first.
@@ -334,8 +334,8 @@ package Jpeglib.Decoding is
       Decode_Options : Options;
       Source_Precision : Sample_Precision) return Raw_Sample_Result;
 
-   --  Read a packed raw sample from a valid view. Invalid positions return zero;
-   --  callers that need an error should use Try_Raw_Sample_At.
+   --  Read a packed raw sample from a valid view. Invalid positions, and stored values above 4095 (which
+   --  no decode writes), return zero; callers that need an error should use Try_Raw_Sample_At.
    --  @param View The raw component view.
    --  @param Row Row index, 0 first.
    --  @param Column Column index, 0 first.
@@ -348,8 +348,8 @@ package Jpeglib.Decoding is
       Column : Natural;
       Output_Precision : Sample_Precision;
       Byte_Order : Raw_Sample_Byte_Order := Most_Significant_Byte_First) return Raw_Sample_Value;
-   --  Read a packed raw sample from a valid view. Invalid positions return zero;
-   --  callers that need an error should use Try_Raw_Sample_At.
+   --  Read a packed raw sample from a valid view. Invalid positions, and stored values above 4095 (which
+   --  no decode writes), return zero; callers that need an error should use Try_Raw_Sample_At.
    --  @param View The raw component view.
    --  @param Row Row index, 0 first.
    --  @param Column Column index, 0 first.

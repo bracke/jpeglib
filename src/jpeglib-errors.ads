@@ -63,26 +63,6 @@ package Jpeglib.Errors is
       Operation_Cancelled,
       Internal_Invariant_Failed);
 
-   --  The kind of a non-fatal warning.
-   --  @enum Generic_Warning A warning of no more specific kind.
-   --  @enum Compatibility_Issue The input deviates from the standard but was accepted.
-   --  @enum Recovery_Applied The decoder recovered from damaged input.
-   --  @enum Data_Loss Part of the image could not be decoded.
-   --  @enum Warnings_Suppressed Further warnings were dropped.
-   type Warning_Code is
-     (Generic_Warning,
-      Compatibility_Issue,
-      Recovery_Applied,
-      Data_Loss,
-      Warnings_Suppressed);
-
-   --  How serious a warning is.
-   --  @enum Informational No effect on the output.
-   --  @enum Compatibility Non-standard input accepted.
-   --  @enum Recovery Damaged input repaired or skipped.
-   --  @enum Data_Loss Some output is missing or wrong.
-   type Warning_Severity is (Informational, Compatibility, Recovery, Data_Loss);
-
    --  Where a diagnostic was detected; components that do not apply keep their defaults.
    --  @field Source Byte offset in the source.
    --  @field Destination Byte offset in the destination.
@@ -95,8 +75,6 @@ package Jpeglib.Errors is
    --  @field Block Block index.
    --  @field Coefficient Coefficient index in zig-zag order.
    --  @field Detail A code-specific value, such as the offending symbol, count or limit.
-   --  @field Underlying_Code An underlying code from a lower layer; meaningful when Has_Underlying_Code.
-   --  @field Has_Underlying_Code Whether Underlying_Code is set.
    type Diagnostic_Context is record
       Source : Source_Offset := 0;
       Destination : Destination_Offset := 0;
@@ -109,8 +87,6 @@ package Jpeglib.Errors is
       Block : Block_Index := 0;
       Coefficient : Coefficient_Index := 0;
       Detail : Long_Long_Integer := 0;
-      Underlying_Code : Long_Long_Integer := 0;
-      Has_Underlying_Code : Boolean := False;
    end record;
 
    --  An error: its code, identifier and context; the default is success.
@@ -120,18 +96,6 @@ package Jpeglib.Errors is
    type Error is record
       Code : Error_Code := No_Error;
       Identifier : Identifiers.Bounded_String := Identifiers.To_Bounded_String ("jpeg.ok");
-      Context : Diagnostic_Context;
-   end record;
-
-   --  A non-fatal warning.
-   --  @field Code The warning code.
-   --  @field Identifier The stable dotted identifier.
-   --  @field Severity How serious the warning is.
-   --  @field Context Where the warning was detected.
-   type Warning is record
-      Code : Warning_Code := Generic_Warning;
-      Identifier : Identifiers.Bounded_String := Identifiers.To_Bounded_String ("jpeg.warning");
-      Severity : Warning_Severity := Informational;
       Context : Diagnostic_Context;
    end record;
 

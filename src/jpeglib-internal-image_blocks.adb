@@ -250,7 +250,7 @@ package body Jpeglib.Internal.Image_Blocks is
          Offset := Offset + Written;
       end loop;
 
-      return (Outcome => Results.Success, Samples_Written => Samples_Needed);
+      return (Outcome => Results.Success, Samples_Written => Samples_Needed * 3);
    exception
       when Constraint_Error =>
          return (Outcome => Results.Failure (Errors.Internal_Invariant_Failed), Samples_Written => 0);

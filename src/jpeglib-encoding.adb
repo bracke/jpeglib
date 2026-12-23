@@ -1469,7 +1469,7 @@ package body Jpeglib.Encoding is
       case Object.Current_State is
          when Completed =>
             return Results.Success;
-         when Image_Defined | Accepting_Input | Writing_Scans =>
+         when Image_Defined | Writing_Scans =>
             Fail (Object, Errors.Invalid_State);
             return Results.Failure (Object.First_Error);
          when others =>

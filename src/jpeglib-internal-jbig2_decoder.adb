@@ -456,13 +456,13 @@ package body Jpeglib.Internal.JBIG2_Decoder is
    package Result_Vectors is new Ada.Containers.Vectors (Natural, Segment_Result);
 
    --  Frees the saved contexts, which the session does not own.
-   procedure Free_All (Results : in out Result_Vectors.Vector) is
+   procedure Free_All (S : in out Support.Session; Results : in out Result_Vectors.Vector) is
    begin
       for Index in Results.First_Index .. Results.Last_Index loop
          declare
             Item : Segment_Result := Results (Index);
          begin
-            Arith.Free (Item.Saved);
+            Arith.Free (S, Item.Saved);
          end;
       end loop;
       Results.Clear;
@@ -992,10 +992,10 @@ package body Jpeglib.Internal.JBIG2_Decoder is
             end if;
          end;
       end loop;
-      Free_All (Results);
+      Free_All (S, Results);
    exception
       when others =>
-         Free_All (Results);
+         Free_All (S, Results);
          raise;
    end Decode_Page;
 

@@ -986,7 +986,6 @@ package body Jpeglib_Testing.Test_Foundation is
    procedure Public_Encoder_Enforces_Image_Limits (T : in out AUnit.Test_Cases.Test_Case'Class);
    procedure Public_Encoder_Rejects_Invalid_Image_View (T : in out AUnit.Test_Cases.Test_Case'Class);
    procedure Public_Encoder_Rejects_Mismatched_Image_View (T : in out AUnit.Test_Cases.Test_Case'Class);
-   procedure Public_Encoder_Accepts_Metadata_Preservation_Policy (T : in out AUnit.Test_Cases.Test_Case'Class);
    procedure Public_Encoder_Emits_Metadata_Segments (T : in out AUnit.Test_Cases.Test_Case'Class);
    procedure Public_Encoder_Emits_Metadata_For_V1_Mode_Matrix
      (T : in out AUnit.Test_Cases.Test_Case'Class);
@@ -1717,10 +1716,6 @@ package body Jpeglib_Testing.Test_Foundation is
         (T,
          Public_Encoder_Rejects_Mismatched_Image_View'Access,
          "foundation.encoder.encode_mismatched_view");
-      Register_Routine
-        (T,
-         Public_Encoder_Accepts_Metadata_Preservation_Policy'Access,
-         "foundation.encoder.encode_metadata_policy");
       Register_Routine
         (T,
          Public_Encoder_Emits_Metadata_Segments'Access,
@@ -17789,7 +17784,7 @@ package body Jpeglib_Testing.Test_Foundation is
          Storage => Storage'Unchecked_Access);
    begin
       Jpeglib.Streams.Open (Source, Full_Gray_Restart_Image_Storage'Access);
-      Jpeglib.Decoding.Initialize (Decoder, Source'Access);
+      Jpeglib.Decoding.Initialize (Decoder, Source'Access, (Output_Format => Jpeglib.Images.Gray_8, others => <>));
       Outcome := Jpeglib.Decoding.Decode_Image (Decoder, View);
       Assert (Jpeglib.Results.Succeeded (Outcome), "restarted grayscale image decode failed");
       Assert
@@ -28668,7 +28663,7 @@ package body Jpeglib_Testing.Test_Foundation is
          Storage => Storage'Unchecked_Access);
    begin
       Jpeglib.Streams.Open (Source, Progressive_Gray_Image_Storage'Access);
-      Jpeglib.Decoding.Initialize (Decoder, Source'Access);
+      Jpeglib.Decoding.Initialize (Decoder, Source'Access, (Output_Format => Jpeglib.Images.Gray_8, others => <>));
       Outcome := Jpeglib.Decoding.Decode_Image (Decoder, View);
       Assert (Jpeglib.Results.Succeeded (Outcome), "progressive grayscale image decode failed");
       Assert
@@ -29289,7 +29284,7 @@ package body Jpeglib_Testing.Test_Foundation is
          Storage => Storage'Unchecked_Access);
    begin
       Jpeglib.Streams.Open (Source, Progressive_Gray_AC_Image_Storage'Access);
-      Jpeglib.Decoding.Initialize (Decoder, Source'Access);
+      Jpeglib.Decoding.Initialize (Decoder, Source'Access, (Output_Format => Jpeglib.Images.Gray_8, others => <>));
       Outcome := Jpeglib.Decoding.Decode_Image (Decoder, View);
       Assert (Jpeglib.Results.Succeeded (Outcome), "progressive grayscale AC image decode failed");
       Assert
@@ -29928,56 +29923,6 @@ package body Jpeglib_Testing.Test_Foundation is
          "mismatched encoder image view used wrong error");
    end Public_Encoder_Rejects_Mismatched_Image_View;
 
-   procedure Public_Encoder_Accepts_Metadata_Preservation_Policy (T : in out AUnit.Test_Cases.Test_Case'Class) is
-      pragma Unreferenced (T);
-      Output_Storage : aliased Jpeglib.Streams.Byte_Array := [1 .. 1024 => 0];
-      Input_Storage : aliased Jpeglib.Streams.Byte_Array := [1 .. 8 * 8 => 128];
-      Decoded_Storage : aliased Jpeglib.Streams.Byte_Array := [1 .. 8 * 8 => 0];
-      Destination : aliased Jpeglib.Streams.Fixed_Buffer_Destination;
-      Source : aliased Jpeglib.Streams.Memory_Source;
-      Encoder : Jpeglib.Encoding.Encoder;
-      Decoder : Jpeglib.Decoding.Decoder;
-      Outcome : Jpeglib.Results.Result;
-      Input : constant Jpeglib.Images.Image_View :=
-        (Descriptor =>
-           (Width => 8,
-            Height => 8,
-            Format => Jpeglib.Images.Gray_8,
-            Stride => 8,
-            Accessible_Bytes => 8 * 8),
-         Storage => Input_Storage'Unchecked_Access);
-      Output : Jpeglib.Images.Mutable_Image_View :=
-        (Descriptor =>
-           (Width => 8,
-            Height => 8,
-            Format => Jpeglib.Images.Gray_8,
-            Stride => 8,
-            Accessible_Bytes => 8 * 8),
-         Storage => Decoded_Storage'Unchecked_Access);
-   begin
-      Jpeglib.Streams.Open (Destination, Output_Storage'Unchecked_Access);
-      Jpeglib.Encoding.Initialize
-        (Encoder,
-         Destination'Access,
-         (Metadata => Jpeglib.Metadata.Preserve_All_Bounded, others => <>));
-      Outcome := Jpeglib.Encoding.Encode_Image (Encoder, Input);
-      Assert
-        (Jpeglib.Results.Succeeded (Outcome),
-         "encoder rejected metadata preservation policy: "
-         & Jpeglib.Errors.Error_Code'Image (Outcome.First_Error.Code));
-      Assert
-        (Jpeglib.Encoding.State (Encoder) = Jpeglib.Encoding.Completed,
-         "metadata-preservation encoder state mismatch");
-
-      Jpeglib.Streams.Open (Source, Output_Storage'Unchecked_Access);
-      Jpeglib.Decoding.Initialize
-        (Decoder,
-         Source'Access,
-         (Output_Format => Jpeglib.Images.Gray_8, others => <>));
-      Outcome := Jpeglib.Decoding.Decode_Image (Decoder, Output);
-      Assert (Jpeglib.Results.Succeeded (Outcome), "metadata-preservation encoded image decode failed");
-   end Public_Encoder_Accepts_Metadata_Preservation_Policy;
-
    procedure Public_Encoder_Emits_Metadata_Segments (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
       Input_Storage : aliased Jpeglib.Streams.Byte_Array := [1 .. 8 * 8 => 128];
@@ -30109,7 +30054,6 @@ package body Jpeglib_Testing.Test_Foundation is
             Destination'Access,
             (Mode => Mode,
              Progressive => Script,
-             Metadata => Jpeglib.Metadata.Preserve_All_Bounded,
              others => <>));
          Outcome :=
            Jpeglib.Encoding.Add_Metadata_Segment

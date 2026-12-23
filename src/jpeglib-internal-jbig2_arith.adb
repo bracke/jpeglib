@@ -154,13 +154,15 @@ package body Jpeglib.Internal.JBIG2_Arith is
       C.GR.all := From.Refinement_Part.all;
    end Load;
 
-   procedure Free (Item : in out Saved_Contexts) is
+   procedure Free (S : in out Support.Session; Item : in out Saved_Contexts) is
    begin
       if Item.Generic_Part /= null then
          Release (Item.Generic_Part);
+         Support.Unreserve (S, Generic_Contexts * Context_Bytes);
       end if;
       if Item.Refinement_Part /= null then
          Release (Item.Refinement_Part);
+         Support.Unreserve (S, Refinement_Contexts * Context_Bytes);
       end if;
    end Free;
 

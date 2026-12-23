@@ -21,9 +21,7 @@ package Jpeglib.Internal.Image_Blocks is
 
    --  The outcome of filling or subsampling planes.
    --  @field Outcome Success, or the failure.
-   --  @field Samples_Written Samples written, 0 on failure: one plane's for
-   --  Fill_YCbCr_Planes and Downsample_Plane, both planes' for
-   --  Fill_Gray_Alpha_Planes and Subsample_Chroma_Planes.
+   --  @field Samples_Written Samples written, summed over every plane written, 0 on failure.
    type Plane_Result is record
       Outcome : Results.Result := Results.Success;
       Samples_Written : Byte_Count := 0;

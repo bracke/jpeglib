@@ -79,12 +79,7 @@ package body Jpeglib.Internal.Baseline_Encoder is
            (Blocks, Restart, DC_Definition, AC_Definition);
       end if;
 
-      Outcome := Write_SOI_And_Metadata (Output, Encoded_Metadata);
-      if not Results.Succeeded (Outcome) then
-         return Outcome;
-      end if;
-
-      Outcome := Writers.Write_JFIF_APP0 (Output);
+      Outcome := Write_SOI_JFIF_And_Metadata (Output, Encoded_Metadata);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
@@ -233,12 +228,7 @@ package body Jpeglib.Internal.Baseline_Encoder is
             Chroma_AC_Definition);
       end if;
 
-      Outcome := Write_SOI_And_Metadata (Output, Encoded_Metadata);
-      if not Results.Succeeded (Outcome) then
-         return Outcome;
-      end if;
-
-      Outcome := Writers.Write_JFIF_APP0 (Output);
+      Outcome := Write_SOI_JFIF_And_Metadata (Output, Encoded_Metadata);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
@@ -379,12 +369,7 @@ package body Jpeglib.Internal.Baseline_Encoder is
             AC_Definition);
       end if;
 
-      Outcome := Write_SOI_And_Metadata (Output, Encoded_Metadata);
-      if not Results.Succeeded (Outcome) then
-         return Outcome;
-      end if;
-
-      Outcome := Writers.Write_JFIF_APP0 (Output);
+      Outcome := Write_SOI_JFIF_And_Metadata (Output, Encoded_Metadata);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
@@ -552,12 +537,7 @@ package body Jpeglib.Internal.Baseline_Encoder is
             Chroma_AC_Definition);
       end if;
 
-      Outcome := Write_SOI_And_Metadata (Output, Encoded_Metadata);
-      if not Results.Succeeded (Outcome) then
-         return Outcome;
-      end if;
-
-      Outcome := Writers.Write_JFIF_APP0 (Output);
+      Outcome := Write_SOI_JFIF_And_Metadata (Output, Encoded_Metadata);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
@@ -675,12 +655,7 @@ package body Jpeglib.Internal.Baseline_Encoder is
            (Blocks, Restart, DC_Definition, AC_Definition);
       end if;
 
-      Outcome := Write_SOI_And_Metadata (Output, Encoded_Metadata);
-      if not Results.Succeeded (Outcome) then
-         return Outcome;
-      end if;
-
-      Outcome := Writers.Write_JFIF_APP0 (Output);
+      Outcome := Write_SOI_JFIF_And_Metadata (Output, Encoded_Metadata);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
@@ -772,12 +747,7 @@ package body Jpeglib.Internal.Baseline_Encoder is
             AC_Definition);
       end if;
 
-      Outcome := Write_SOI_And_Metadata (Output, Encoded_Metadata);
-      if not Results.Succeeded (Outcome) then
-         return Outcome;
-      end if;
-
-      Outcome := Writers.Write_JFIF_APP0 (Output);
+      Outcome := Write_SOI_JFIF_And_Metadata (Output, Encoded_Metadata);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
@@ -1347,12 +1317,7 @@ package body Jpeglib.Internal.Baseline_Encoder is
          return Results.Failure (Errors.Internal_Invariant_Failed);
       end if;
 
-      Outcome := Write_SOI_And_Metadata (Output, Encoded_Metadata);
-      if not Results.Succeeded (Outcome) then
-         return Outcome;
-      end if;
-
-      Outcome := Writers.Write_JFIF_APP0 (Output);
+      Outcome := Write_SOI_JFIF_And_Metadata (Output, Encoded_Metadata);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
@@ -1444,12 +1409,7 @@ package body Jpeglib.Internal.Baseline_Encoder is
          return Results.Failure (Errors.Internal_Invariant_Failed);
       end if;
 
-      Outcome := Write_SOI_And_Metadata (Output, Encoded_Metadata);
-      if not Results.Succeeded (Outcome) then
-         return Outcome;
-      end if;
-
-      Outcome := Writers.Write_JFIF_APP0 (Output);
+      Outcome := Write_SOI_JFIF_And_Metadata (Output, Encoded_Metadata);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
@@ -1536,12 +1496,7 @@ package body Jpeglib.Internal.Baseline_Encoder is
    is
       Outcome : Results.Result;
    begin
-      Outcome := Write_SOI_And_Metadata (Output, Encoded_Metadata);
-      if not Results.Succeeded (Outcome) then
-         return Outcome;
-      end if;
-
-      Outcome := Writers.Write_JFIF_APP0 (Output);
+      Outcome := Write_SOI_JFIF_And_Metadata (Output, Encoded_Metadata);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
@@ -1632,12 +1587,7 @@ package body Jpeglib.Internal.Baseline_Encoder is
    is
       Outcome : Results.Result;
    begin
-      Outcome := Write_SOI_And_Metadata (Output, Encoded_Metadata);
-      if not Results.Succeeded (Outcome) then
-         return Outcome;
-      end if;
-
-      Outcome := Writers.Write_JFIF_APP0 (Output);
+      Outcome := Write_SOI_JFIF_And_Metadata (Output, Encoded_Metadata);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
@@ -1728,12 +1678,7 @@ package body Jpeglib.Internal.Baseline_Encoder is
    is
       Outcome : Results.Result;
    begin
-      Outcome := Write_SOI_And_Metadata (Output, Encoded_Metadata);
-      if not Results.Succeeded (Outcome) then
-         return Outcome;
-      end if;
-
-      Outcome := Writers.Write_JFIF_APP0 (Output);
+      Outcome := Write_SOI_JFIF_And_Metadata (Output, Encoded_Metadata);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
@@ -1825,12 +1770,7 @@ package body Jpeglib.Internal.Baseline_Encoder is
    is
       Outcome : Results.Result;
    begin
-      Outcome := Write_SOI_And_Metadata (Output, Encoded_Metadata);
-      if not Results.Succeeded (Outcome) then
-         return Outcome;
-      end if;
-
-      Outcome := Writers.Write_JFIF_APP0 (Output);
+      Outcome := Write_SOI_JFIF_And_Metadata (Output, Encoded_Metadata);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
@@ -1933,12 +1873,7 @@ package body Jpeglib.Internal.Baseline_Encoder is
          return Results.Failure (Errors.Internal_Invariant_Failed);
       end if;
 
-      Outcome := Write_SOI_And_Metadata (Output, Encoded_Metadata);
-      if not Results.Succeeded (Outcome) then
-         return Outcome;
-      end if;
-
-      Outcome := Writers.Write_JFIF_APP0 (Output);
+      Outcome := Write_SOI_JFIF_And_Metadata (Output, Encoded_Metadata);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
@@ -2031,12 +1966,7 @@ package body Jpeglib.Internal.Baseline_Encoder is
          return Results.Failure (Errors.Internal_Invariant_Failed);
       end if;
 
-      Outcome := Write_SOI_And_Metadata (Output, Encoded_Metadata);
-      if not Results.Succeeded (Outcome) then
-         return Outcome;
-      end if;
-
-      Outcome := Writers.Write_JFIF_APP0 (Output);
+      Outcome := Write_SOI_JFIF_And_Metadata (Output, Encoded_Metadata);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;

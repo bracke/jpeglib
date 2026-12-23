@@ -9,11 +9,12 @@ with Jpeglib.Streams;
 package Jpeglib.Internal.Encoder_Headers is
    pragma Preelaborate;
 
-   --  Write soi and metadata.
-   --  @param Output See package contract for this parameter.
-   --  @param Encoded_Metadata See package contract for this parameter.
-   --  @return Operation result.
-   function Write_SOI_And_Metadata
+   --  Writes SOI, the JFIF APP0 segment and then the caller's metadata segments in order, so the JFIF header
+   --  directly follows SOI as JFIF requires.
+   --  @param Output The destination.
+   --  @param Encoded_Metadata The segments added by Add_Metadata_Segment; each payload must be non-null.
+   --  @return Success; Internal_Invariant_Failed for a null payload; or the destination's write failure.
+   function Write_SOI_JFIF_And_Metadata
      (Output : in out Streams.Destination'Class;
       Encoded_Metadata : Metadata.Encode_Segment_Array) return Results.Result;
 

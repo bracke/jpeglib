@@ -73,12 +73,6 @@ package Jpeglib is
    --  A JPEG sample precision in bits.
    type Sample_Precision is range 8 .. 12;
 
-   --  How strictly a decoder treats deviations from T.81 (Decoding.Options.Strictness); the decoder
-   --  currently applies the same rules in every mode.
-   --  @enum Strict Refuse deviations.
-   --  @enum Compatible Accept deviations common in real files.
-   --  @enum Recover_When_Safe Recover from damage where that is safe.
-   type Strictness_Mode is (Strict, Compatible, Recover_When_Safe);
    --  The entropy coding of a frame.
    --  @enum Huffman Huffman coding.
    --  @enum Arithmetic Arithmetic (QM) coding.
@@ -109,10 +103,4 @@ package Jpeglib is
    --  @enum CMYK Cyan, magenta, yellow and black components.
    --  @enum YCCK YCbCr-coded cyan, magenta and yellow plus black.
    type Encoded_Color_Model is (Unknown, Grayscale, YCbCr, RGB, CMYK, YCCK);
-   --  How much of an image a decode produced; no operation reports it yet.
-   --  @enum Complete_Image The whole image.
-   --  @enum Complete_Row_Prefix The rows up to some row, complete.
-   --  @enum Progressive_Preview A progressive image before its last scan.
-   --  @enum No_Usable_Output Nothing usable.
-   type Image_Completeness is (Complete_Image, Complete_Row_Prefix, Progressive_Preview, No_Usable_Output);
 end Jpeglib;

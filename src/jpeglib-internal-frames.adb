@@ -235,8 +235,14 @@ package body Jpeglib.Internal.Frames is
    --  The frame against its limits, once its height is known.
    function Within_Limits (Item : Frame) return Results.Result is
    begin
-      if not Item.Image_H_Defined then
+      if Item.Image_W > Item.Max_Width_Limit then
+         return Results.Failure
+           (Errors.Make (Errors.Pixel_Count_Exceeded, (Detail => Long_Long_Integer (Item.Image_W), others => <>)));
+      elsif not Item.Image_H_Defined then
          return Results.Success;
+      elsif Item.Image_H > Item.Max_Height_Limit then
+         return Results.Failure
+           (Errors.Make (Errors.Pixel_Count_Exceeded, (Detail => Long_Long_Integer (Item.Image_H), others => <>)));
       elsif Pixel_Count (Item.Image_W) * Pixel_Count (Item.Image_H) > Item.Max_Pixels then
          return Results.Failure
            (Errors.Make
@@ -251,12 +257,44 @@ package body Jpeglib.Internal.Frames is
       return Results.Success;
    end Within_Limits;
 
-   function Limit (Item : in out Frame; Max_Pixels : Pixel_Count; Max_MCUs : MCU_Count) return Results.Result is
+   function Limit
+     (Item : in out Frame;
+      Max_Pixels : Pixel_Count;
+      Max_MCUs : MCU_Count;
+      Max_Width : Image_Width := Image_Width'Last;
+      Max_Height : Image_Height := Image_Height'Last;
+      Max_Scans : Scan_Number := Scan_Number'Last) return Results.Result is
    begin
       Item.Max_Pixels := Max_Pixels;
       Item.Max_MCUs := Max_MCUs;
+      Item.Max_Width_Limit := Max_Width;
+      Item.Max_Height_Limit := Max_Height;
+      Item.Max_Scans := Max_Scans;
       return Within_Limits (Item);
    end Limit;
+
+   procedure Inherit_Limits (Item : in out Frame; From : Frame) is
+   begin
+      Item.Max_Pixels := From.Max_Pixels;
+      Item.Max_MCUs := From.Max_MCUs;
+      Item.Max_Width_Limit := From.Max_Width_Limit;
+      Item.Max_Height_Limit := From.Max_Height_Limit;
+      Item.Max_Scans := From.Max_Scans;
+      Item.Scans_Seen := From.Scans_Seen;
+   end Inherit_Limits;
+
+   procedure Count_Scan (Item : in out Frame; Outcome : out Results.Result) is
+   begin
+      if Item.Scans_Seen >= Natural (Item.Max_Scans) then
+         Outcome :=
+           Results.Failure
+             (Errors.Make
+                (Errors.Metadata_Limit_Exceeded, (Detail => Long_Long_Integer (Item.Scans_Seen) + 1, others => <>)));
+      else
+         Item.Scans_Seen := Item.Scans_Seen + 1;
+         Outcome := Results.Success;
+      end if;
+   end Count_Scan;
 
    function Define_Height (Item : in out Frame; Height : Image_Height) return Results.Result is
    begin

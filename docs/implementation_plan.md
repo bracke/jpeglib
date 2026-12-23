@@ -370,7 +370,7 @@ duplicate, out-of-order, or incomplete fragment sequences.
 Encoder-side metadata emission accepts queued APPn and COM payloads through
 `Jpeglib.Encoding.Add_Metadata_Segment`, enforces metadata segment count,
 per-segment byte, and total metadata byte limits, then writes those segments
-after SOI and before generated JFIF/tables.
+after SOI and the generated JFIF APP0, before the generated tables.
 Segment skipping tolerates short positive skip progress, and fixed-buffer
 destinations report partial writes with byte counts and output limit errors.
 Decoder and encoder cancellation/finalization states are covered as terminal

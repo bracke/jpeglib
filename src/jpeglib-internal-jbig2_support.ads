@@ -311,7 +311,6 @@ private
    --  @field Ticks Entropy decisions since the last poll.
    --  @field Symbols The symbols counted so far, over all dictionaries.
    --  @field Store Every bitmap and input copy allocated, freed on finalisation.
-   --  @field Free_Slots Not used: released entries of Store are set to null and not reused.
    type Session is new Ada.Finalization.Limited_Controlled with record
       Opts       : JBIG2.Options;
       Error      : Errors.Error;
@@ -320,7 +319,6 @@ private
       Ticks      : Natural := 0;
       Symbols    : Long_Long_Integer := 0;
       Store      : Storage_Vectors.Vector;
-      Free_Slots : Natural := 0;
    end record;
 
    --  Frees every storage block in the store.

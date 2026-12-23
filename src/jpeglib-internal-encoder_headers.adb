@@ -6,13 +6,18 @@ with Jpeglib.Internal.Writers;
 package body Jpeglib.Internal.Encoder_Headers is
    use type Streams.Const_Byte_Array_Access;
 
-   function Write_SOI_And_Metadata
+   function Write_SOI_JFIF_And_Metadata
      (Output : in out Streams.Destination'Class;
       Encoded_Metadata : Metadata.Encode_Segment_Array) return Results.Result
    is
       Outcome : Results.Result;
    begin
       Outcome := Writers.Write_Marker (Output, Markers.SOI);
+      if not Results.Succeeded (Outcome) then
+         return Outcome;
+      end if;
+
+      Outcome := Writers.Write_JFIF_APP0 (Output);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
@@ -29,7 +34,7 @@ package body Jpeglib.Internal.Encoder_Headers is
       end loop;
 
       return Results.Success;
-   end Write_SOI_And_Metadata;
+   end Write_SOI_JFIF_And_Metadata;
 
    function Write_DHP_If_Hierarchical
      (Output : in out Streams.Destination'Class;
@@ -188,12 +193,7 @@ package body Jpeglib.Internal.Encoder_Headers is
    is
       Outcome : Results.Result;
    begin
-      Outcome := Write_SOI_And_Metadata (Output, Encoded_Metadata);
-      if not Results.Succeeded (Outcome) then
-         return Outcome;
-      end if;
-
-      Outcome := Writers.Write_JFIF_APP0 (Output);
+      Outcome := Write_SOI_JFIF_And_Metadata (Output, Encoded_Metadata);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
@@ -251,12 +251,7 @@ package body Jpeglib.Internal.Encoder_Headers is
    is
       Outcome : Results.Result;
    begin
-      Outcome := Write_SOI_And_Metadata (Output, Encoded_Metadata);
-      if not Results.Succeeded (Outcome) then
-         return Outcome;
-      end if;
-
-      Outcome := Writers.Write_JFIF_APP0 (Output);
+      Outcome := Write_SOI_JFIF_And_Metadata (Output, Encoded_Metadata);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
@@ -314,12 +309,7 @@ package body Jpeglib.Internal.Encoder_Headers is
    is
       Outcome : Results.Result;
    begin
-      Outcome := Write_SOI_And_Metadata (Output, Encoded_Metadata);
-      if not Results.Succeeded (Outcome) then
-         return Outcome;
-      end if;
-
-      Outcome := Writers.Write_JFIF_APP0 (Output);
+      Outcome := Write_SOI_JFIF_And_Metadata (Output, Encoded_Metadata);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
@@ -377,12 +367,7 @@ package body Jpeglib.Internal.Encoder_Headers is
    is
       Outcome : Results.Result;
    begin
-      Outcome := Write_SOI_And_Metadata (Output, Encoded_Metadata);
-      if not Results.Succeeded (Outcome) then
-         return Outcome;
-      end if;
-
-      Outcome := Writers.Write_JFIF_APP0 (Output);
+      Outcome := Write_SOI_JFIF_And_Metadata (Output, Encoded_Metadata);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
@@ -438,12 +423,7 @@ package body Jpeglib.Internal.Encoder_Headers is
    is
       Outcome : Results.Result;
    begin
-      Outcome := Write_SOI_And_Metadata (Output, Encoded_Metadata);
-      if not Results.Succeeded (Outcome) then
-         return Outcome;
-      end if;
-
-      Outcome := Writers.Write_JFIF_APP0 (Output);
+      Outcome := Write_SOI_JFIF_And_Metadata (Output, Encoded_Metadata);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
@@ -509,12 +489,7 @@ package body Jpeglib.Internal.Encoder_Headers is
    is
       Outcome : Results.Result;
    begin
-      Outcome := Write_SOI_And_Metadata (Output, Encoded_Metadata);
-      if not Results.Succeeded (Outcome) then
-         return Outcome;
-      end if;
-
-      Outcome := Writers.Write_JFIF_APP0 (Output);
+      Outcome := Write_SOI_JFIF_And_Metadata (Output, Encoded_Metadata);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
@@ -570,12 +545,7 @@ package body Jpeglib.Internal.Encoder_Headers is
    is
       Outcome : Results.Result;
    begin
-      Outcome := Write_SOI_And_Metadata (Output, Encoded_Metadata);
-      if not Results.Succeeded (Outcome) then
-         return Outcome;
-      end if;
-
-      Outcome := Writers.Write_JFIF_APP0 (Output);
+      Outcome := Write_SOI_JFIF_And_Metadata (Output, Encoded_Metadata);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
@@ -631,12 +601,7 @@ package body Jpeglib.Internal.Encoder_Headers is
    is
       Outcome : Results.Result;
    begin
-      Outcome := Write_SOI_And_Metadata (Output, Encoded_Metadata);
-      if not Results.Succeeded (Outcome) then
-         return Outcome;
-      end if;
-
-      Outcome := Writers.Write_JFIF_APP0 (Output);
+      Outcome := Write_SOI_JFIF_And_Metadata (Output, Encoded_Metadata);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
@@ -694,12 +659,7 @@ package body Jpeglib.Internal.Encoder_Headers is
    is
       Outcome : Results.Result;
    begin
-      Outcome := Write_SOI_And_Metadata (Output, Encoded_Metadata);
-      if not Results.Succeeded (Outcome) then
-         return Outcome;
-      end if;
-
-      Outcome := Writers.Write_JFIF_APP0 (Output);
+      Outcome := Write_SOI_JFIF_And_Metadata (Output, Encoded_Metadata);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
@@ -774,12 +734,7 @@ package body Jpeglib.Internal.Encoder_Headers is
    is
       Outcome : Results.Result;
    begin
-      Outcome := Write_SOI_And_Metadata (Output, Encoded_Metadata);
-      if not Results.Succeeded (Outcome) then
-         return Outcome;
-      end if;
-
-      Outcome := Writers.Write_JFIF_APP0 (Output);
+      Outcome := Write_SOI_JFIF_And_Metadata (Output, Encoded_Metadata);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
@@ -858,12 +813,7 @@ package body Jpeglib.Internal.Encoder_Headers is
    is
       Outcome : Results.Result;
    begin
-      Outcome := Write_SOI_And_Metadata (Output, Encoded_Metadata);
-      if not Results.Succeeded (Outcome) then
-         return Outcome;
-      end if;
-
-      Outcome := Writers.Write_JFIF_APP0 (Output);
+      Outcome := Write_SOI_JFIF_And_Metadata (Output, Encoded_Metadata);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
@@ -952,12 +902,7 @@ package body Jpeglib.Internal.Encoder_Headers is
          63,
          0];
    begin
-      Outcome := Write_SOI_And_Metadata (Output, Encoded_Metadata);
-      if not Results.Succeeded (Outcome) then
-         return Outcome;
-      end if;
-
-      Outcome := Writers.Write_JFIF_APP0 (Output);
+      Outcome := Write_SOI_JFIF_And_Metadata (Output, Encoded_Metadata);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
@@ -1021,12 +966,7 @@ package body Jpeglib.Internal.Encoder_Headers is
    is
       Outcome : Results.Result;
    begin
-      Outcome := Write_SOI_And_Metadata (Output, Encoded_Metadata);
-      if not Results.Succeeded (Outcome) then
-         return Outcome;
-      end if;
-
-      Outcome := Writers.Write_JFIF_APP0 (Output);
+      Outcome := Write_SOI_JFIF_And_Metadata (Output, Encoded_Metadata);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
@@ -1092,12 +1032,7 @@ package body Jpeglib.Internal.Encoder_Headers is
    is
       Outcome : Results.Result;
    begin
-      Outcome := Write_SOI_And_Metadata (Output, Encoded_Metadata);
-      if not Results.Succeeded (Outcome) then
-         return Outcome;
-      end if;
-
-      Outcome := Writers.Write_JFIF_APP0 (Output);
+      Outcome := Write_SOI_JFIF_And_Metadata (Output, Encoded_Metadata);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
@@ -1161,12 +1096,7 @@ package body Jpeglib.Internal.Encoder_Headers is
    is
       Outcome : Results.Result;
    begin
-      Outcome := Write_SOI_And_Metadata (Output, Encoded_Metadata);
-      if not Results.Succeeded (Outcome) then
-         return Outcome;
-      end if;
-
-      Outcome := Writers.Write_JFIF_APP0 (Output);
+      Outcome := Write_SOI_JFIF_And_Metadata (Output, Encoded_Metadata);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
@@ -1235,12 +1165,7 @@ package body Jpeglib.Internal.Encoder_Headers is
    is
       Outcome : Results.Result;
    begin
-      Outcome := Write_SOI_And_Metadata (Output, Encoded_Metadata);
-      if not Results.Succeeded (Outcome) then
-         return Outcome;
-      end if;
-
-      Outcome := Writers.Write_JFIF_APP0 (Output);
+      Outcome := Write_SOI_JFIF_And_Metadata (Output, Encoded_Metadata);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;

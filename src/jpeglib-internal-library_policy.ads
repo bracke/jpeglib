@@ -22,7 +22,7 @@ package Jpeglib.Internal.Library_Policy is
    --  @return Operation result.
    function Encode_Entry_Allowed
      (State : Encoding.Encoder_State) return Boolean is
-     (State in Encoding.Image_Defined | Encoding.Accepting_Metadata | Encoding.Accepting_Input)
+     (State in Encoding.Image_Defined | Encoding.Accepting_Metadata)
      with Post =>
        (if State in Encoding.Cancelled | Encoding.Failed | Encoding.Finalized
         then not Encode_Entry_Allowed'Result);

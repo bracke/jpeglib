@@ -147,9 +147,10 @@ package Jpeglib.Internal.JBIG2_Arith is
    --  @param From Contexts from Save.
    procedure Load (C : in out Coder; From : Saved_Contexts);
 
-   --  Frees saved contexts (the session does not own them).
+   --  Frees saved contexts (the session does not own them) and returns the working memory Save reserved.
+   --  @param S The session the contexts were saved in.
    --  @param Item The contexts; both parts become null.
-   procedure Free (Item : in out Saved_Contexts);
+   procedure Free (S : in out Support.Session; Item : in out Saved_Contexts);
 
 private
 

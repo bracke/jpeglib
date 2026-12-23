@@ -544,7 +544,7 @@ package body Jpeglib_Testing.Test_Image_Pipeline is
    begin
       Result := Jpeglib.Internal.Image_Blocks.Fill_YCbCr_Planes (Input, Y_Plane, Cb_Plane, Cr_Plane);
       Assert (Jpeglib.Results.Succeeded (Result.Outcome), "YCbCr plane fill failed");
-      Assert (Result.Samples_Written = 4, "YCbCr plane sample count mismatch");
+      Assert (Result.Samples_Written = 12, "YCbCr plane sample count mismatch");
       Assert (Y_Plane = [76, 150, 29, 128], "Y plane mismatch");
       Assert (Cb_Plane = [85, 44, 255, 128], "Cb plane mismatch");
       Assert (Cr_Plane = [255, 21, 107, 128], "Cr plane mismatch");

@@ -697,7 +697,12 @@ package body Jpeglib.Internal.Decoder_Continuations is
             begin
                Header.Outcome := Internal.Segments.Status (Segment);
                if Results.Succeeded (Header.Outcome) then
-                  Header.Frame := Internal.Frames.Parse_SOF (Segment, Differential_Lossless);
+                  declare
+                     Previous : constant Internal.Frames.Frame := Header.Frame;
+                  begin
+                     Header.Frame := Internal.Frames.Parse_SOF (Segment, Differential_Lossless);
+                     Internal.Frames.Inherit_Limits (Header.Frame, Previous);
+                  end;
                   Header.Outcome := Internal.Frames.Status (Header.Frame);
                   Header.Entropy :=
                     (if Marker.Marker = Internal.Markers.SOF15
@@ -768,6 +773,9 @@ package body Jpeglib.Internal.Decoder_Continuations is
                                 Progressive => False,
                                 Lossless => True);
                            Header.Outcome := Internal.Scans.Status (Header.Scan);
+                           if Results.Succeeded (Header.Outcome) then
+                              Internal.Frames.Count_Scan (Header.Frame, Header.Outcome);
+                           end if;
                         end if;
                      end;
                      exit;
@@ -820,6 +828,9 @@ package body Jpeglib.Internal.Decoder_Continuations is
                           Progressive => False,
                           Lossless => True);
                      Header.Outcome := Internal.Scans.Status (Header.Scan);
+                     if Results.Succeeded (Header.Outcome) then
+                        Internal.Frames.Count_Scan (Header.Frame, Header.Outcome);
+                     end if;
                   end if;
 
                   if Results.Succeeded (Header.Outcome) then

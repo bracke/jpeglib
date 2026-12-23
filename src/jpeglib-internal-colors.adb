@@ -426,6 +426,11 @@ package body Jpeglib.Internal.Colors is
          Written := 0;
    end Convert_CMYK_Row_To_CMYK_Planes;
 
+   --  The luminance (Y of T.871) of an RGB sample; exactly Gray when R = G = B = Gray, since the weights
+   --  sum to 65536.
+   function Luminance (R, G, B : Byte) return Byte is
+     (if R = G and then G = B then R else RGB_Bytes_To_YCbCr (R, G, B).Y);
+
    procedure Write_RGB_Channels
      (Output : in out Images.Mutable_Image_View;
       Column : Natural;
@@ -443,9 +448,9 @@ package body Jpeglib.Internal.Colors is
    begin
       case Descriptor.Format is
          when Images.Gray_8 =>
-            Output.Storage (Base) := R;
+            Output.Storage (Base) := Luminance (R, G, B);
          when Images.Gray_Alpha_16 =>
-            Output.Storage (Base) := R;
+            Output.Storage (Base) := Luminance (R, G, B);
             Output.Storage (Base + 1) := Alpha;
          when Images.RGB_24 =>
             Output.Storage (Base) := R;
@@ -668,7 +673,12 @@ package body Jpeglib.Internal.Colors is
       G : constant Byte := Clamp (Y_Int - Rounded_Scaled (22_554 * Cb_Delta + 46_802 * Cr_Delta));
       B : constant Byte := Clamp (Y_Int + Rounded_Scaled (116_130 * Cb_Delta));
    begin
-      Write_RGB_Channels (Output, Column, Row, R, G, B, Alpha);
+      --  Grey output is the luma itself, not luma recomputed from the clamped RGB.
+      if Output.Descriptor.Format in Images.Gray_8 | Images.Gray_Alpha_16 then
+         Write_Gray (Output, Column, Row, Y, Alpha);
+      else
+         Write_RGB_Channels (Output, Column, Row, R, G, B, Alpha);
+      end if;
    end Write_YCbCr;
 
    procedure YCbCr_Bytes_To_RGB

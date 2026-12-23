@@ -94,7 +94,9 @@ package Jpeglib.Internal.JBIG2_Generic is
    --  A generic refinement region template (GRTEMPLATE).
    subtype Refinement_Template is Natural range 0 .. 1;
 
-   --  The nominal refinement adaptive pixels RA1 and RA2 (Figure 12).
+   --  The nominal refinement adaptive pixels RA1 and RA2 (Figure 12). Both are (-1, -1), but in different
+   --  bitmaps: RA1 in the region being decoded, RA2 in the reference; jbig2dec treats the same values as the
+   --  nominal template.
    Refinement_Nominal : constant AT_Pixels := [(-1, -1), (-1, -1), (0, 0), (0, 0)];
 
    --  Fails unless RA1 lies in the field of Figure 7 (template 0 only).

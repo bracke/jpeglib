@@ -196,6 +196,25 @@ package body Jpeglib.Decoding is
            Effective_Raw_Output_Precision (Decode_Options, Source_Precision));
    end Raw_Sample_Position_Is_Valid;
 
+   --  The value stored at a valid position, unchecked against Raw_Sample_Value: caller storage may hold
+   --  any two-byte value.
+   function Stored_Raw_Sample
+     (View : Raw_Component_View;
+      Offset : Byte_Count;
+      Output_Precision : Sample_Precision;
+      Byte_Order : Raw_Sample_Byte_Order) return Natural
+   is
+      First : constant Natural := View.Storage'First + Natural (Offset);
+   begin
+      if Raw_Bytes_Per_Sample (Output_Precision) = 1 then
+         return Natural (View.Storage (First));
+      elsif Byte_Order = Most_Significant_Byte_First then
+         return Natural (View.Storage (First)) * 256 + Natural (View.Storage (First + 1));
+      else
+         return Natural (View.Storage (First + 1)) * 256 + Natural (View.Storage (First));
+      end if;
+   end Stored_Raw_Sample;
+
    function Raw_Sample_At
      (View : Raw_Component_View;
       Row : Natural;
@@ -203,31 +222,14 @@ package body Jpeglib.Decoding is
       Output_Precision : Sample_Precision;
       Byte_Order : Raw_Sample_Byte_Order := Most_Significant_Byte_First) return Raw_Sample_Value
    is
-      Sample_Bytes : constant Positive :=
-        Positive (Raw_Bytes_Per_Sample (Output_Precision));
       Offset : Byte_Count := 0;
+      Value : Natural;
    begin
       if not Raw_Sample_Offset (View, Row, Column, Output_Precision, Offset) then
          return 0;
       end if;
-
-      declare
-         First : constant Natural := View.Storage'First + Natural (Offset);
-      begin
-      if Sample_Bytes = 1 then
-         return Raw_Sample_Value (View.Storage (First));
-      elsif Byte_Order = Most_Significant_Byte_First then
-         return
-           Raw_Sample_Value
-             (Natural (View.Storage (First)) * 256
-              + Natural (View.Storage (First + 1)));
-      else
-         return
-           Raw_Sample_Value
-             (Natural (View.Storage (First + 1)) * 256
-              + Natural (View.Storage (First)));
-      end if;
-      end;
+      Value := Stored_Raw_Sample (View, Offset, Output_Precision, Byte_Order);
+      return (if Value > Raw_Sample_Value'Last then 0 else Raw_Sample_Value (Value));
    end Raw_Sample_At;
 
    function Try_Raw_Sample_At
@@ -236,8 +238,12 @@ package body Jpeglib.Decoding is
       Column : Natural;
       Output_Precision : Sample_Precision;
       Byte_Order : Raw_Sample_Byte_Order := Most_Significant_Byte_First) return Raw_Sample_Result is
+      Offset : Byte_Count := 0;
+      Value : Natural;
    begin
-      if not Raw_Sample_Position_Is_Valid (View, Row, Column, Output_Precision) then
+      if not Raw_Sample_Position_Is_Valid (View, Row, Column, Output_Precision)
+        or else not Raw_Sample_Offset (View, Row, Column, Output_Precision, Offset)
+      then
          return
            (Outcome =>
               Results.Failure
@@ -247,15 +253,15 @@ package body Jpeglib.Decoding is
             Sample => 0);
       end if;
 
-      return
-        (Outcome => Results.Success,
-         Sample =>
-           Raw_Sample_At
-             (View,
-              Row,
-              Column,
-              Output_Precision,
-              Byte_Order));
+      Value := Stored_Raw_Sample (View, Offset, Output_Precision, Byte_Order);
+      if Value > Raw_Sample_Value'Last then
+         return
+           (Outcome =>
+              Results.Failure
+                (Errors.Make (Errors.Invalid_State, (Detail => Long_Long_Integer (Value), others => <>))),
+            Sample => 0);
+      end if;
+      return (Outcome => Results.Success, Sample => Raw_Sample_Value (Value));
    end Try_Raw_Sample_At;
 
    function Try_Raw_Sample_At
@@ -375,7 +381,12 @@ package body Jpeglib.Decoding is
                      Marker => Base_Result.Ending_Marker,
                      others => <>)));
          elsif Results.Succeeded (Outcome) then
-            Continuation_Header.Frame := Internal.Frames.Parse_SOF (Segment, Mode);
+            declare
+               Previous : constant Internal.Frames.Frame := Continuation_Header.Frame;
+            begin
+               Continuation_Header.Frame := Internal.Frames.Parse_SOF (Segment, Mode);
+               Internal.Frames.Inherit_Limits (Continuation_Header.Frame, Previous);
+            end;
             Outcome := Internal.Frames.Status (Continuation_Header.Frame);
          end if;
 
@@ -487,6 +498,9 @@ package body Jpeglib.Decoding is
                             Internal.Frames.Mode (Continuation_Header.Frame)
                               in Progressive_DCT | Differential_Progressive_DCT);
                      Outcome := Internal.Scans.Status (Continuation_Header.Scan);
+                     if Results.Succeeded (Outcome) then
+                        Internal.Frames.Count_Scan (Continuation_Header.Frame, Outcome);
+                     end if;
                   end if;
                   Continuation_Header.Saw_SOS := Results.Succeeded (Outcome);
                   return Outcome;
@@ -1194,6 +1208,9 @@ package body Jpeglib.Decoding is
                              Progressive => False,
                              Lossless => True);
                         Outcome := Internal.Scans.Status (Header.Scan);
+                        if Results.Succeeded (Outcome) then
+                           Internal.Frames.Count_Scan (Header.Frame, Outcome);
+                        end if;
                      end if;
                      return Outcome;
                   end;
@@ -3647,6 +3664,11 @@ package body Jpeglib.Decoding is
         or else Output.Descriptor.Height /= Expected_Height
       then
          Fail_With (Object, Output_Error);
+         return Results.Failure (Object.First_Error);
+      end if;
+
+      if Images."/=" (Output.Descriptor.Format, Object.Decode_Options.Output_Format) then
+         Fail (Object, Errors.Invalid_State);
          return Results.Failure (Object.First_Error);
       end if;
 

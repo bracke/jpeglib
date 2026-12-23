@@ -2,6 +2,32 @@
 
 ## 0.1.0-dev
 
+- Fixed: decoding into `Gray_8` or `Gray_Alpha_16` from colour data wrote
+  the red channel; it now writes the luminance (T.871 Y; a YCbCr source
+  writes its own Y, grey stays exact).
+- Fixed: encoded metadata segments came between SOI and the JFIF APP0, so
+  JFIF was not the first segment; they now follow the JFIF APP0, as libjpeg
+  writes them.
+- Decode limits now enforced: `Max_Width` and `Max_Height` (also a height a
+  DNL marker defines; `Pixel_Count_Exceeded`) and `Max_Scans`, counted over
+  every frame of a hierarchical image (`Metadata_Limit_Exceeded`); later
+  hierarchical frames keep the first frame's limits. `Decode_Image` fails
+  with `Invalid_State` unless the output view's format is
+  `Decoding.Options.Output_Format`.
+- Removed settings and types nothing read: `Decoding.Options.Strictness`
+  and `Strictness_Mode`; `Encoding.Options.Metadata`; the `Limit_Set`
+  fields `Max_Markers`, `Max_Segments`, `Max_Warning_Records`,
+  `Max_Diagnostic_Events`, `Max_Recovery_Attempts`,
+  `Max_Restart_Resync_Bytes` and `Max_Progressive_Scan_Work`; the encoder
+  states `Accepting_Input` and `Preparing_Scans`; `Image_Completeness`;
+  `Errors.Warning`, `Warning_Code` and `Warning_Severity`; and
+  `Diagnostic_Context.Underlying_Code` / `Has_Underlying_Code`.
+- `Raw_Sample_At` returns zero, and `Try_Raw_Sample_At` reports
+  `Invalid_State`, for a stored two-byte value above 4095 instead of raising
+  `Constraint_Error`.
+- JBIG2: freeing saved coding contexts returns their working memory to the
+  session. `Image_Blocks.Fill_YCbCr_Planes` reports the samples of all three
+  planes, like the other plane fillers.
 - Documentation: every specification now carries complete GNATdoc
   comments (GNATdoc 25 `--style leading --generate private` reports no
   warning, from 1,735 before), and placeholder comments were replaced with
@@ -9,9 +35,7 @@
   `jpeglib_check`, now fails on any GNATdoc warning or error. To let
   GNATdoc document their generic formals, the inverse wavelets are now
   generic packages `Filter_53` and `Filter_97` with a procedure `Inverse`;
-  the filter code is unchanged. Comments now state plainly where an option
-  or limit is not read (for example `Decoding.Options.Strictness` and
-  several `Limit_Set` fields).
+  the filter code is unchanged.
 - JPEG 2000 working memory and tile output. Each tile-component plane is
   now held in 32-bit elements when the codestream's parameters prove its
   values fit: 5/3 planes are Integer_32 when a bound derived from the bands'

@@ -24,8 +24,6 @@ package Jpeglib.Encoding is
    --  @enum Initialized Bound to a destination; nothing defined or written yet.
    --  @enum Image_Defined Define_Image fixed the image geometry.
    --  @enum Accepting_Metadata At least one metadata segment was added.
-   --  @enum Accepting_Input Not entered by the current encoder.
-   --  @enum Preparing_Scans Not entered by the current encoder.
    --  @enum Writing_Scans An encode is in progress.
    --  @enum Completed An encode wrote a complete JPEG stream.
    --  @enum Cancelled Cancel was called.
@@ -36,8 +34,6 @@ package Jpeglib.Encoding is
       Initialized,
       Image_Defined,
       Accepting_Metadata,
-      Accepting_Input,
-      Preparing_Scans,
       Writing_Scans,
       Completed,
       Cancelled,
@@ -123,7 +119,6 @@ package Jpeglib.Encoding is
    --  @field Lossless_Point_Transform The point transform of a lossless encode.
    --  @field Subsampling The chroma subsampling for RGB-family input in a DCT encode.
    --  @field Restart The restart interval in MCUs; 0 writes no restart markers.
-   --  @field Metadata Not read by the encoder; only segments added with Add_Metadata_Segment are written.
    type Options is record
       Quality : Positive range 1 .. 100 := 75;
       Mode : Encoding_Mode := Sequential_DCT;
@@ -135,7 +130,6 @@ package Jpeglib.Encoding is
       Lossless_Point_Transform : Lossless_Point_Transform_Value := 0;
       Subsampling : Chroma_Subsampling := Subsampling_420;
       Restart : Restart_Interval := 0;
-      Metadata : Jpeglib.Metadata.Metadata_Policy := Jpeglib.Metadata.Discard_All;
    end record;
 
    --  A JPEG encoder bound to one destination at a time.
@@ -184,7 +178,8 @@ package Jpeglib.Encoding is
    --  @param Descriptor The geometry, checked against the limits and for a consistent stride and size.
    --  @return Success, or the first error.
    function Define_Image (Object : in out Encoder; Descriptor : Images.Image_Descriptor) return Results.Result;
-   --  Add a segment to write right after SOI, before the JFIF header; allowed before the encode.
+   --  Add a segment to write after SOI and the JFIF APP0 header, before the tables; segments keep the order
+   --  they were added in. Allowed before the encode.
    --  @param Object The encoder; Accepting_Metadata on success, Failed on failure.
    --  @param Marker An APPn or COM marker code, otherwise Marker_Unexpected.
    --  @param Payload The segment payload, non-empty; referenced, not copied, so it must stay
