@@ -493,7 +493,8 @@ package body Jpeglib.Internal.Encoder_Huffman_Optimization is
       Restart : Restart_Interval;
       DC_Definition : out Huffman.Huffman_Definition;
       AC_Definition : out Huffman.Huffman_Definition;
-      Refine : Boolean := False)
+      Refine : Boolean := False;
+      Zero_Residual_Frame : Boolean := False)
    is
       DC_Frequencies : Huffman.Symbol_Frequencies := [others => 0];
       AC_Frequencies : Huffman.Symbol_Frequencies := [others => 0];
@@ -536,7 +537,59 @@ package body Jpeglib.Internal.Encoder_Huffman_Optimization is
          end loop;
       end loop;
 
+      if Zero_Residual_Frame then
+         Count_Zero_Residual_Blocks
+           (DC_Frequencies,
+            AC_Frequencies,
+            C_Blocks'Length + M_Blocks'Length + Y_Blocks'Length + K_Blocks'Length);
+      end if;
+
       DC_Definition := Huffman.Optimized_Definition (DC_Frequencies);
       AC_Definition := Huffman.Optimized_Definition (AC_Frequencies);
    end Optimized_Definitions_For_CMYK_Blocks;
+
+   procedure Optimized_Definitions_For_Gray_Alpha_Blocks
+     (Gray_Blocks : Jpeglib.Coefficients.DCT_Block_Array;
+      Alpha_Blocks : Jpeglib.Coefficients.DCT_Block_Array;
+      Restart : Restart_Interval;
+      DC_Definition : out Huffman.Huffman_Definition;
+      AC_Definition : out Huffman.Huffman_Definition;
+      Refine : Boolean := False;
+      Zero_Residual_Frame : Boolean := False)
+   is
+      DC_Frequencies : Huffman.Symbol_Frequencies := [others => 0];
+      AC_Frequencies : Huffman.Symbol_Frequencies := [others => 0];
+      First_Al : constant Natural := Natural (Encoder_Progressive_Scans.First_Point_Transform (Refine));
+      Gray_Predictor : Long_Long_Integer := 0;
+      Alpha_Predictor : Long_Long_Integer := 0;
+      Counter : Restart_Counter := (Interval => Restart, Coded => 0);
+      Reset : Boolean;
+   begin
+      for Offset in 0 .. Gray_Blocks'Length - 1 loop
+         declare
+            Gray_Block : Jpeglib.Coefficients.DCT_Block renames Gray_Blocks (Gray_Blocks'First + Offset);
+            Alpha_Block : Jpeglib.Coefficients.DCT_Block renames Alpha_Blocks (Alpha_Blocks'First + Offset);
+         begin
+            Count_DC (DC_Frequencies, Gray_Predictor, Gray_Block, First_Al);
+            Count_DC (DC_Frequencies, Alpha_Predictor, Alpha_Block, First_Al);
+            Count_AC_Scans (AC_Frequencies, Gray_Block, Refine);
+            Count_AC_Scans (AC_Frequencies, Alpha_Block, Refine);
+         end;
+
+         --  One block of each component an MCU: the interleaved sequential scan and the two
+         --  non-interleaved progressive scans restart after the same blocks of each component.
+         End_MCU (Counter, Reset);
+         if Reset then
+            Gray_Predictor := 0;
+            Alpha_Predictor := 0;
+         end if;
+      end loop;
+
+      if Zero_Residual_Frame then
+         Count_Zero_Residual_Blocks (DC_Frequencies, AC_Frequencies, Gray_Blocks'Length + Alpha_Blocks'Length);
+      end if;
+
+      DC_Definition := Huffman.Optimized_Definition (DC_Frequencies);
+      AC_Definition := Huffman.Optimized_Definition (AC_Frequencies);
+   end Optimized_Definitions_For_Gray_Alpha_Blocks;
 end Jpeglib.Internal.Encoder_Huffman_Optimization;

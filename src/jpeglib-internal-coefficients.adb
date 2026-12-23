@@ -651,21 +651,29 @@ package body Jpeglib.Internal.Coefficients is
       return Bit_Streams.Write_Bits (Bits, Amplitude.Category, Amplitude.Bits);
    end Write_Amplitude;
 
-   function Scale_For (Al : Successive_Approximation_Value) return Long_Long_Integer is
-   begin
-      return Approximation_Scale (Al);
-   end Scale_For;
+   --  2 ** Al for the point transforms of T.81 G.1.1.1.1 (Al <= 13, Table B.3).
+   subtype Approximation_Scale_Value is
+     Long_Long_Integer range 1 .. 2 ** Natural (Successive_Approximation_Value'Last);
 
+   --  The four point-transform helpers below are total by construction and carry no exception
+   --  handler: Value is an Integer_32 and Scale_For (Al) lies in 1 .. 2 ** 13, so the arithmetic in
+   --  Long_Long_Integer cannot overflow (the magnitude of Integer_32'First is 2 ** 31), the quotient
+   --  of Successive_Value lies between 0 and Value, the floor quotient of DC_Successive_Value between
+   --  Value and 0 (Value / Scale rounded down is no smaller than Integer_32'First), and a mod 2 is 0 or
+   --  1. Their conversions keep their range checks; one could only fail on a defect, and the
+   --  Constraint_Error would reach the encoder's handler, which reports a failure, instead of
+   --  becoming a coded zero.
+   function Scale_For (Al : Successive_Approximation_Value) return Approximation_Scale_Value is
+     (Approximation_Scale (Al));
+
+   --  The AC point transform of T.81 G.1.1.1.1: Value divided by 2 ** Al, rounded towards zero, so a
+   --  coefficient keeps its sign.
    function Successive_Value
      (Value : Jpeglib.Coefficients.Quantized_Coefficient;
       Al : Successive_Approximation_Value) return Jpeglib.Coefficients.Quantized_Coefficient
    is
-   begin
-      return Jpeglib.Coefficients.Quantized_Coefficient (Long_Long_Integer (Value) / Scale_For (Al));
-   exception
-      when Constraint_Error =>
-         return 0;
-   end Successive_Value;
+     (Jpeglib.Coefficients.Quantized_Coefficient (Long_Long_Integer (Value) / Scale_For (Al)))
+   with Post => abs Long_Long_Integer (Successive_Value'Result) <= abs Long_Long_Integer (Value);
 
    --  The DC point transform: an arithmetic shift right by Al, which
    --  rounds towards minus infinity -- -3 by one is -2 -- where the AC
@@ -676,43 +684,23 @@ package body Jpeglib.Internal.Coefficients is
      (Value : Jpeglib.Coefficients.Quantized_Coefficient;
       Al : Successive_Approximation_Value) return Jpeglib.Coefficients.Quantized_Coefficient
    is
-      Scale : constant Long_Long_Integer := Scale_For (Al);
-      Signed : constant Long_Long_Integer := Long_Long_Integer (Value);
-   begin
-      return Jpeglib.Coefficients.Quantized_Coefficient ((Signed - (Signed mod Scale)) / Scale);
-   exception
-      when Constraint_Error =>
-         return 0;
-   end DC_Successive_Value;
+     (Jpeglib.Coefficients.Quantized_Coefficient
+        ((Long_Long_Integer (Value) - Long_Long_Integer (Value) mod Scale_For (Al)) / Scale_For (Al)));
 
-   --  Bit Al of the DC's two's complement, which is what a decoder ORs in.
+   --  Bit Al of the DC's two's complement, which is what a decoder ORs in (T.81 G.1.2.1).
    function DC_Refinement_Bit
      (Value : Jpeglib.Coefficients.Quantized_Coefficient;
       Al : Successive_Approximation_Value) return Bit_Streams.Bit_Value
    is
-   begin
-      return Bit_Streams.Bit_Value (Long_Long_Integer (DC_Successive_Value (Value, Al)) mod 2);
-   exception
-      when Constraint_Error =>
-         return 0;
-   end DC_Refinement_Bit;
+     (Bit_Streams.Bit_Value (Long_Long_Integer (DC_Successive_Value (Value, Al)) mod 2));
 
+   --  Bit Al of the magnitude of an AC coefficient, the correction bit of a refinement scan (T.81
+   --  G.1.2.3).
    function Refinement_Bit
      (Value : Jpeglib.Coefficients.Quantized_Coefficient;
       Al : Successive_Approximation_Value) return Bit_Streams.Bit_Value
    is
-      Magnitude : Long_Long_Integer := Long_Long_Integer (Value);
-      Scale : constant Long_Long_Integer := Scale_For (Al);
-   begin
-      if Magnitude < 0 then
-         Magnitude := -Magnitude;
-      end if;
-
-      return Bit_Streams.Bit_Value ((Magnitude / Scale) mod 2);
-   exception
-      when Constraint_Error =>
-         return 0;
-   end Refinement_Bit;
+     (Bit_Streams.Bit_Value ((abs Long_Long_Integer (Value) / Scale_For (Al)) mod 2));
 
    function Encode_Baseline_Block
      (Bits : in out Bit_Streams.Bit_Writer;

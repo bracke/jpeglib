@@ -448,10 +448,10 @@ package Jpeglib.Internal.Writers is
    --  @param Al The successive approximation bit position (point transform) of this scan.
    --  @param DC_Table The component's DC entropy table slot (Td).
    --  @param AC_Table The component's AC entropy table slot (Ta).
-   --  @return Success; Scan_Invalid_Definition, before writing anything, unless the scan is a sequential
-   --  scan (Ss = 0, Se = 63, Ah = Al = 0; T.81 Table B.3), a progressive DC scan (Ss = Se = 0) or a
-   --  progressive AC scan (1 <= Ss <= Se <= 63), Ah being 0 or Al + 1 in a progressive scan (G.1.1.1);
-   --  otherwise the destination's error, or Output_Limit_Exceeded on a short write.
+   --  @return Success; Scan_Invalid_Definition, before writing anything, unless the scan is a progressive
+   --  DC scan (Ss = Se = 0) or a progressive AC scan (1 <= Ss <= Se <= 63), Ah being 0 or Al + 1 (T.81
+   --  G.1.1.1); a sequential scan (Ss = 0, Se = 63) is refused, Write_SOS_Grayscale writes it; otherwise
+   --  the destination's error, or Output_Limit_Exceeded on a short write.
    function Write_SOS_Grayscale_Progressive
      (Output : in out Streams.Destination'Class;
       Spectral_Start : Spectral_Selection_Index;
@@ -497,6 +497,22 @@ package Jpeglib.Internal.Writers is
       Luma_DC_Table : Huffman_Table_Index := 0;
       Chroma_DC_Table : Huffman_Table_Index := 1) return Results.Result;
 
+   --  Writes a sequential scan header for one component of any identifier: Ss = 0, Se = 63, Ah = Al = 0
+   --  (T.81 B.2.3, Table B.3), as the sequential arithmetic encoders code each component in a scan of
+   --  its own.
+   --  @param Output The destination the segment is appended to.
+   --  @param Component The component identifier (Cs).
+   --  @param DC_Table The component's DC entropy table slot (Td).
+   --  @param AC_Table The component's AC entropy table slot (Ta).
+   --  @return Success, or the destination's error, or Output_Limit_Exceeded on a short write. The scan
+   --  is checked with Library_Policy.Scan_Header_Is_Legal for a sequential frame like the other scan
+   --  headers; its fixed values always pass.
+   function Write_SOS_Component
+     (Output : in out Streams.Destination'Class;
+      Component : Component_Identifier;
+      DC_Table : Huffman_Table_Index := 0;
+      AC_Table : Huffman_Table_Index := 0) return Results.Result;
+
    --  Writes a progressive scan header for one component of any identifier.
    --  @param Output The destination the segment is appended to.
    --  @param Component The component identifier (Cs).
@@ -506,10 +522,10 @@ package Jpeglib.Internal.Writers is
    --  @param Al The successive approximation bit position (point transform) of this scan.
    --  @param DC_Table The component's DC entropy table slot (Td).
    --  @param AC_Table The component's AC entropy table slot (Ta).
-   --  @return Success; Scan_Invalid_Definition, before writing anything, unless the scan is a sequential
-   --  scan (Ss = 0, Se = 63, Ah = Al = 0; T.81 Table B.3), a progressive DC scan (Ss = Se = 0) or a
-   --  progressive AC scan (1 <= Ss <= Se <= 63), Ah being 0 or Al + 1 in a progressive scan (G.1.1.1);
-   --  otherwise the destination's error, or Output_Limit_Exceeded on a short write.
+   --  @return Success; Scan_Invalid_Definition, before writing anything, unless the scan is a progressive
+   --  DC scan (Ss = Se = 0) or a progressive AC scan (1 <= Ss <= Se <= 63), Ah being 0 or Al + 1 (T.81
+   --  G.1.1.1); a sequential scan (Ss = 0, Se = 63) is refused, Write_SOS_Component writes it; otherwise
+   --  the destination's error, or Output_Limit_Exceeded on a short write.
    function Write_SOS_Component_Progressive
      (Output : in out Streams.Destination'Class;
       Component : Component_Identifier;

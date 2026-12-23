@@ -1035,12 +1035,13 @@ package body Jpeglib.Internal.Baseline_Encoder is
       Input : Images.Image_View;
       Restart : Restart_Interval := 0;
       Quality : Positive := 75;
+      Optimize_Huffman : Boolean := False;
       Differential : Boolean := False;
       Hierarchical : Boolean := False;
       Encoded_Metadata : Metadata.Encode_Segment_Array := Metadata.No_Encode_Segments) return Results.Result
    is
-      DC_Definition : constant Huffman.Huffman_Definition := Huffman.Standard_Luminance_DC;
-      AC_Definition : constant Huffman.Huffman_Definition := Huffman.Standard_Luminance_AC;
+      DC_Definition : Huffman.Huffman_Definition := Huffman.Standard_Luminance_DC;
+      AC_Definition : Huffman.Huffman_Definition := Huffman.Standard_Luminance_AC;
       Luma_Quantization : constant Quantization.Quantization_Table :=
         Quantization.Luma_Table_For_Quality (Quality);
       Needed : Block_Count;
@@ -1101,6 +1102,17 @@ package body Jpeglib.Internal.Baseline_Encoder is
               Mode => Image_Blocks.Full_Forward);
          if not Results.Succeeded (Alpha_Result.Outcome) then
             return Alpha_Result.Outcome;
+         end if;
+
+         --  The zero-residual frame below codes its scan with the same tables, so they count it too.
+         if Optimize_Huffman then
+            Encoder_Huffman_Optimization.Optimized_Definitions_For_Gray_Alpha_Blocks
+              (Gray_Blocks,
+               Alpha_Blocks,
+               Restart,
+               DC_Definition,
+               AC_Definition,
+               Zero_Residual_Frame => Hierarchical or else Differential);
          end if;
 
          Outcome :=
@@ -3173,12 +3185,13 @@ package body Jpeglib.Internal.Baseline_Encoder is
       Restart : Restart_Interval := 0;
       Quality : Positive := 75;
       Refine : Boolean := False;
+      Optimize_Huffman : Boolean := False;
       Differential : Boolean := False;
       Hierarchical : Boolean := False;
       Encoded_Metadata : Metadata.Encode_Segment_Array := Metadata.No_Encode_Segments) return Results.Result
    is
-      DC_Definition : constant Huffman.Huffman_Definition := Huffman.Standard_Luminance_DC;
-      AC_Definition : constant Huffman.Huffman_Definition := Huffman.Standard_Luminance_AC;
+      DC_Definition : Huffman.Huffman_Definition := Huffman.Standard_Luminance_DC;
+      AC_Definition : Huffman.Huffman_Definition := Huffman.Standard_Luminance_AC;
       Luma_Quantization : constant Quantization.Quantization_Table :=
         Quantization.Luma_Table_For_Quality (Quality);
       Needed : Block_Count;
@@ -3242,6 +3255,11 @@ package body Jpeglib.Internal.Baseline_Encoder is
               Mode => Image_Blocks.Full_Forward);
          if not Results.Succeeded (Alpha_Result.Outcome) then
             return Alpha_Result.Outcome;
+         end if;
+
+         if Optimize_Huffman then
+            Encoder_Huffman_Optimization.Optimized_Definitions_For_Gray_Alpha_Blocks
+              (Gray_Blocks, Alpha_Blocks, Restart, DC_Definition, AC_Definition, Refine => Refine);
          end if;
 
          Outcome :=
@@ -3831,13 +3849,14 @@ package body Jpeglib.Internal.Baseline_Encoder is
       Input : Images.Image_View;
       Restart : Restart_Interval := 0;
       Quality : Positive := 75;
+      Optimize_Huffman : Boolean := False;
       Differential : Boolean := False;
       Hierarchical : Boolean := False;
       YCCK : Boolean := False;
       Encoded_Metadata : Metadata.Encode_Segment_Array := Metadata.No_Encode_Segments) return Results.Result
    is
-      DC_Definition : constant Huffman.Huffman_Definition := Huffman.Standard_Luminance_DC;
-      AC_Definition : constant Huffman.Huffman_Definition := Huffman.Standard_Luminance_AC;
+      DC_Definition : Huffman.Huffman_Definition := Huffman.Standard_Luminance_DC;
+      AC_Definition : Huffman.Huffman_Definition := Huffman.Standard_Luminance_AC;
       Quantization_Table : constant Quantization.Quantization_Table := Quantization.Luma_Table_For_Quality (Quality);
       Width_N : constant Natural := Natural (Input.Descriptor.Width);
       Height_N : constant Natural := Natural (Input.Descriptor.Height);
@@ -3948,6 +3967,21 @@ package body Jpeglib.Internal.Baseline_Encoder is
             return Block_Result.Outcome;
          end if;
 
+         --  The zero-residual frame below codes its scan with the same tables, so they count it too.
+         if Optimize_Huffman then
+            Encoder_Huffman_Optimization.Optimized_Definitions_For_CMYK_Blocks
+              (C_Blocks,
+               M_Blocks,
+               Y_Blocks,
+               K_Blocks,
+               Block_Columns,
+               Block_Rows,
+               Restart,
+               DC_Definition,
+               AC_Definition,
+               Zero_Residual_Frame => Hierarchical or else Differential);
+         end if;
+
          Outcome :=
            Write_CMYK_Headers
              (Output,
@@ -4052,13 +4086,14 @@ package body Jpeglib.Internal.Baseline_Encoder is
       Restart : Restart_Interval := 0;
       Quality : Positive := 75;
       Refine : Boolean := False;
+      Optimize_Huffman : Boolean := False;
       Differential : Boolean := False;
       Hierarchical : Boolean := False;
       YCCK : Boolean := False;
       Encoded_Metadata : Metadata.Encode_Segment_Array := Metadata.No_Encode_Segments) return Results.Result
    is
-      DC_Definition : constant Huffman.Huffman_Definition := Huffman.Standard_Luminance_DC;
-      AC_Definition : constant Huffman.Huffman_Definition := Huffman.Standard_Luminance_AC;
+      DC_Definition : Huffman.Huffman_Definition := Huffman.Standard_Luminance_DC;
+      AC_Definition : Huffman.Huffman_Definition := Huffman.Standard_Luminance_AC;
       Quantization_Table : constant Quantization.Quantization_Table := Quantization.Luma_Table_For_Quality (Quality);
       Width_N : constant Natural := Natural (Input.Descriptor.Width);
       Height_N : constant Natural := Natural (Input.Descriptor.Height);
@@ -4066,8 +4101,9 @@ package body Jpeglib.Internal.Baseline_Encoder is
       Padded_Height : constant Image_Height := Image_Height (Ceiling_Divide (Height_N, 8) * 8);
       Full_Count : constant Byte_Count := Plane_Sample_Count (Input.Descriptor.Width, Input.Descriptor.Height);
       Padded_Count : constant Byte_Count := Plane_Sample_Count (Padded_Width, Padded_Height);
-      Block_Total : constant Block_Count :=
-        Block_Count (Positive (Natural (Padded_Width) / 8)) * Block_Count (Positive (Natural (Padded_Height) / 8));
+      Block_Columns : constant Positive := Positive (Natural (Padded_Width) / 8);
+      Block_Rows : constant Positive := Positive (Natural (Padded_Height) / 8);
+      Block_Total : constant Block_Count := Block_Count (Block_Columns) * Block_Count (Block_Rows);
       Outcome : Results.Result;
    begin
       --  A differential frame occurs only in a hierarchical process, after DHP and a non-differential
@@ -4167,6 +4203,20 @@ package body Jpeglib.Internal.Baseline_Encoder is
              (K_Padded, Padded_Width, Padded_Height, Quantization_Table, K_Blocks, Image_Blocks.Full_Forward);
          if not Results.Succeeded (Block_Result.Outcome) then
             return Block_Result.Outcome;
+         end if;
+
+         if Optimize_Huffman then
+            Encoder_Huffman_Optimization.Optimized_Definitions_For_CMYK_Blocks
+              (C_Blocks,
+               M_Blocks,
+               Y_Blocks,
+               K_Blocks,
+               Block_Columns,
+               Block_Rows,
+               Restart,
+               DC_Definition,
+               AC_Definition,
+               Refine => Refine);
          end if;
 
          Outcome :=

@@ -629,7 +629,7 @@ package body Jpeglib_Testing.Test_Header_Fixes is
          "refinement with Ah /= Al + 1");
       Expect (Writers.Write_SOS_Grayscale_Progressive (Target, 0, 0, Ah => 2, Al => 1), True, "DC refinement");
       Expect (Writers.Write_SOS_Grayscale_Progressive (Target, 1, 63, Al => 13), True, "AC first scan Al 13");
-      Expect (Writers.Write_SOS_Grayscale_Progressive (Target, 0, 63), True, "sequential scan");
+      Expect (Writers.Write_SOS_Grayscale_Progressive (Target, 0, 63), False, "sequential scan");
       Expect
         (Writers.Write_SOS_Grayscale_Progressive (Target, 0, 63, Al => 1), False, "sequential scan with Al 1");
       Expect
