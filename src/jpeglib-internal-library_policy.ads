@@ -3,13 +3,19 @@ with Jpeglib.Encoding;
 with Jpeglib.Metadata;
 
 package Jpeglib.Internal.Library_Policy is
+   --  @summary Policy predicates that model the library's state, metadata, scan and output-span rules
+   --  for the proof profile.
+   --  @description Expression functions with postconditions, proved by GNATprove under SPARK_Mode (see
+   --  docs/proof_profile.md). No library body calls them.
+
    pragma Preelaborate;
    pragma SPARK_Mode (On);
    use type Metadata.Metadata_Kind;
 
-   --  Decode entry allowed.
-   --  @param State See package contract for this parameter.
-   --  @return Operation result.
+   --  Whether a decode entry point may run in a decoder state.
+   --  @param State The decoder's current state.
+   --  @return True only for Initialized and Header_Ready; in particular False for Cancelled, Failed and
+   --  Finalized.
    function Decode_Entry_Allowed
      (State : Decoding.Decoder_State) return Boolean is
      (State in Decoding.Initialized | Decoding.Header_Ready)
@@ -17,9 +23,10 @@ package Jpeglib.Internal.Library_Policy is
        (if State in Decoding.Cancelled | Decoding.Failed | Decoding.Finalized
         then not Decode_Entry_Allowed'Result);
 
-   --  Encode entry allowed.
-   --  @param State See package contract for this parameter.
-   --  @return Operation result.
+   --  Whether an encode entry point may run in an encoder state.
+   --  @param State The encoder's current state.
+   --  @return True only for Image_Defined and Accepting_Metadata; in particular False for Cancelled, Failed
+   --  and Finalized.
    function Encode_Entry_Allowed
      (State : Encoding.Encoder_State) return Boolean is
      (State in Encoding.Image_Defined | Encoding.Accepting_Metadata)
@@ -27,11 +34,12 @@ package Jpeglib.Internal.Library_Policy is
        (if State in Encoding.Cancelled | Encoding.Failed | Encoding.Finalized
         then not Encode_Entry_Allowed'Result);
 
-   --  Metadata total is bounded.
-   --  @param Current See package contract for this parameter.
-   --  @param Payload See package contract for this parameter.
-   --  @param Limit See package contract for this parameter.
-   --  @return Operation result.
+   --  Whether adding a metadata payload keeps the running total within a limit, without overflow.
+   --  @param Current Metadata bytes already counted.
+   --  @param Payload Bytes of the payload to add.
+   --  @param Limit The total byte limit.
+   --  @return True when Current <= Limit and Payload <= Limit - Current, which implies
+   --  Current + Payload <= Limit.
    function Metadata_Total_Is_Bounded
      (Current : Byte_Count;
       Payload : Byte_Count;
@@ -40,19 +48,19 @@ package Jpeglib.Internal.Library_Policy is
      with Post =>
        (if Metadata_Total_Is_Bounded'Result then Current + Payload <= Limit);
 
-   --  Metadata segment is bounded.
-   --  @param Payload See package contract for this parameter.
-   --  @param Segment_Limit See package contract for this parameter.
-   --  @return Operation result.
+   --  Whether one metadata segment's payload is within the per-segment limit.
+   --  @param Payload Bytes of the segment payload.
+   --  @param Segment_Limit The per-segment byte limit.
+   --  @return True when Payload <= Segment_Limit.
    function Metadata_Segment_Is_Bounded
      (Payload : Byte_Count;
       Segment_Limit : Byte_Count) return Boolean is
      (Payload <= Segment_Limit);
 
-   --  Metadata callback is bounded.
-   --  @param Current_Callbacks See package contract for this parameter.
-   --  @param Callback_Limit See package contract for this parameter.
-   --  @return Operation result.
+   --  Whether one more metadata callback is within the callback limit.
+   --  @param Current_Callbacks Callbacks already made.
+   --  @param Callback_Limit The most callbacks allowed.
+   --  @return True when Current_Callbacks < Callback_Limit, so one more call stays within the limit.
    function Metadata_Callback_Is_Bounded
      (Current_Callbacks : Natural;
       Callback_Limit : Natural) return Boolean is
@@ -60,11 +68,13 @@ package Jpeglib.Internal.Library_Policy is
      with Post =>
        (if Metadata_Callback_Is_Bounded'Result then Current_Callbacks + 1 <= Callback_Limit);
 
-   --  Retains metadata.
-   --  @param Policy See package contract for this parameter.
-   --  @param Kind See package contract for this parameter.
-   --  @param Selected See package contract for this parameter.
-   --  @return Operation result.
+   --  Whether a metadata policy retains the payload of a segment of a kind.
+   --  @param Policy The decoder's metadata policy.
+   --  @param Kind The segment's kind.
+   --  @param Selected The kinds selected for Preserve_Selected; ignored by the other policies.
+   --  @return True for Preserve_All_Bounded; for Preserve_Known, True unless Kind is Unknown_APP; for
+   --  Preserve_Selected, Selected (Kind); False for Discard_All, Parse_Known_Without_Retention and
+   --  Stream_To_Callback.
    function Retains_Metadata
      (Policy : Metadata.Metadata_Policy;
       Kind : Metadata.Metadata_Kind;
@@ -75,15 +85,19 @@ package Jpeglib.Internal.Library_Policy is
         when Metadata.Preserve_Selected => Selected (Kind),
         when others => False);
 
-   --  Scan header is legal.
-   --  @param Mode See package contract for this parameter.
-   --  @param Component_Total See package contract for this parameter.
-   --  @param Scan_Components See package contract for this parameter.
-   --  @param Spectral_Start See package contract for this parameter.
-   --  @param Spectral_End See package contract for this parameter.
-   --  @param Successive_High See package contract for this parameter.
-   --  @param Successive_Low See package contract for this parameter.
-   --  @return Operation result.
+   --  Whether a scan header's parameters are legal for a frame mode.
+   --  @param Mode The frame's coding process.
+   --  @param Component_Total Components in the frame (Nf).
+   --  @param Scan_Components Components in the scan (Ns).
+   --  @param Spectral_Start Ss: start of spectral selection, or the predictor for lossless.
+   --  @param Spectral_End Se: end of spectral selection.
+   --  @param Successive_High Ah: previous successive approximation bit position.
+   --  @param Successive_Low Al: successive approximation bit position, or the point transform for lossless.
+   --  @return False when Scan_Components exceeds Component_Total, and otherwise: for Baseline_DCT, True only
+   --  when Ss = 0, Se = 63, Ah = 0 and Al = 0; for Progressive_DCT and Differential_Progressive_DCT, True
+   --  when Ss = Se = 0 (DC scan) or 1 <= Ss <= Se <= 63 (AC scan), with Ah and Al not checked; for
+   --  Lossless and Differential_Lossless, True when Ss in 1 .. 7, Se = 0, Ah = 0 and Al <= 7; False for
+   --  every other mode (Extended_Sequential_DCT, Differential_Sequential_DCT, Unsupported_Frame).
    function Scan_Header_Is_Legal
      (Mode : Frame_Mode;
       Component_Total : Component_Count;
@@ -117,13 +131,15 @@ package Jpeglib.Internal.Library_Policy is
        (if Scan_Header_Is_Legal'Result
         then Scan_Components <= Component_Total and then Spectral_Start <= 63 and then Spectral_End <= 63);
 
-   --  Output span is bounded.
-   --  @param Height See package contract for this parameter.
-   --  @param Row_Bytes See package contract for this parameter.
-   --  @param Stride See package contract for this parameter.
-   --  @param Accessible See package contract for this parameter.
-   --  @param Limit See package contract for this parameter.
-   --  @return Operation result.
+   --  Whether an output buffer described by height, row bytes and stride fits the accessible bytes and the
+   --  limit, with every intermediate product free of overflow.
+   --  @param Height Rows of output.
+   --  @param Row_Bytes Bytes written per row.
+   --  @param Stride Bytes from the start of one row to the start of the next.
+   --  @param Accessible Bytes of the buffer the caller may write.
+   --  @param Limit The upper bound on Accessible.
+   --  @return True when Stride > 0, Row_Bytes <= Stride, Stride * (Height - 1) + Row_Bytes does not overflow
+   --  and is at most Accessible, and Accessible <= Limit.
    function Output_Span_Is_Bounded
      (Height : Image_Height;
       Row_Bytes : Byte_Count;

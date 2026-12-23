@@ -18,22 +18,25 @@ package Jpeglib.Internal.Encoder_Headers is
      (Output : in out Streams.Destination'Class;
       Encoded_Metadata : Metadata.Encode_Segment_Array) return Results.Result;
 
-   --  Write dhp if hierarchical.
-   --  @param Output See package contract for this parameter.
-   --  @param Hierarchical See package contract for this parameter.
-   --  @return Operation result.
+   --  Writes a DHP segment when Hierarchical is True, and nothing otherwise. The segment's payload is
+   --  two zero bytes, not a frame-header-shaped DHP (T.81 B.3.2); this decoder only notes and skips it.
+   --  @param Output The destination the segment is appended to.
+   --  @param Hierarchical True to write the DHP segment.
+   --  @return Success (also when nothing is written), or the destination's write failure.
    function Write_DHP_If_Hierarchical
      (Output : in out Streams.Destination'Class;
       Hierarchical : Boolean) return Results.Result;
 
-   --  Write dct sof grayscale.
-   --  @param Output See package contract for this parameter.
-   --  @param Marker See package contract for this parameter.
-   --  @param Width See package contract for this parameter.
-   --  @param Height See package contract for this parameter.
-   --  @param Precision See package contract for this parameter.
-   --  @param Quantization_Table See package contract for this parameter.
-   --  @return Operation result.
+   --  Writes a one-component frame header: Marker with P = Precision, Y = Height, X = Width,
+   --  Nf = 1, component 1 with sampling factors 1x1 and quantization table Quantization_Table.
+   --  @param Output The destination the segment is appended to.
+   --  @param Marker The SOFn marker to write (for example SOF0, SOF1, SOF2, SOF5, SOF9 or SOF13).
+   --  @param Width The image width in samples, at most 65535.
+   --  @param Height The image height in lines, at most 65535.
+   --  @param Precision The sample precision P in bits.
+   --  @param Quantization_Table The quantization table selector Tq of the component.
+   --  @return Success; Frame_Invalid_Definition when Width or Height exceeds 65535 (nothing is
+   --  written); or the destination's write failure.
    function Write_DCT_SOF_Grayscale
      (Output : in out Streams.Destination'Class;
       Marker : Marker_Code;
@@ -42,13 +45,16 @@ package Jpeglib.Internal.Encoder_Headers is
       Precision : Sample_Precision := 8;
       Quantization_Table : Quantization_Table_Index := 0) return Results.Result;
 
-   --  Write dct sof gray alpha.
-   --  @param Output See package contract for this parameter.
-   --  @param Marker See package contract for this parameter.
-   --  @param Width See package contract for this parameter.
-   --  @param Height See package contract for this parameter.
-   --  @param Quantization_Table See package contract for this parameter.
-   --  @return Operation result.
+   --  Writes a two-component frame header: Marker with P = 8, Y = Height, X = Width, Nf = 2,
+   --  components 1 (gray) and 2 (alpha), both with sampling factors 1x1 and quantization table
+   --  Quantization_Table.
+   --  @param Output The destination the segment is appended to.
+   --  @param Marker The SOFn marker to write.
+   --  @param Width The image width in samples, at most 65535.
+   --  @param Height The image height in lines, at most 65535.
+   --  @param Quantization_Table The quantization table selector Tq of both components.
+   --  @return Success; Frame_Invalid_Definition when Width or Height exceeds 65535 (nothing is
+   --  written); or the destination's write failure.
    function Write_DCT_SOF_Gray_Alpha
      (Output : in out Streams.Destination'Class;
       Marker : Marker_Code;
@@ -56,17 +62,20 @@ package Jpeglib.Internal.Encoder_Headers is
       Height : Image_Height;
       Quantization_Table : Quantization_Table_Index := 0) return Results.Result;
 
-   --  Write dct sof ycbcr.
-   --  @param Output See package contract for this parameter.
-   --  @param Marker See package contract for this parameter.
-   --  @param Width See package contract for this parameter.
-   --  @param Height See package contract for this parameter.
-   --  @param Luma_Horizontal_Sampling See package contract for this parameter.
-   --  @param Luma_Vertical_Sampling See package contract for this parameter.
-   --  @param Precision See package contract for this parameter.
-   --  @param Luma_Quantization_Table See package contract for this parameter.
-   --  @param Chroma_Quantization_Table See package contract for this parameter.
-   --  @return Operation result.
+   --  Writes a three-component frame header: Marker with P = Precision, Y = Height, X = Width,
+   --  Nf = 3, component 1 (Y) with the given luma sampling factors and Luma_Quantization_Table, and
+   --  components 2 (Cb) and 3 (Cr) with sampling factors 1x1 and Chroma_Quantization_Table.
+   --  @param Output The destination the segment is appended to.
+   --  @param Marker The SOFn marker to write.
+   --  @param Width The image width in samples, at most 65535.
+   --  @param Height The image height in lines, at most 65535.
+   --  @param Luma_Horizontal_Sampling The horizontal sampling factor H of component 1, 1 .. 4.
+   --  @param Luma_Vertical_Sampling The vertical sampling factor V of component 1, 1 .. 4.
+   --  @param Precision The sample precision P in bits.
+   --  @param Luma_Quantization_Table The quantization table selector Tq of component 1.
+   --  @param Chroma_Quantization_Table The quantization table selector Tq of components 2 and 3.
+   --  @return Success; Frame_Invalid_Definition when Width or Height exceeds 65535 or a luma
+   --  sampling factor is outside 1 .. 4 (nothing is written); or the destination's write failure.
    function Write_DCT_SOF_YCbCr
      (Output : in out Streams.Destination'Class;
       Marker : Marker_Code;
@@ -78,14 +87,17 @@ package Jpeglib.Internal.Encoder_Headers is
       Luma_Quantization_Table : Quantization_Table_Index := 0;
       Chroma_Quantization_Table : Quantization_Table_Index := 1) return Results.Result;
 
-   --  Write dct sof cmyk.
-   --  @param Output See package contract for this parameter.
-   --  @param Marker See package contract for this parameter.
-   --  @param Width See package contract for this parameter.
-   --  @param Height See package contract for this parameter.
-   --  @param Precision See package contract for this parameter.
-   --  @param Quantization_Table See package contract for this parameter.
-   --  @return Operation result.
+   --  Writes a four-component frame header: Marker with P = Precision, Y = Height, X = Width,
+   --  Nf = 4, components 'C', 'M', 'Y' and 'K' (their ASCII codes as identifiers), all with
+   --  sampling factors 1x1 and quantization table Quantization_Table.
+   --  @param Output The destination the segment is appended to.
+   --  @param Marker The SOFn marker to write.
+   --  @param Width The image width in samples, at most 65535.
+   --  @param Height The image height in lines, at most 65535.
+   --  @param Precision The sample precision P in bits.
+   --  @param Quantization_Table The quantization table selector Tq of all four components.
+   --  @return Success; Frame_Invalid_Definition when Width or Height exceeds 65535 (nothing is
+   --  written); or the destination's write failure.
    function Write_DCT_SOF_CMYK
      (Output : in out Streams.Destination'Class;
       Marker : Marker_Code;
@@ -94,17 +106,24 @@ package Jpeglib.Internal.Encoder_Headers is
       Precision : Sample_Precision := 8;
       Quantization_Table : Quantization_Table_Index := 0) return Results.Result;
 
-   --  Write headers.
-   --  @param Output See package contract for this parameter.
-   --  @param Input See package contract for this parameter.
-   --  @param DC_Definition See package contract for this parameter.
-   --  @param AC_Definition See package contract for this parameter.
-   --  @param Luma_Quantization See package contract for this parameter.
-   --  @param Restart See package contract for this parameter.
-   --  @param Differential See package contract for this parameter.
-   --  @param Hierarchical See package contract for this parameter.
-   --  @param Encoded_Metadata See package contract for this parameter.
-   --  @return Operation result.
+   --  Writes the headers of a sequential Huffman grayscale image, up to and including its scan header:
+   --  SOI, JFIF APP0 and the metadata segments (Write_SOI_JFIF_And_Metadata), DQT table 0, DHT DC
+   --  table 0, DHT AC table 0, DHP when Hierarchical, SOF0 (SOF5 when Differential) with one 8-bit
+   --  component, DRI when Restart is nonzero, and the SOS of component 1 (Ss = 0, Se = 63, tables 0).
+   --  @param Output The destination the segments are appended to.
+   --  @param Input The image; only its width and height are used.
+   --  @param DC_Definition The DC Huffman table written as DC table 0.
+   --  @param AC_Definition The AC Huffman table written as AC table 0.
+   --  @param Luma_Quantization The quantization table written as table 0 (8-bit entries).
+   --  @param Restart MCUs per restart interval, written in a DRI segment; 0 writes no DRI.
+   --  @param Differential True to write SOF5 (differential sequential) instead of SOF0.
+   --  @param Hierarchical True to write a DHP segment before the SOF.
+   --  @param Encoded_Metadata The metadata segments written after the JFIF APP0, in order.
+   --  @return Success; Internal_Invariant_Failed for a null metadata payload; Table_Invalid_Definition
+   --  for a quantization entry above 255; Huffman_Invalid_Definition for a Huffman table without
+   --  symbols or with overflowing counts; Frame_Invalid_Definition when the image is wider or taller
+   --  than 65535; Marker_Unexpected or Segment_Invalid_Length for a segment that cannot be framed; or
+   --  the destination's write failure. Segments written before a failure stay in Output.
    function Write_Headers
      (Output : in out Streams.Destination'Class;
       Input : Images.Image_View;
@@ -115,17 +134,24 @@ package Jpeglib.Internal.Encoder_Headers is
       Differential : Boolean;
       Hierarchical : Boolean;
       Encoded_Metadata : Metadata.Encode_Segment_Array) return Results.Result;
-   --  Write gray alpha headers.
-   --  @param Output See package contract for this parameter.
-   --  @param Input See package contract for this parameter.
-   --  @param DC_Definition See package contract for this parameter.
-   --  @param AC_Definition See package contract for this parameter.
-   --  @param Luma_Quantization See package contract for this parameter.
-   --  @param Restart See package contract for this parameter.
-   --  @param Differential See package contract for this parameter.
-   --  @param Hierarchical See package contract for this parameter.
-   --  @param Encoded_Metadata See package contract for this parameter.
-   --  @return Operation result.
+   --  Writes the headers of a sequential Huffman gray and alpha image, up to and including its scan
+   --  header: SOI, JFIF APP0 and the metadata segments, DQT table 0, DHT DC table 0, DHT AC table 0,
+   --  DHP when Hierarchical, SOF0 (SOF5 when Differential) with components 1 and 2 (Write_DCT_SOF_Gray_Alpha),
+   --  DRI when Restart is nonzero, and an interleaved SOS of components 1 and 2 (Ss = 0, Se = 63,
+   --  tables 0).
+   --  @param Output The destination the segments are appended to.
+   --  @param Input The image; only its width and height are used.
+   --  @param DC_Definition The DC Huffman table written as DC table 0, shared by both components.
+   --  @param AC_Definition The AC Huffman table written as AC table 0, shared by both components.
+   --  @param Luma_Quantization The quantization table written as table 0, used by both components.
+   --  @param Restart MCUs per restart interval, written in a DRI segment; 0 writes no DRI.
+   --  @param Differential True to write SOF5 instead of SOF0.
+   --  @param Hierarchical True to write a DHP segment before the SOF.
+   --  @param Encoded_Metadata The metadata segments written after the JFIF APP0, in order.
+   --  @return Success; Internal_Invariant_Failed for a null metadata payload; Table_Invalid_Definition
+   --  for a quantization entry above 255; Huffman_Invalid_Definition for an invalid Huffman table;
+   --  Frame_Invalid_Definition when the image is wider or taller than 65535; Marker_Unexpected or
+   --  Segment_Invalid_Length for a segment that cannot be framed; or the destination's write failure.
    function Write_Gray_Alpha_Headers
      (Output : in out Streams.Destination'Class;
       Input : Images.Image_View;
@@ -136,17 +162,23 @@ package Jpeglib.Internal.Encoder_Headers is
       Differential : Boolean;
       Hierarchical : Boolean;
       Encoded_Metadata : Metadata.Encode_Segment_Array) return Results.Result;
-   --  Write progressive headers.
-   --  @param Output See package contract for this parameter.
-   --  @param Input See package contract for this parameter.
-   --  @param DC_Definition See package contract for this parameter.
-   --  @param AC_Definition See package contract for this parameter.
-   --  @param Luma_Quantization See package contract for this parameter.
-   --  @param Restart See package contract for this parameter.
-   --  @param Differential See package contract for this parameter.
-   --  @param Hierarchical See package contract for this parameter.
-   --  @param Encoded_Metadata See package contract for this parameter.
-   --  @return Operation result.
+   --  Writes the frame-level headers of a progressive Huffman grayscale image, without any SOS (the
+   --  scans write their own): SOI, JFIF APP0 and the metadata segments, DQT table 0, DHT DC table 0,
+   --  DHT AC table 0, DHP when Hierarchical, SOF2 (SOF6 when Differential) with one 8-bit component,
+   --  and DRI when Restart is nonzero.
+   --  @param Output The destination the segments are appended to.
+   --  @param Input The image; only its width and height are used.
+   --  @param DC_Definition The DC Huffman table written as DC table 0.
+   --  @param AC_Definition The AC Huffman table written as AC table 0.
+   --  @param Luma_Quantization The quantization table written as table 0.
+   --  @param Restart MCUs per restart interval, written in a DRI segment; 0 writes no DRI.
+   --  @param Differential True to write SOF6 (differential progressive) instead of SOF2.
+   --  @param Hierarchical True to write a DHP segment before the SOF.
+   --  @param Encoded_Metadata The metadata segments written after the JFIF APP0, in order.
+   --  @return Success; Internal_Invariant_Failed for a null metadata payload; Table_Invalid_Definition
+   --  for a quantization entry above 255; Huffman_Invalid_Definition for an invalid Huffman table;
+   --  Frame_Invalid_Definition when the image is wider or taller than 65535; Marker_Unexpected or
+   --  Segment_Invalid_Length for a segment that cannot be framed; or the destination's write failure.
    function Write_Progressive_Headers
      (Output : in out Streams.Destination'Class;
       Input : Images.Image_View;
@@ -157,17 +189,23 @@ package Jpeglib.Internal.Encoder_Headers is
       Differential : Boolean;
       Hierarchical : Boolean;
       Encoded_Metadata : Metadata.Encode_Segment_Array) return Results.Result;
-   --  Write progressive gray alpha headers.
-   --  @param Output See package contract for this parameter.
-   --  @param Input See package contract for this parameter.
-   --  @param DC_Definition See package contract for this parameter.
-   --  @param AC_Definition See package contract for this parameter.
-   --  @param Luma_Quantization See package contract for this parameter.
-   --  @param Restart See package contract for this parameter.
-   --  @param Differential See package contract for this parameter.
-   --  @param Hierarchical See package contract for this parameter.
-   --  @param Encoded_Metadata See package contract for this parameter.
-   --  @return Operation result.
+   --  Writes the frame-level headers of a progressive Huffman gray and alpha image, without any SOS:
+   --  SOI, JFIF APP0 and the metadata segments, DQT table 0, DHT DC table 0, DHT AC table 0, DHP when
+   --  Hierarchical, SOF2 (SOF6 when Differential) with components 1 and 2, and DRI when Restart is
+   --  nonzero.
+   --  @param Output The destination the segments are appended to.
+   --  @param Input The image; only its width and height are used.
+   --  @param DC_Definition The DC Huffman table written as DC table 0, shared by both components.
+   --  @param AC_Definition The AC Huffman table written as AC table 0, shared by both components.
+   --  @param Luma_Quantization The quantization table written as table 0, used by both components.
+   --  @param Restart MCUs per restart interval, written in a DRI segment; 0 writes no DRI.
+   --  @param Differential True to write SOF6 instead of SOF2.
+   --  @param Hierarchical True to write a DHP segment before the SOF.
+   --  @param Encoded_Metadata The metadata segments written after the JFIF APP0, in order.
+   --  @return Success; Internal_Invariant_Failed for a null metadata payload; Table_Invalid_Definition
+   --  for a quantization entry above 255; Huffman_Invalid_Definition for an invalid Huffman table;
+   --  Frame_Invalid_Definition when the image is wider or taller than 65535; Marker_Unexpected or
+   --  Segment_Invalid_Length for a segment that cannot be framed; or the destination's write failure.
    function Write_Progressive_Gray_Alpha_Headers
      (Output : in out Streams.Destination'Class;
       Input : Images.Image_View;
@@ -178,15 +216,22 @@ package Jpeglib.Internal.Encoder_Headers is
       Differential : Boolean;
       Hierarchical : Boolean;
       Encoded_Metadata : Metadata.Encode_Segment_Array) return Results.Result;
-   --  Write arithmetic headers.
-   --  @param Output See package contract for this parameter.
-   --  @param Input See package contract for this parameter.
-   --  @param Luma_Quantization See package contract for this parameter.
-   --  @param Restart See package contract for this parameter.
-   --  @param Differential See package contract for this parameter.
-   --  @param Hierarchical See package contract for this parameter.
-   --  @param Encoded_Metadata See package contract for this parameter.
-   --  @return Operation result.
+   --  Writes the headers of a sequential arithmetic grayscale image, up to and including its scan
+   --  header: SOI, JFIF APP0 and the metadata segments, DQT table 0, DAC DC table 0 (16#A5#: L = 5,
+   --  U = 10), DAC AC table 0 (Kx = 5), DHP when Hierarchical, SOF9 (SOF13 when Differential) with one
+   --  8-bit component, DRI when Restart is nonzero, and the SOS of component 1 (Ss = 0, Se = 63,
+   --  tables 0).
+   --  @param Output The destination the segments are appended to.
+   --  @param Input The image; only its width and height are used.
+   --  @param Luma_Quantization The quantization table written as table 0.
+   --  @param Restart MCUs per restart interval, written in a DRI segment; 0 writes no DRI.
+   --  @param Differential True to write SOF13 (differential sequential arithmetic) instead of SOF9.
+   --  @param Hierarchical True to write a DHP segment before the SOF.
+   --  @param Encoded_Metadata The metadata segments written after the JFIF APP0, in order.
+   --  @return Success; Internal_Invariant_Failed for a null metadata payload; Table_Invalid_Definition
+   --  for a quantization entry above 255; Frame_Invalid_Definition when the image is wider or taller
+   --  than 65535; Marker_Unexpected or Segment_Invalid_Length for a segment that cannot be framed; or
+   --  the destination's write failure. Segments written before a failure stay in Output.
    function Write_Arithmetic_Headers
      (Output : in out Streams.Destination'Class;
       Input : Images.Image_View;
@@ -195,15 +240,21 @@ package Jpeglib.Internal.Encoder_Headers is
       Differential : Boolean;
       Hierarchical : Boolean;
       Encoded_Metadata : Metadata.Encode_Segment_Array) return Results.Result;
-   --  Write arithmetic gray alpha headers.
-   --  @param Output See package contract for this parameter.
-   --  @param Input See package contract for this parameter.
-   --  @param Luma_Quantization See package contract for this parameter.
-   --  @param Restart See package contract for this parameter.
-   --  @param Differential See package contract for this parameter.
-   --  @param Hierarchical See package contract for this parameter.
-   --  @param Encoded_Metadata See package contract for this parameter.
-   --  @return Operation result.
+   --  Writes the frame-level headers of a sequential arithmetic gray and alpha image, without any
+   --  SOS (each component's scan writes its own): SOI, JFIF APP0 and the metadata segments, DQT table
+   --  0, DAC DC table 0 (16#A5#), DAC AC table 0 (Kx = 5), DHP when Hierarchical, SOF9 (SOF13 when
+   --  Differential) with components 1 and 2, and DRI when Restart is nonzero.
+   --  @param Output The destination the segments are appended to.
+   --  @param Input The image; only its width and height are used.
+   --  @param Luma_Quantization The quantization table written as table 0, used by both components.
+   --  @param Restart MCUs per restart interval, written in a DRI segment; 0 writes no DRI.
+   --  @param Differential True to write SOF13 instead of SOF9.
+   --  @param Hierarchical True to write a DHP segment before the SOF.
+   --  @param Encoded_Metadata The metadata segments written after the JFIF APP0, in order.
+   --  @return Success; Internal_Invariant_Failed for a null metadata payload; Table_Invalid_Definition
+   --  for a quantization entry above 255; Frame_Invalid_Definition when the image is wider or taller
+   --  than 65535; Marker_Unexpected or Segment_Invalid_Length for a segment that cannot be framed; or
+   --  the destination's write failure.
    function Write_Arithmetic_Gray_Alpha_Headers
      (Output : in out Streams.Destination'Class;
       Input : Images.Image_View;
@@ -212,15 +263,21 @@ package Jpeglib.Internal.Encoder_Headers is
       Differential : Boolean;
       Hierarchical : Boolean;
       Encoded_Metadata : Metadata.Encode_Segment_Array) return Results.Result;
-   --  Write arithmetic progressive headers.
-   --  @param Output See package contract for this parameter.
-   --  @param Input See package contract for this parameter.
-   --  @param Luma_Quantization See package contract for this parameter.
-   --  @param Restart See package contract for this parameter.
-   --  @param Differential See package contract for this parameter.
-   --  @param Hierarchical See package contract for this parameter.
-   --  @param Encoded_Metadata See package contract for this parameter.
-   --  @return Operation result.
+   --  Writes the frame-level headers of a progressive arithmetic grayscale image, without any SOS:
+   --  SOI, JFIF APP0 and the metadata segments, DQT table 0, DAC DC table 0 (16#A5#), DAC AC table 0
+   --  (Kx = 5), DHP when Hierarchical, SOF10 (SOF14 when Differential) with one 8-bit component, and
+   --  DRI when Restart is nonzero.
+   --  @param Output The destination the segments are appended to.
+   --  @param Input The image; only its width and height are used.
+   --  @param Luma_Quantization The quantization table written as table 0.
+   --  @param Restart MCUs per restart interval, written in a DRI segment; 0 writes no DRI.
+   --  @param Differential True to write SOF14 (differential progressive arithmetic) instead of SOF10.
+   --  @param Hierarchical True to write a DHP segment before the SOF.
+   --  @param Encoded_Metadata The metadata segments written after the JFIF APP0, in order.
+   --  @return Success; Internal_Invariant_Failed for a null metadata payload; Table_Invalid_Definition
+   --  for a quantization entry above 255; Frame_Invalid_Definition when the image is wider or taller
+   --  than 65535; Marker_Unexpected or Segment_Invalid_Length for a segment that cannot be framed; or
+   --  the destination's write failure.
    function Write_Arithmetic_Progressive_Headers
      (Output : in out Streams.Destination'Class;
       Input : Images.Image_View;
@@ -229,15 +286,21 @@ package Jpeglib.Internal.Encoder_Headers is
       Differential : Boolean;
       Hierarchical : Boolean;
       Encoded_Metadata : Metadata.Encode_Segment_Array) return Results.Result;
-   --  Write arithmetic progressive gray alpha headers.
-   --  @param Output See package contract for this parameter.
-   --  @param Input See package contract for this parameter.
-   --  @param Luma_Quantization See package contract for this parameter.
-   --  @param Restart See package contract for this parameter.
-   --  @param Differential See package contract for this parameter.
-   --  @param Hierarchical See package contract for this parameter.
-   --  @param Encoded_Metadata See package contract for this parameter.
-   --  @return Operation result.
+   --  Writes the frame-level headers of a progressive arithmetic gray and alpha image, without any
+   --  SOS: SOI, JFIF APP0 and the metadata segments, DQT table 0, DAC DC table 0 (16#A5#), DAC AC
+   --  table 0 (Kx = 5), DHP when Hierarchical, SOF10 (SOF14 when Differential) with components 1 and
+   --  2, and DRI when Restart is nonzero.
+   --  @param Output The destination the segments are appended to.
+   --  @param Input The image; only its width and height are used.
+   --  @param Luma_Quantization The quantization table written as table 0, used by both components.
+   --  @param Restart MCUs per restart interval, written in a DRI segment; 0 writes no DRI.
+   --  @param Differential True to write SOF14 instead of SOF10.
+   --  @param Hierarchical True to write a DHP segment before the SOF.
+   --  @param Encoded_Metadata The metadata segments written after the JFIF APP0, in order.
+   --  @return Success; Internal_Invariant_Failed for a null metadata payload; Table_Invalid_Definition
+   --  for a quantization entry above 255; Frame_Invalid_Definition when the image is wider or taller
+   --  than 65535; Marker_Unexpected or Segment_Invalid_Length for a segment that cannot be framed; or
+   --  the destination's write failure.
    function Write_Arithmetic_Progressive_Gray_Alpha_Headers
      (Output : in out Streams.Destination'Class;
       Input : Images.Image_View;
@@ -246,17 +309,24 @@ package Jpeglib.Internal.Encoder_Headers is
       Differential : Boolean;
       Hierarchical : Boolean;
       Encoded_Metadata : Metadata.Encode_Segment_Array) return Results.Result;
-   --  Write arithmetic color headers.
-   --  @param Output See package contract for this parameter.
-   --  @param Input See package contract for this parameter.
-   --  @param Luma_Quantization See package contract for this parameter.
-   --  @param Chroma_Quantization See package contract for this parameter.
-   --  @param Layout See package contract for this parameter.
-   --  @param Restart See package contract for this parameter.
-   --  @param Differential See package contract for this parameter.
-   --  @param Hierarchical See package contract for this parameter.
-   --  @param Encoded_Metadata See package contract for this parameter.
-   --  @return Operation result.
+   --  Writes the frame-level headers of a sequential arithmetic YCbCr image, without any SOS: SOI,
+   --  JFIF APP0 and the metadata segments, DQT tables 0 (luma) and 1 (chroma), DAC DC table 0, DAC AC
+   --  table 0, DAC DC table 1 and DAC AC table 1 (DC 16#A5#, AC Kx = 5), DHP when Hierarchical, SOF9
+   --  (SOF13 when Differential) from Write_DCT_SOF_YCbCr with 8-bit precision and luma sampling
+   --  factors equal to the chroma subsampling factors, and DRI when Restart is nonzero.
+   --  @param Output The destination the segments are appended to.
+   --  @param Input The image; only its width and height are used.
+   --  @param Luma_Quantization The quantization table written as table 0 (component 1).
+   --  @param Chroma_Quantization The quantization table written as table 1 (components 2 and 3).
+   --  @param Layout The chroma subsampling; its factors become the H and V of component 1.
+   --  @param Restart MCUs per restart interval, written in a DRI segment; 0 writes no DRI.
+   --  @param Differential True to write SOF13 instead of SOF9.
+   --  @param Hierarchical True to write a DHP segment before the SOF.
+   --  @param Encoded_Metadata The metadata segments written after the JFIF APP0, in order.
+   --  @return Success; Internal_Invariant_Failed for a null metadata payload; Table_Invalid_Definition
+   --  for a quantization entry above 255; Frame_Invalid_Definition when the image is wider or taller
+   --  than 65535 or a subsampling factor is outside 1 .. 4; Marker_Unexpected or
+   --  Segment_Invalid_Length for a segment that cannot be framed; or the destination's write failure.
    function Write_Arithmetic_Color_Headers
      (Output : in out Streams.Destination'Class;
       Input : Images.Image_View;
@@ -267,17 +337,24 @@ package Jpeglib.Internal.Encoder_Headers is
       Differential : Boolean;
       Hierarchical : Boolean;
       Encoded_Metadata : Metadata.Encode_Segment_Array) return Results.Result;
-   --  Write arithmetic progressive color headers.
-   --  @param Output See package contract for this parameter.
-   --  @param Input See package contract for this parameter.
-   --  @param Luma_Quantization See package contract for this parameter.
-   --  @param Chroma_Quantization See package contract for this parameter.
-   --  @param Layout See package contract for this parameter.
-   --  @param Restart See package contract for this parameter.
-   --  @param Differential See package contract for this parameter.
-   --  @param Hierarchical See package contract for this parameter.
-   --  @param Encoded_Metadata See package contract for this parameter.
-   --  @return Operation result.
+   --  Writes the frame-level headers of a progressive arithmetic YCbCr image, without any SOS: SOI,
+   --  JFIF APP0 and the metadata segments, DQT tables 0 and 1, DAC DC and AC tables 0 and 1 (DC
+   --  16#A5#, AC Kx = 5), DHP when Hierarchical, SOF10 (SOF14 when Differential) from
+   --  Write_DCT_SOF_YCbCr with luma sampling factors equal to the chroma subsampling factors, and DRI
+   --  when Restart is nonzero.
+   --  @param Output The destination the segments are appended to.
+   --  @param Input The image; only its width and height are used.
+   --  @param Luma_Quantization The quantization table written as table 0 (component 1).
+   --  @param Chroma_Quantization The quantization table written as table 1 (components 2 and 3).
+   --  @param Layout The chroma subsampling; its factors become the H and V of component 1.
+   --  @param Restart MCUs per restart interval, written in a DRI segment; 0 writes no DRI.
+   --  @param Differential True to write SOF14 instead of SOF10.
+   --  @param Hierarchical True to write a DHP segment before the SOF.
+   --  @param Encoded_Metadata The metadata segments written after the JFIF APP0, in order.
+   --  @return Success; Internal_Invariant_Failed for a null metadata payload; Table_Invalid_Definition
+   --  for a quantization entry above 255; Frame_Invalid_Definition when the image is wider or taller
+   --  than 65535 or a subsampling factor is outside 1 .. 4; Marker_Unexpected or
+   --  Segment_Invalid_Length for a segment that cannot be framed; or the destination's write failure.
    function Write_Arithmetic_Progressive_Color_Headers
      (Output : in out Streams.Destination'Class;
       Input : Images.Image_View;
@@ -288,21 +365,30 @@ package Jpeglib.Internal.Encoder_Headers is
       Differential : Boolean;
       Hierarchical : Boolean;
       Encoded_Metadata : Metadata.Encode_Segment_Array) return Results.Result;
-   --  Write color headers.
-   --  @param Output See package contract for this parameter.
-   --  @param Input See package contract for this parameter.
-   --  @param Luma_DC_Definition See package contract for this parameter.
-   --  @param Luma_AC_Definition See package contract for this parameter.
-   --  @param Chroma_DC_Definition See package contract for this parameter.
-   --  @param Chroma_AC_Definition See package contract for this parameter.
-   --  @param Luma_Quantization See package contract for this parameter.
-   --  @param Chroma_Quantization See package contract for this parameter.
-   --  @param Layout See package contract for this parameter.
-   --  @param Restart See package contract for this parameter.
-   --  @param Differential See package contract for this parameter.
-   --  @param Hierarchical See package contract for this parameter.
-   --  @param Encoded_Metadata See package contract for this parameter.
-   --  @return Operation result.
+   --  Writes the headers of a sequential Huffman YCbCr image, up to and including its scan header:
+   --  SOI, JFIF APP0 and the metadata segments, DQT tables 0 (luma) and 1 (chroma), DHT DC table 0,
+   --  DHT AC table 0, DHT DC table 1, DHT AC table 1, DHP when Hierarchical, SOF0 (SOF5 when
+   --  Differential) from Write_DCT_SOF_YCbCr with luma sampling factors equal to the chroma
+   --  subsampling factors, DRI when Restart is nonzero, and an interleaved SOS of components 1, 2
+   --  and 3 (Ss = 0, Se = 63; luma tables 0, chroma tables 1).
+   --  @param Output The destination the segments are appended to.
+   --  @param Input The image; only its width and height are used.
+   --  @param Luma_DC_Definition The DC Huffman table written as DC table 0 (component 1).
+   --  @param Luma_AC_Definition The AC Huffman table written as AC table 0 (component 1).
+   --  @param Chroma_DC_Definition The DC Huffman table written as DC table 1 (components 2 and 3).
+   --  @param Chroma_AC_Definition The AC Huffman table written as AC table 1 (components 2 and 3).
+   --  @param Luma_Quantization The quantization table written as table 0.
+   --  @param Chroma_Quantization The quantization table written as table 1.
+   --  @param Layout The chroma subsampling; its factors become the H and V of component 1.
+   --  @param Restart MCUs per restart interval, written in a DRI segment; 0 writes no DRI.
+   --  @param Differential True to write SOF5 instead of SOF0.
+   --  @param Hierarchical True to write a DHP segment before the SOF.
+   --  @param Encoded_Metadata The metadata segments written after the JFIF APP0, in order.
+   --  @return Success; Internal_Invariant_Failed for a null metadata payload; Table_Invalid_Definition
+   --  for a quantization entry above 255; Huffman_Invalid_Definition for an invalid Huffman table;
+   --  Frame_Invalid_Definition when the image is wider or taller than 65535 or a subsampling factor
+   --  is outside 1 .. 4; Marker_Unexpected or Segment_Invalid_Length for a segment that cannot be
+   --  framed; or the destination's write failure. Segments written before a failure stay in Output.
    function Write_Color_Headers
      (Output : in out Streams.Destination'Class;
       Input : Images.Image_View;
@@ -317,18 +403,26 @@ package Jpeglib.Internal.Encoder_Headers is
       Differential : Boolean;
       Hierarchical : Boolean;
       Encoded_Metadata : Metadata.Encode_Segment_Array) return Results.Result;
-   --  Write cmyk headers.
-   --  @param Output See package contract for this parameter.
-   --  @param Input See package contract for this parameter.
-   --  @param DC_Definition See package contract for this parameter.
-   --  @param AC_Definition See package contract for this parameter.
-   --  @param Quantization_Table See package contract for this parameter.
-   --  @param Restart See package contract for this parameter.
-   --  @param Differential See package contract for this parameter.
-   --  @param Hierarchical See package contract for this parameter.
-   --  @param YCCK See package contract for this parameter.
-   --  @param Encoded_Metadata See package contract for this parameter.
-   --  @return Operation result.
+   --  Writes the headers of a sequential Huffman four-component image, up to and including its scan
+   --  header: SOI, JFIF APP0 and the metadata segments, an Adobe APP14 with transform 2 when YCCK,
+   --  DQT table 0, DHT DC table 0, DHT AC table 0, DHP when Hierarchical, SOF0 (SOF5 when
+   --  Differential) with components 'C', 'M', 'Y', 'K' (Write_DCT_SOF_CMYK), DRI when Restart is
+   --  nonzero, and an interleaved SOS of the four components (all tables 0, Ss = 0, Se = 63).
+   --  @param Output The destination the segments are appended to.
+   --  @param Input The image; only its width and height are used.
+   --  @param DC_Definition The DC Huffman table written as DC table 0, shared by all components.
+   --  @param AC_Definition The AC Huffman table written as AC table 0, shared by all components.
+   --  @param Quantization_Table The quantization table written as table 0, used by all components.
+   --  @param Restart MCUs per restart interval, written in a DRI segment; 0 writes no DRI.
+   --  @param Differential True to write SOF5 instead of SOF0.
+   --  @param Hierarchical True to write a DHP segment before the SOF.
+   --  @param YCCK True to write the Adobe APP14 segment that marks the components as YCCK; False
+   --  writes no APP14.
+   --  @param Encoded_Metadata The metadata segments written after the JFIF APP0, in order.
+   --  @return Success; Internal_Invariant_Failed for a null metadata payload; Table_Invalid_Definition
+   --  for a quantization entry above 255; Huffman_Invalid_Definition for an invalid Huffman table;
+   --  Frame_Invalid_Definition when the image is wider or taller than 65535; Marker_Unexpected or
+   --  Segment_Invalid_Length for a segment that cannot be framed; or the destination's write failure.
    function Write_CMYK_Headers
      (Output : in out Streams.Destination'Class;
       Input : Images.Image_View;
@@ -340,16 +434,23 @@ package Jpeglib.Internal.Encoder_Headers is
       Hierarchical : Boolean;
       YCCK : Boolean;
       Encoded_Metadata : Metadata.Encode_Segment_Array) return Results.Result;
-   --  Write arithmetic cmyk headers.
-   --  @param Output See package contract for this parameter.
-   --  @param Input See package contract for this parameter.
-   --  @param Quantization_Table See package contract for this parameter.
-   --  @param Restart See package contract for this parameter.
-   --  @param Differential See package contract for this parameter.
-   --  @param Hierarchical See package contract for this parameter.
-   --  @param YCCK See package contract for this parameter.
-   --  @param Encoded_Metadata See package contract for this parameter.
-   --  @return Operation result.
+   --  Writes the frame-level headers of a sequential arithmetic four-component image, without any
+   --  SOS (each component's scan writes its own): SOI, JFIF APP0 and the metadata segments, an Adobe
+   --  APP14 with transform 2 when YCCK, DQT table 0, DAC DC table 0 (16#A5#), DAC AC table 0
+   --  (Kx = 5), DHP when Hierarchical, SOF9 (SOF13 when Differential) with components 'C', 'M', 'Y',
+   --  'K', and DRI when Restart is nonzero.
+   --  @param Output The destination the segments are appended to.
+   --  @param Input The image; only its width and height are used.
+   --  @param Quantization_Table The quantization table written as table 0, used by all components.
+   --  @param Restart MCUs per restart interval, written in a DRI segment; 0 writes no DRI.
+   --  @param Differential True to write SOF13 instead of SOF9.
+   --  @param Hierarchical True to write a DHP segment before the SOF.
+   --  @param YCCK True to write the Adobe APP14 segment that marks the components as YCCK.
+   --  @param Encoded_Metadata The metadata segments written after the JFIF APP0, in order.
+   --  @return Success; Internal_Invariant_Failed for a null metadata payload; Table_Invalid_Definition
+   --  for a quantization entry above 255; Frame_Invalid_Definition when the image is wider or taller
+   --  than 65535; Marker_Unexpected or Segment_Invalid_Length for a segment that cannot be framed; or
+   --  the destination's write failure.
    function Write_Arithmetic_CMYK_Headers
      (Output : in out Streams.Destination'Class;
       Input : Images.Image_View;
@@ -359,18 +460,24 @@ package Jpeglib.Internal.Encoder_Headers is
       Hierarchical : Boolean;
       YCCK : Boolean;
       Encoded_Metadata : Metadata.Encode_Segment_Array) return Results.Result;
-   --  Write progressive cmyk headers.
-   --  @param Output See package contract for this parameter.
-   --  @param Input See package contract for this parameter.
-   --  @param DC_Definition See package contract for this parameter.
-   --  @param AC_Definition See package contract for this parameter.
-   --  @param Quantization_Table See package contract for this parameter.
-   --  @param Restart See package contract for this parameter.
-   --  @param Differential See package contract for this parameter.
-   --  @param Hierarchical See package contract for this parameter.
-   --  @param YCCK See package contract for this parameter.
-   --  @param Encoded_Metadata See package contract for this parameter.
-   --  @return Operation result.
+   --  Writes the frame-level headers of a progressive Huffman four-component image, without any SOS:
+   --  SOI, JFIF APP0 and the metadata segments, an Adobe APP14 with transform 2 when YCCK, DQT table
+   --  0, DHT DC table 0, DHT AC table 0, DHP when Hierarchical, SOF2 (SOF6 when Differential) with
+   --  components 'C', 'M', 'Y', 'K', and DRI when Restart is nonzero.
+   --  @param Output The destination the segments are appended to.
+   --  @param Input The image; only its width and height are used.
+   --  @param DC_Definition The DC Huffman table written as DC table 0, shared by all components.
+   --  @param AC_Definition The AC Huffman table written as AC table 0, shared by all components.
+   --  @param Quantization_Table The quantization table written as table 0, used by all components.
+   --  @param Restart MCUs per restart interval, written in a DRI segment; 0 writes no DRI.
+   --  @param Differential True to write SOF6 instead of SOF2.
+   --  @param Hierarchical True to write a DHP segment before the SOF.
+   --  @param YCCK True to write the Adobe APP14 segment that marks the components as YCCK.
+   --  @param Encoded_Metadata The metadata segments written after the JFIF APP0, in order.
+   --  @return Success; Internal_Invariant_Failed for a null metadata payload; Table_Invalid_Definition
+   --  for a quantization entry above 255; Huffman_Invalid_Definition for an invalid Huffman table;
+   --  Frame_Invalid_Definition when the image is wider or taller than 65535; Marker_Unexpected or
+   --  Segment_Invalid_Length for a segment that cannot be framed; or the destination's write failure.
    function Write_Progressive_CMYK_Headers
      (Output : in out Streams.Destination'Class;
       Input : Images.Image_View;
@@ -382,16 +489,22 @@ package Jpeglib.Internal.Encoder_Headers is
       Hierarchical : Boolean;
       YCCK : Boolean;
       Encoded_Metadata : Metadata.Encode_Segment_Array) return Results.Result;
-   --  Write arithmetic progressive cmyk headers.
-   --  @param Output See package contract for this parameter.
-   --  @param Input See package contract for this parameter.
-   --  @param Quantization_Table See package contract for this parameter.
-   --  @param Restart See package contract for this parameter.
-   --  @param Differential See package contract for this parameter.
-   --  @param Hierarchical See package contract for this parameter.
-   --  @param YCCK See package contract for this parameter.
-   --  @param Encoded_Metadata See package contract for this parameter.
-   --  @return Operation result.
+   --  Writes the frame-level headers of a progressive arithmetic four-component image, without any
+   --  SOS: SOI, JFIF APP0 and the metadata segments, an Adobe APP14 with transform 2 when YCCK, DQT
+   --  table 0, DAC DC table 0 (16#A5#), DAC AC table 0 (Kx = 5), DHP when Hierarchical, SOF10 (SOF14
+   --  when Differential) with components 'C', 'M', 'Y', 'K', and DRI when Restart is nonzero.
+   --  @param Output The destination the segments are appended to.
+   --  @param Input The image; only its width and height are used.
+   --  @param Quantization_Table The quantization table written as table 0, used by all components.
+   --  @param Restart MCUs per restart interval, written in a DRI segment; 0 writes no DRI.
+   --  @param Differential True to write SOF14 instead of SOF10.
+   --  @param Hierarchical True to write a DHP segment before the SOF.
+   --  @param YCCK True to write the Adobe APP14 segment that marks the components as YCCK.
+   --  @param Encoded_Metadata The metadata segments written after the JFIF APP0, in order.
+   --  @return Success; Internal_Invariant_Failed for a null metadata payload; Table_Invalid_Definition
+   --  for a quantization entry above 255; Frame_Invalid_Definition when the image is wider or taller
+   --  than 65535; Marker_Unexpected or Segment_Invalid_Length for a segment that cannot be framed; or
+   --  the destination's write failure.
    function Write_Arithmetic_Progressive_CMYK_Headers
      (Output : in out Streams.Destination'Class;
       Input : Images.Image_View;
@@ -401,21 +514,29 @@ package Jpeglib.Internal.Encoder_Headers is
       Hierarchical : Boolean;
       YCCK : Boolean;
       Encoded_Metadata : Metadata.Encode_Segment_Array) return Results.Result;
-   --  Write progressive color headers.
-   --  @param Output See package contract for this parameter.
-   --  @param Input See package contract for this parameter.
-   --  @param Luma_DC_Definition See package contract for this parameter.
-   --  @param Luma_AC_Definition See package contract for this parameter.
-   --  @param Chroma_DC_Definition See package contract for this parameter.
-   --  @param Chroma_AC_Definition See package contract for this parameter.
-   --  @param Luma_Quantization See package contract for this parameter.
-   --  @param Chroma_Quantization See package contract for this parameter.
-   --  @param Layout See package contract for this parameter.
-   --  @param Restart See package contract for this parameter.
-   --  @param Differential See package contract for this parameter.
-   --  @param Hierarchical See package contract for this parameter.
-   --  @param Encoded_Metadata See package contract for this parameter.
-   --  @return Operation result.
+   --  Writes the frame-level headers of a progressive Huffman YCbCr image, without any SOS: SOI, JFIF
+   --  APP0 and the metadata segments, DQT tables 0 (luma) and 1 (chroma), DHT DC table 0, DHT AC
+   --  table 0, DHT DC table 1, DHT AC table 1, DHP when Hierarchical, SOF2 (SOF6 when Differential)
+   --  from Write_DCT_SOF_YCbCr with luma sampling factors equal to the chroma subsampling factors,
+   --  and DRI when Restart is nonzero.
+   --  @param Output The destination the segments are appended to.
+   --  @param Input The image; only its width and height are used.
+   --  @param Luma_DC_Definition The DC Huffman table written as DC table 0.
+   --  @param Luma_AC_Definition The AC Huffman table written as AC table 0.
+   --  @param Chroma_DC_Definition The DC Huffman table written as DC table 1.
+   --  @param Chroma_AC_Definition The AC Huffman table written as AC table 1.
+   --  @param Luma_Quantization The quantization table written as table 0 (component 1).
+   --  @param Chroma_Quantization The quantization table written as table 1 (components 2 and 3).
+   --  @param Layout The chroma subsampling; its factors become the H and V of component 1.
+   --  @param Restart MCUs per restart interval, written in a DRI segment; 0 writes no DRI.
+   --  @param Differential True to write SOF6 instead of SOF2.
+   --  @param Hierarchical True to write a DHP segment before the SOF.
+   --  @param Encoded_Metadata The metadata segments written after the JFIF APP0, in order.
+   --  @return Success; Internal_Invariant_Failed for a null metadata payload; Table_Invalid_Definition
+   --  for a quantization entry above 255; Huffman_Invalid_Definition for an invalid Huffman table;
+   --  Frame_Invalid_Definition when the image is wider or taller than 65535 or a subsampling factor
+   --  is outside 1 .. 4; Marker_Unexpected or Segment_Invalid_Length for a segment that cannot be
+   --  framed; or the destination's write failure.
    function Write_Progressive_Color_Headers
      (Output : in out Streams.Destination'Class;
       Input : Images.Image_View;

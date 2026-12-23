@@ -5,32 +5,46 @@ with Jpeglib.Streams;
 package Jpeglib.Internal.Encoder_Arithmetic_Scans is
    pragma Preelaborate;
 
-   --  Arithmetic blocks supported.
-   --  @param Blocks See package contract for this parameter.
-   --  @param Restart See package contract for this parameter.
-   --  @return Operation result.
+   --  Whether the arithmetic scan encoders accept a block sequence: every coefficient must lie in
+   --  -32767 .. 32767, and a restart interval needs at least one block.
+   --  @param Blocks The quantized blocks to check.
+   --  @param Restart MCUs per restart interval; 0 disables restarts.
+   --  @return False when Restart > 0 and Blocks is empty, or when any coefficient is outside
+   --  -16#7FFF# .. 16#7FFF#; True otherwise.
    function Arithmetic_Blocks_Supported
      (Blocks : Jpeglib.Coefficients.DCT_Block_Array;
       Restart : Restart_Interval) return Boolean;
 
-   --  Encode arithmetic blocks.
-   --  @param Output See package contract for this parameter.
-   --  @param Blocks See package contract for this parameter.
-   --  @param Restart See package contract for this parameter.
-   --  @return Operation result.
+   --  Write the arithmetic-coded entropy data of one sequential, single-component scan (no SOS; the
+   --  caller writes it). Each block is one MCU, coded with DC conditioning 16#A5# (L = 5, U = 10) and
+   --  AC conditioning Kx = 5, which the caller's DAC segment must define. When Restart > 0, after
+   --  every Restart blocks except after the last block the coder is flushed, the next RST0 .. RST7
+   --  marker is written, and the coder, statistics bins, DC context and predictor are reset. The coder
+   --  is flushed after the last block.
+   --  @param Output The destination the entropy data and restart markers are appended to.
+   --  @param Blocks The quantized blocks, natural coefficient order, in scan order.
+   --  @param Restart MCUs per restart interval; 0 disables restarts.
+   --  @return Success; Unsupported_Feature when Arithmetic_Blocks_Supported rejects the blocks
+   --  (nothing is written); Coefficient_Invalid_Encoding for a value the coder cannot code; or the
+   --  failure of writing to Output.
    function Encode_Arithmetic_Blocks
      (Output : in out Streams.Destination'Class;
       Blocks : Jpeglib.Coefficients.DCT_Block_Array;
       Restart : Restart_Interval) return Results.Result;
 
-   --  Encode arithmetic component blocks.
-   --  @param Output See package contract for this parameter.
-   --  @param Component See package contract for this parameter.
-   --  @param Blocks See package contract for this parameter.
-   --  @param Restart See package contract for this parameter.
-   --  @param DC_Table See package contract for this parameter.
-   --  @param AC_Table See package contract for this parameter.
-   --  @return Operation result.
+   --  Write one sequential arithmetic-coded scan of a single component: an SOS segment naming
+   --  Component with Ss = 0, Se = 63, Ah = Al = 0 and the given table selectors, followed by
+   --  Encode_Arithmetic_Blocks. The selectors are only written into the SOS; the coding itself
+   --  always uses the conditioning values described for Encode_Arithmetic_Blocks.
+   --  @param Output The destination the SOS segment and the entropy data are appended to.
+   --  @param Component The component identifier written in the SOS.
+   --  @param Blocks The component's quantized blocks, natural coefficient order, in scan order.
+   --  @param Restart MCUs per restart interval; 0 disables restarts.
+   --  @param DC_Table The DC conditioning table selector (Td) written in the SOS.
+   --  @param AC_Table The AC conditioning table selector (Ta) written in the SOS.
+   --  @return Success, the failure of writing the SOS, or a failure of Encode_Arithmetic_Blocks
+   --  (Unsupported_Feature, Coefficient_Invalid_Encoding or a write failure). On Unsupported_Feature
+   --  the SOS has already been written.
    function Encode_Arithmetic_Component_Blocks
      (Output : in out Streams.Destination'Class;
       Component : Component_Identifier;
@@ -39,17 +53,31 @@ package Jpeglib.Internal.Encoder_Arithmetic_Scans is
       DC_Table : Huffman_Table_Index;
       AC_Table : Huffman_Table_Index) return Results.Result;
 
-   --  Encode arithmetic progressive fast preview blocks.
-   --  @param Output See package contract for this parameter.
-   --  @param Blocks See package contract for this parameter.
-   --  @param Restart See package contract for this parameter.
-   --  @param Refine See package contract for this parameter.
-   --  @param Grayscale See package contract for this parameter.
-   --  @param Component See package contract for this parameter.
-   --  @param DC_Table See package contract for this parameter.
-   --  @param AC_Table See package contract for this parameter.
-   --  @param Refinement_Bitplanes See package contract for this parameter.
-   --  @return Operation result.
+   --  Write a progressive arithmetic-coded sequence of single-component scans, each preceded by its
+   --  SOS segment: a DC first scan (Ss = Se = 0, Ah = 0, Al = A) and an AC first scan (Ss = 1,
+   --  Se = 63, Ah = 0, Al = A), where A is Refinement_Bitplanes when Refine is True and 0 otherwise;
+   --  then, when Refine is True, for each Al from A - 1 down to 0 a DC refinement scan and an AC
+   --  refinement scan with Ah = Al + 1. Every scan restarts its coder and statistics, writes restart
+   --  markers as Encode_Arithmetic_Blocks does, and is flushed at its end. The DC point transform
+   --  rounds towards minus infinity (arithmetic shift). Unlike Encode_Arithmetic_Blocks, the blocks
+   --  are not checked with Arithmetic_Blocks_Supported.
+   --  @param Output The destination the SOS segments, entropy data and restart markers are appended
+   --  to.
+   --  @param Blocks The component's quantized blocks, natural coefficient order, in scan order.
+   --  @param Restart MCUs per restart interval; 0 disables restarts.
+   --  @param Refine True to send the low Refinement_Bitplanes bits in refinement scans; False for
+   --  just the two first scans with Al = 0.
+   --  @param Grayscale True to write grayscale SOS segments (component 1); False to write SOS
+   --  segments naming Component.
+   --  @param Component The component identifier for the SOS segments when Grayscale is False.
+   --  @param DC_Table The DC conditioning table selector written in every SOS.
+   --  @param AC_Table The AC conditioning table selector written in every SOS.
+   --  @param Refinement_Bitplanes The point transform of the first scans when Refine is True, and so
+   --  the number of DC and AC refinement scan pairs; ignored when Refine is False.
+   --  @return Success; Coefficient_Invalid_Encoding for a value the coder cannot code;
+   --  Internal_Invariant_Failed when the DC first scan's arithmetic overflows (Constraint_Error);
+   --  Restart_Invalid_State from the restart bookkeeping; or the failure of writing to Output. Scans
+   --  written before a failure stay in Output.
    function Encode_Arithmetic_Progressive_Fast_Preview_Blocks
      (Output : in out Streams.Destination'Class;
       Blocks : Jpeglib.Coefficients.DCT_Block_Array;
@@ -61,13 +89,23 @@ package Jpeglib.Internal.Encoder_Arithmetic_Scans is
       AC_Table : Huffman_Table_Index := 0;
       Refinement_Bitplanes : Successive_Approximation_Value := 1) return Results.Result;
 
-   --  Encode arithmetic progressive gray alpha blocks.
-   --  @param Output See package contract for this parameter.
-   --  @param Gray_Blocks See package contract for this parameter.
-   --  @param Alpha_Blocks See package contract for this parameter.
-   --  @param Restart See package contract for this parameter.
-   --  @param Refine See package contract for this parameter.
-   --  @return Operation result.
+   --  Write the progressive arithmetic-coded scans of a two-component (gray, alpha) image, each scan
+   --  non-interleaved and preceded by its SOS segment (table selectors 0): DC first scans of
+   --  component 1 then 2, AC first scans (Ss = 1, Se = 63) of component 1 then 2, all with Al = 2
+   --  when Refine is True and Al = 0 otherwise; then, when Refine is True, for Al = 1 and then 0 the
+   --  DC refinement scans and AC refinement scans of component 1 then 2, with Ah = Al + 1. Coding uses
+   --  DC conditioning 16#A5# and AC conditioning Kx = 5; each scan starts with fresh statistics and
+   --  writes restart markers as Encode_Arithmetic_Blocks does.
+   --  @param Output The destination the SOS segments, entropy data and restart markers are appended
+   --  to.
+   --  @param Gray_Blocks The gray component's quantized blocks (component 1), natural order.
+   --  @param Alpha_Blocks The alpha component's quantized blocks (component 2), natural order.
+   --  @param Restart MCUs per restart interval; 0 disables restarts.
+   --  @param Refine True to send the low two bits in refinement scans; False for first scans only.
+   --  @return Success; Unsupported_Feature when Arithmetic_Blocks_Supported rejects either block
+   --  sequence (nothing is written); Coefficient_Invalid_Encoding for a value the coder cannot code;
+   --  Internal_Invariant_Failed when a scan's arithmetic overflows (Constraint_Error);
+   --  Restart_Invalid_State from the restart bookkeeping; or the failure of writing to Output.
    function Encode_Arithmetic_Progressive_Gray_Alpha_Blocks
      (Output : in out Streams.Destination'Class;
       Gray_Blocks : Jpeglib.Coefficients.DCT_Block_Array;
