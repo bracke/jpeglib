@@ -473,6 +473,10 @@ package body Jpeglib.Internal.Baseline_Encoder is
       V_Factor : Natural;
       C_Start : Positive;
       Cr_Start : Positive;
+      Y_Columns : Natural;
+      Y_Rows : Natural;
+      C_Columns : Natural;
+      C_Rows : Natural;
       Outcome : Results.Result;
    begin
       if Layouts'Length /= 3
@@ -520,17 +524,40 @@ package body Jpeglib.Internal.Baseline_Encoder is
 
       C_Start := Blocks'First + Positive (Y_Count);
       Cr_Start := C_Start + Positive (Cb_Count);
-      if Optimize_Huffman and then not Refine then
-         Encoder_Huffman_Optimization.Optimized_Definitions_For_YCbCr_Blocks
+
+      --  A non-interleaved scan covers only the blocks a component's samples reach, ceil (x / 8) by
+      --  ceil (y / 8) for x = ceil (X * H / Hmax) and y = ceil (Y * V / Vmax) (T.81 A.1.1, A.2.2),
+      --  not the MCU padding the layouts include.
+      Y_Columns := Ceiling_Divide (Natural (Width), 8);
+      Y_Rows := Ceiling_Divide (Natural (Height), 8);
+      C_Columns := Ceiling_Divide (Natural (Image_Blocks.Chroma_Width (Width, Layout)), 8);
+      C_Rows := Ceiling_Divide (Natural (Image_Blocks.Chroma_Height (Height, Layout)), 8);
+      if Y_Columns = 0
+        or else Y_Rows = 0
+        or else Y_Columns > Natural (Y_Layout.Width_In_Blocks)
+        or else Y_Rows > Natural (Y_Layout.Height_In_Blocks)
+        or else C_Columns > Natural (Cb_Layout.Width_In_Blocks)
+        or else C_Rows > Natural (Cb_Layout.Height_In_Blocks)
+      then
+         return Results.Failure (Errors.Frame_Invalid_Definition);
+      end if;
+
+      if Optimize_Huffman then
+         Encoder_Huffman_Optimization.Optimized_Definitions_For_Progressive_YCbCr_Blocks
            (Blocks (Blocks'First .. C_Start - 1),
             Blocks (C_Start .. Cr_Start - 1),
             Blocks (Cr_Start .. Blocks'Last),
             Positive (Y_Layout.Width_In_Blocks),
             Positive (Cb_Layout.Width_In_Blocks),
+            Positive (Y_Columns),
+            Positive (Y_Rows),
+            Positive (C_Columns),
+            Positive (C_Rows),
             Positive (Cb_Layout.Width_In_Blocks),
             Positive (Cb_Layout.Height_In_Blocks),
             Layout,
             Restart,
+            Refine,
             Luma_DC_Definition,
             Luma_AC_Definition,
             Chroma_DC_Definition,
@@ -604,10 +631,10 @@ package body Jpeglib.Internal.Baseline_Encoder is
            Blocks (Cr_Start .. Blocks'Last),
            Positive (Y_Layout.Width_In_Blocks),
            Positive (Cb_Layout.Width_In_Blocks),
-           Positive (Y_Layout.Width_In_Blocks),
-           Positive (Y_Layout.Height_In_Blocks),
-           Positive (Cb_Layout.Width_In_Blocks),
-           Positive (Cb_Layout.Height_In_Blocks),
+           Positive (Y_Columns),
+           Positive (Y_Rows),
+           Positive (C_Columns),
+           Positive (C_Rows),
            Positive (Cb_Layout.Width_In_Blocks),
            Positive (Cb_Layout.Height_In_Blocks),
            Layout,
@@ -650,9 +677,9 @@ package body Jpeglib.Internal.Baseline_Encoder is
          return Results.Failure (Errors.Output_Limit_Exceeded);
       end if;
 
-      if Optimize_Huffman and then not Refine then
+      if Optimize_Huffman then
          Encoder_Huffman_Optimization.Optimized_Definitions_For_Blocks
-           (Blocks, Restart, DC_Definition, AC_Definition);
+           (Blocks, Restart, DC_Definition, AC_Definition, Refine => Refine);
       end if;
 
       Outcome := Write_SOI_JFIF_And_Metadata (Output, Encoded_Metadata);
@@ -734,7 +761,7 @@ package body Jpeglib.Internal.Baseline_Encoder is
       Y_Start := M_Start + Positive (Component_Blocks);
       K_Start := Y_Start + Positive (Component_Blocks);
 
-      if Optimize_Huffman and then not Refine then
+      if Optimize_Huffman then
          Encoder_Huffman_Optimization.Optimized_Definitions_For_CMYK_Blocks
            (Blocks (Blocks'First .. M_Start - 1),
             Blocks (M_Start .. Y_Start - 1),
@@ -744,7 +771,8 @@ package body Jpeglib.Internal.Baseline_Encoder is
             Positive (Block_Rows),
             Restart,
             DC_Definition,
-            AC_Definition);
+            AC_Definition,
+            Refine => Refine);
       end if;
 
       Outcome := Write_SOI_JFIF_And_Metadata (Output, Encoded_Metadata);
@@ -883,7 +911,11 @@ package body Jpeglib.Internal.Baseline_Encoder is
 
          if Optimize_Huffman then
             Encoder_Huffman_Optimization.Optimized_Definitions_For_Blocks
-              (Blocks, Restart, DC_Definition, AC_Definition);
+              (Blocks,
+               Restart,
+               DC_Definition,
+               AC_Definition,
+               Zero_Residual_Frame => Hierarchical and then not Differential);
          end if;
 
          Outcome :=
@@ -980,8 +1012,6 @@ package body Jpeglib.Internal.Baseline_Encoder is
          Gray_Blocks : Jpeglib.Coefficients.DCT_Block_Array renames Gray_Blocks_Room.Data.all;
          Alpha_Blocks_Room : Jpeglib.Internal.Block_Heap.Holder (Positive (Needed));
          Alpha_Blocks : Jpeglib.Coefficients.DCT_Block_Array renames Alpha_Blocks_Room.Data.all;
-         Blocks_Room : Jpeglib.Internal.Block_Heap.Holder (Positive (Needed * 2));
-         Blocks : Jpeglib.Coefficients.DCT_Block_Array renames Blocks_Room.Data.all;
          Plane_Result : constant Image_Blocks.Plane_Result :=
            Image_Blocks.Fill_Gray_Alpha_Planes (Input, Gray_Plane, Alpha_Plane);
          Gray_Result : Image_Blocks.Image_Block_Result;
@@ -1015,11 +1045,6 @@ package body Jpeglib.Internal.Baseline_Encoder is
             return Alpha_Result.Outcome;
          end if;
 
-         for Index in Positive range 1 .. Positive (Needed) loop
-            Blocks (1 + (Index - 1) * 2) := Gray_Blocks (Index);
-            Blocks (2 + (Index - 1) * 2) := Alpha_Blocks (Index);
-         end loop;
-
          Outcome :=
            Write_Gray_Alpha_Headers
              (Output,
@@ -1035,7 +1060,7 @@ package body Jpeglib.Internal.Baseline_Encoder is
             return Outcome;
          end if;
 
-         Outcome := Encode_Blocks (Output, DC_Definition, AC_Definition, Blocks, Restart);
+         Outcome := Encode_Gray_Alpha_Blocks (Output, DC_Definition, AC_Definition, Gray_Blocks, Alpha_Blocks, Restart);
          if not Results.Succeeded (Outcome) then
             return Outcome;
          end if;
@@ -1057,10 +1082,12 @@ package body Jpeglib.Internal.Baseline_Encoder is
             end if;
 
             declare
-               Residual_Blocks : constant Jpeglib.Coefficients.DCT_Block_Array (Blocks'Range) :=
+               Residual_Blocks : constant Jpeglib.Coefficients.DCT_Block_Array (Gray_Blocks'Range) :=
                  [others => [others => 0]];
             begin
-               Outcome := Encode_Blocks (Output, DC_Definition, AC_Definition, Residual_Blocks, Restart);
+               Outcome :=
+                 Encode_Gray_Alpha_Blocks
+                   (Output, DC_Definition, AC_Definition, Residual_Blocks, Residual_Blocks, Restart);
                if not Results.Succeeded (Outcome) then
                   return Outcome;
                end if;
@@ -2989,9 +3016,9 @@ package body Jpeglib.Internal.Baseline_Encoder is
             return Image_Result.Outcome;
          end if;
 
-         if Optimize_Huffman and then not Refine then
+         if Optimize_Huffman then
             Encoder_Huffman_Optimization.Optimized_Definitions_For_Blocks
-              (Blocks, Restart, DC_Definition, AC_Definition);
+              (Blocks, Restart, DC_Definition, AC_Definition, Refine => Refine);
          end if;
 
          Outcome :=
@@ -3259,6 +3286,8 @@ package body Jpeglib.Internal.Baseline_Encoder is
       begin
          if not Results.Succeeded (Image_Result.Outcome) then
             return Image_Result.Outcome;
+         elsif not Arithmetic_Blocks_Supported (Blocks, Restart) then
+            return Results.Failure (Errors.Unsupported_Feature);
          end if;
 
          Outcome :=
@@ -3559,7 +3588,8 @@ package body Jpeglib.Internal.Baseline_Encoder is
                Luma_DC_Definition,
                Luma_AC_Definition,
                Chroma_DC_Definition,
-               Chroma_AC_Definition);
+               Chroma_AC_Definition,
+               Zero_Residual_Frame => Hierarchical and then not Differential);
          end if;
 
          Outcome :=
@@ -4233,17 +4263,22 @@ package body Jpeglib.Internal.Baseline_Encoder is
             return Block_Result.Outcome;
          end if;
 
-         if Optimize_Huffman and then not Refine then
-            Encoder_Huffman_Optimization.Optimized_Definitions_For_YCbCr_Blocks
+         if Optimize_Huffman then
+            Encoder_Huffman_Optimization.Optimized_Definitions_For_Progressive_YCbCr_Blocks
               (Y_Blocks,
                Cb_Blocks,
                Cr_Blocks,
                Y_Block_Columns,
                Chroma_Block_Columns,
+               Y_Component_Block_Columns,
+               Y_Component_Block_Rows,
+               Chroma_Component_Block_Columns,
+               Chroma_Component_Block_Rows,
                MCU_Columns_N,
                MCU_Rows_N,
                Layout,
                Restart,
+               Refine,
                Luma_DC_Definition,
                Luma_AC_Definition,
                Chroma_DC_Definition,

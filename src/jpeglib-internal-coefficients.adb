@@ -595,6 +595,12 @@ package body Jpeglib.Internal.Coefficients is
       Bits : Bit_Streams.Entropy_Bits := 0;
    end record;
 
+   --  The largest magnitude category an AC symbol RRRRSSSS can carry: SSSS is four bits, and
+   --  T.81 F.1.2.2.1 (Table F.2) defines AC categories up to 10 (14 for 12-bit samples). A category
+   --  of 16, which Amplitude_For can return, would make Run * 16 + 16 alias the next run length
+   --  (for Run = 14 it is ZRL), so the AC coders reject it instead of writing it.
+   Largest_AC_Category : constant Bit_Streams.Entropy_Category := 15;
+
    function Amplitude_For
      (Value : Jpeglib.Coefficients.Quantized_Coefficient) return Amplitude_Result
    is
@@ -759,6 +765,8 @@ package body Jpeglib.Internal.Coefficients is
                return Amplitude.Outcome;
             elsif Amplitude.Category = 0 then
                return Invalid;
+            elsif Amplitude.Category > Largest_AC_Category then
+               return Invalid (Detail => Long_Long_Integer (Value));
             end if;
 
             Symbol := Byte (Run * 16 + Natural (Amplitude.Category));
@@ -889,6 +897,8 @@ package body Jpeglib.Internal.Coefficients is
                return Amplitude.Outcome;
             elsif Amplitude.Category = 0 then
                return Invalid;
+            elsif Amplitude.Category > Largest_AC_Category then
+               return Invalid (Detail => Long_Long_Integer (Value));
             end if;
 
             Symbol := Byte (Run * 16 + Natural (Amplitude.Category));

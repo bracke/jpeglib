@@ -141,8 +141,11 @@ round-trip tests. Set `Optimize_Huffman => True` to emit coefficient-derived DHT
 tables instead of the standard Huffman tables; the option is covered by
 baseline grayscale and YCbCr coefficient round trips plus the 12-bit
 CMYK/YCCK coefficient round trips.
-Progressive refinement coefficient output keeps standard tables for refinement
-scans.
+With `Refine => True` the optimized tables also cover the symbols of the
+successive-approximation refinement scans (T.81 G.1.2.3), so progressive
+refinement output is optimized as well. `Encode_YCbCr_Progressive` codes each
+non-interleaved scan over the blocks the component's samples reach (T.81 A.2.2),
+not over the MCU padding of the layouts.
 
 `Jpeglib.Encoding.Encode_Raw_Grayscale_Twelve_Bit`,
 `Encode_Raw_YCbCr_Twelve_Bit`, `Encode_Raw_CMYK_Twelve_Bit`, and

@@ -52,8 +52,8 @@ package Jpeglib.Internal.Encoder_Planes is
    --  @param K_Plane Receives the fourth component, width * height samples from K_Plane'First.
    --  @param YCCK True to read pixels through Colors.Read_YCCK instead of Colors.Read_CMYK (the
    --  two currently give the same components).
-   --  @return Success with Samples_Written = width * height (the count of one plane, not of all
-   --  four); Output_Limit_Exceeded with Samples_Written = 0 when any plane is shorter than
+   --  @return Success with Samples_Written = 4 * width * height, the samples of all four planes;
+   --  Output_Limit_Exceeded with Samples_Written = 0 when any plane is shorter than
    --  width * height, in which case no plane is written.
    function Fill_CMYK_Planes
      (Input : Images.Image_View;

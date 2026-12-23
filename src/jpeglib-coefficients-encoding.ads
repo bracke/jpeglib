@@ -117,7 +117,7 @@ package Jpeglib.Coefficients.Encoding is
    --  DC and AC scans first drop the two low bits (Al = 2), then two DC and AC refinement passes (Al = 1,
    --  then 0) restore them, six scans in all.
    --  @param Optimize_Huffman True to write DC and AC Huffman tables built from the blocks' symbol counts
-   --  instead of the Annex K luminance tables; ignored when Refine is True.
+   --  instead of the Annex K luminance tables, refinement scans included.
    --  @param Encoded_Metadata Segments written in order after the JFIF APP0 segment. A null payload fails
    --  with Internal_Invariant_Failed, a marker without a length field with Marker_Unexpected and a payload
    --  over 65_533 bytes with Segment_Invalid_Length.
@@ -322,7 +322,9 @@ package Jpeglib.Coefficients.Encoding is
    --  @param Layouts The Y, Cb and Cr block grids, indexed 1 .. 3. Cb and Cr must be equal and non-empty,
    --  and Y's grid 1, 2 or 4 times as wide and 1 or 2 times as tall as theirs; those ratios become Y's
    --  sampling factors, chroma being 1 x 1. Each chroma block is one MCU of the DC scan, so the chroma
-   --  grid must be the image's MCU grid for Width and Height; that is not checked.
+   --  grid must be the image's MCU grid for Width and Height; that is not checked. Each AC scan and
+   --  each DC refinement scan codes only the blocks a component's samples reach (T.81 A.2.2), not the
+   --  MCU padding of the grids; grids too small for Width and Height fail with Frame_Invalid_Definition.
    --  @param Restart MCUs of the DC scan, or blocks of an AC scan, between restart markers within each
    --  scan; 0 writes no DRI segment and no restart markers.
    --  @param Quality 1 .. 100; chooses the luminance and chrominance quantisation tables written to DQT.
@@ -331,7 +333,7 @@ package Jpeglib.Coefficients.Encoding is
    --  those scans first drop the two low bits (Al = 2), then two passes (Al = 1, then 0) each write a DC
    --  refinement scan and an AC refinement scan per component, sixteen scans in all.
    --  @param Optimize_Huffman True to write luminance and chrominance Huffman tables built from the
-   --  blocks' symbol counts instead of the Annex K tables; ignored when Refine is True.
+   --  blocks' symbol counts instead of the Annex K tables, refinement scans included.
    --  @param Encoded_Metadata Segments written in order after the JFIF APP0 segment. A null payload fails
    --  with Internal_Invariant_Failed, a marker without a length field with Marker_Unexpected and a payload
    --  over 65_533 bytes with Segment_Invalid_Length.

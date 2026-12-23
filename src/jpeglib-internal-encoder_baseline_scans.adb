@@ -1,3 +1,4 @@
+with Jpeglib.Errors;
 with Jpeglib.Internal.Bit_Streams;
 with Jpeglib.Internal.Coefficients;
 with Jpeglib.Internal.Restarts;
@@ -335,5 +336,92 @@ package body Jpeglib.Internal.Encoder_Baseline_Scans is
          return Bit_Streams.Flush_Byte (Bits);
       end;
    end Encode_CMYK_Blocks;
+
+   function Encode_Gray_Alpha_Blocks
+     (Output : in out Streams.Destination'Class;
+      DC_Definition : Huffman.Huffman_Definition;
+      AC_Definition : Huffman.Huffman_Definition;
+      Gray_Blocks : Jpeglib.Coefficients.DCT_Block_Array;
+      Alpha_Blocks : Jpeglib.Coefficients.DCT_Block_Array;
+      Restart : Restart_Interval) return Results.Result
+   is
+      DC_Compile : constant Huffman.Compile_Result := Huffman.Compile (DC_Definition);
+      AC_Compile : constant Huffman.Compile_Result := Huffman.Compile (AC_Definition);
+      Gray_Predictor : Coefficients.DC_Predictor := 0;
+      Alpha_Predictor : Coefficients.DC_Predictor := 0;
+      Restart_State : Restarts.Restart_State;
+      Outcome : Results.Result;
+
+      function Write_Restart_When_Due
+        (Bits : in out Bit_Streams.Bit_Writer;
+         More_MCUs : Boolean) return Results.Result
+      is
+         Marker : Marker_Code;
+         Restart_Outcome : Results.Result;
+      begin
+         if Restart = 0 or else Restarts.MCUs_Until_Restart (Restart_State) /= 0 or else not More_MCUs then
+            return Results.Success;
+         end if;
+
+         Marker := Restarts.Expected_Marker (Restart_State);
+         Restart_Outcome := Bit_Streams.Write_Restart_Marker (Bits, Marker);
+         if not Results.Succeeded (Restart_Outcome) then
+            return Restart_Outcome;
+         end if;
+
+         Restart_Outcome := Restarts.Accept_Restart (Restart_State, Marker, 0);
+         if Results.Succeeded (Restart_Outcome) then
+            Gray_Predictor := 0;
+            Alpha_Predictor := 0;
+         end if;
+
+         return Restart_Outcome;
+      end Write_Restart_When_Due;
+   begin
+      if not Results.Succeeded (DC_Compile.Outcome) then
+         return DC_Compile.Outcome;
+      elsif not Results.Succeeded (AC_Compile.Outcome) then
+         return AC_Compile.Outcome;
+      elsif Gray_Blocks'Length /= Alpha_Blocks'Length then
+         return Results.Failure (Errors.Internal_Invariant_Failed);
+      end if;
+
+      Restarts.Configure (Restart_State, Restart);
+      declare
+         Bits : Bit_Streams.Bit_Writer (Output'Unchecked_Access);
+      begin
+         for Offset in 0 .. Gray_Blocks'Length - 1 loop
+            Outcome :=
+              Coefficients.Encode_Baseline_Block
+                (Bits, DC_Compile.Table, AC_Compile.Table, Gray_Predictor, Gray_Blocks (Gray_Blocks'First + Offset));
+            if not Results.Succeeded (Outcome) then
+               return Outcome;
+            end if;
+
+            Outcome :=
+              Coefficients.Encode_Baseline_Block
+                (Bits,
+                 DC_Compile.Table,
+                 AC_Compile.Table,
+                 Alpha_Predictor,
+                 Alpha_Blocks (Alpha_Blocks'First + Offset));
+            if not Results.Succeeded (Outcome) then
+               return Outcome;
+            end if;
+
+            Outcome := Restarts.Advance_MCU (Restart_State);
+            if not Results.Succeeded (Outcome) then
+               return Outcome;
+            end if;
+
+            Outcome := Write_Restart_When_Due (Bits, Offset /= Gray_Blocks'Length - 1);
+            if not Results.Succeeded (Outcome) then
+               return Outcome;
+            end if;
+         end loop;
+
+         return Bit_Streams.Flush_Byte (Bits);
+      end;
+   end Encode_Gray_Alpha_Blocks;
 
 end Jpeglib.Internal.Encoder_Baseline_Scans;

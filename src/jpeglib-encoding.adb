@@ -1363,6 +1363,7 @@ package body Jpeglib.Encoding is
                  Input,
                  Restart => Object.Encode_Options.Restart,
                  Quality => Object.Encode_Options.Quality,
+                 Optimize_Huffman => Object.Encode_Options.Optimize_Huffman,
                  Differential => Is_Differential_DCT_Mode (Object.Encode_Options.Mode),
                  Hierarchical => Is_Hierarchical_DCT_Mode (Object.Encode_Options.Mode),
                  Encoded_Metadata => Object.Metadata_Segments (1 .. Object.Metadata_Segment_Count));
