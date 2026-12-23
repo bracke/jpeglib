@@ -97,7 +97,7 @@ package Jpeglib.Internal.Library_Policy is
    --  @param Precision The sample precision P.
    --  @return True for Baseline_DCT with P = 8; for Extended_Sequential_DCT, Progressive_DCT,
    --  Differential_Sequential_DCT and Differential_Progressive_DCT with P = 8 or 12; for Lossless and
-   --  Differential_Lossless with any P of the type (8 .. 12); False for Unsupported_Frame.
+   --  Differential_Lossless with any P of the type (2 .. 16, T.81 Table B.2); False for Unsupported_Frame.
    function Frame_Precision_Is_Legal
      (Mode : Frame_Mode;
       Precision : Sample_Precision) return Boolean is
@@ -127,7 +127,7 @@ package Jpeglib.Internal.Library_Policy is
    --  Extended_Sequential_DCT and Differential_Sequential_DCT, True only when Ss = 0, Se = 63, Ah = 0 and
    --  Al = 0 (Table B.3); for Progressive_DCT and Differential_Progressive_DCT, True when the scan is a DC
    --  scan (Ss = Se = 0) or a one-component AC scan (1 <= Ss <= Se <= 63, Ns = 1; G.1.1.1.1), and Ah is 0
-   --  (a first scan) or Al + 1 (a refinement scan; G.1.1.1.2), Al being at most 13 by its type; for
+   --  (a first scan) or Al + 1 (a refinement scan; G.1.1.1.2), and Ah and Al are at most 13 (Table B.3); for
    --  Lossless and Differential_Lossless, True when Ss (the predictor) is in 1 .. 7, or 0 in a
    --  Differential_Lossless frame (Table H.1: selection 0 is only for differential hierarchical coding), Se = 0,
    --  Ah = 0 and Al (the point transform Pt, A.4) is below P, so that every sample keeps a bit; False for
@@ -155,6 +155,7 @@ package Jpeglib.Internal.Library_Policy is
               or else (Spectral_Start >= 1
                        and then Spectral_End >= Spectral_Start
                        and then Scan_Components = 1))
+             and then Successive_Low <= 13 and then Successive_High <= 13
              and then (Successive_High = 0
                        or else Natural (Successive_High) = Natural (Successive_Low) + 1),
            when Lossless | Differential_Lossless =>

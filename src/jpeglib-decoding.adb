@@ -19,6 +19,8 @@ with Jpeglib.Internal.Transforms;
 with Jpeglib.Internal.Upsampling;
 with Jpeglib.Internal.Huffman_Heap;
 with Jpeglib.Internal.Lossless_Coding;
+with Jpeglib.Internal.Lossless_Heap;
+with Jpeglib.Internal.Checked_Arithmetic;
 
 package body Jpeglib.Decoding is
    use Jpeglib.Internal.Decoder_Continuations;
@@ -40,7 +42,7 @@ package body Jpeglib.Decoding is
    function Raw_Bytes_Per_Sample
      (Output_Precision : Sample_Precision) return Byte_Count is
    begin
-      if Output_Precision = 8 then
+      if Output_Precision <= 8 then
          return 1;
       else
          return 2;
@@ -230,7 +232,7 @@ package body Jpeglib.Decoding is
          return 0;
       end if;
       Value := Stored_Raw_Sample (View, Offset, Output_Precision, Byte_Order);
-      return (if Value > Raw_Sample_Value'Last then 0 else Raw_Sample_Value (Value));
+      return (if Value > 2 ** Natural (Output_Precision) - 1 then 0 else Raw_Sample_Value (Value));
    end Raw_Sample_At;
 
    function Try_Raw_Sample_At
@@ -255,7 +257,7 @@ package body Jpeglib.Decoding is
       end if;
 
       Value := Stored_Raw_Sample (View, Offset, Output_Precision, Byte_Order);
-      if Value > Raw_Sample_Value'Last then
+      if Value > 2 ** Natural (Output_Precision) - 1 then
          return
            (Outcome =>
               Results.Failure
@@ -834,10 +836,16 @@ package body Jpeglib.Decoding is
       return Results.Failure (Object.First_Error);
    end Settle;
 
+   --  Decodes the coefficients of the frame into Blocks. For a lossless frame with Deliver set, the
+   --  reconstructed samples are passed to Deliver instead, and Blocks (which may then be empty) is unused.
+   --  Charged is working memory the caller already holds for this decode; the lossless samples are counted
+   --  with it against Max_Allocation_Bytes.
    function Decode_Coefficients_Work
      (Object : in out Decoder;
       Blocks : in out Jpeglib.Coefficients.DCT_Block_Array;
-      Blocks_Decoded : out Block_Count) return Results.Result
+      Blocks_Decoded : out Block_Count;
+      Deliver : access procedure (Samples : Lossless_Sample_Array) := null;
+      Charged : Byte_Count := 0) return Results.Result
    is
       Result : Internal.Decoder.Coefficient_Result;
       Header_Outcome : Results.Result;
@@ -891,7 +899,12 @@ package body Jpeglib.Decoding is
          end if;
 
          if Height > Block_Count (Image_Height'Last) then
-            return Results.Failure (Errors.Unsupported_Feature);
+            --  The height the blocks imply is beyond any frame height, as Frames.Within_Limits reports one
+            --  beyond Max_Height. No product above overflows: Blocks'Length, the image width and the MCU
+            --  columns are below 2 ** 31, and at most 255 components of at most 4 x 4 blocks an MCU.
+            return
+              Results.Failure
+                (Errors.Make (Errors.Pixel_Count_Exceeded, (Detail => Long_Long_Integer (Height), others => <>)));
          end if;
 
          declare
@@ -903,9 +916,6 @@ package body Jpeglib.Decoding is
             end if;
             return Outcome;
          end;
-      exception
-         when Constraint_Error =>
-            return Results.Failure (Errors.Unsupported_Feature);
       end Define_Pending_Coefficient_Height;
 
       function Decode_Lossless_Coefficients return Results.Result is
@@ -917,26 +927,90 @@ package body Jpeglib.Decoding is
          Required : constant Block_Count := Sample_Count.Samples;
          Component_Total : constant Component_Index := Component_Index (Internal.Frames.Components (Header.Frame));
          type Component_Decoded_Array is array (Component_Index range <>) of Boolean;
+         type Sample_Count_Array is array (Component_Index range 1 .. Component_Total) of Natural;
 
-         function Component_Sample_Count (Index : Component_Index) return Natural is
-            Item : constant Internal.Frames.Frame_Component :=
-              Internal.Frames.Component (Header.Frame, Index);
-         begin
-            return Natural (Item.Component_Width) * Natural (Item.Component_Height);
-         end Component_Sample_Count;
+         --  The sample counts of the components and the outcome of checking them.
+         type Sample_Plan is record
+            Outcome : Results.Result := Results.Success;
+            Counts : Sample_Count_Array := [others => 0];
+            Largest : Natural := 0;
+         end record;
 
-         function Max_Component_Sample_Count return Positive is
-            Result : Natural := 1;
+         --  Counts the samples of each component (Component_Width x Component_Height) with checked
+         --  arithmetic. A count, or a component grid padded to whole MCUs (T.81 A.2.4), that no Natural
+         --  index holds fails with Integer_Overflow, as Decoding_Support.Lossless_Sample_Count reports a
+         --  total beyond Block_Count; working memory (Component_Total rows of the largest count) beyond
+         --  Max_Allocation_Bytes fails with Output_Limit_Exceeded, as the other decoder buffers do.
+         function Plan_Samples return Sample_Plan is
+            package Checked renames Internal.Checked_Arithmetic;
+            Result : Sample_Plan;
+            Count : Checked.Count_Result;
+            Item : Internal.Frames.Frame_Component;
+
+            function Overflow (Detail : Byte_Count) return Results.Result is
+              (Results.Failure
+                 (Errors.Make (Errors.Integer_Overflow, (Detail => Long_Long_Integer (Detail), others => <>))));
+
+            --  Extent rounded up to whole MCUs of Sampling, the largest index an interleaved scan reaches.
+            function Padded_Fits (Extent : Natural; Sampling : Internal.Frames.Sampling_Factor) return Boolean is
+               Padded : constant Checked.Count_Result := Checked.Align_Up (Byte_Count (Extent), Byte_Count (Sampling));
+            begin
+               return Results.Succeeded (Padded.Outcome) and then Padded.Count <= Byte_Count (Natural'Last);
+            end Padded_Fits;
          begin
+            if not Results.Succeeded (Sample_Count.Outcome) then
+               Result.Outcome := Sample_Count.Outcome;
+               return Result;
+            elsif not Padded_Fits
+                        (Natural (Internal.Frames.Width (Header.Frame)),
+                         Internal.Frames.Maximum_Horizontal_Sampling (Header.Frame))
+              or else not Padded_Fits
+                            (Natural (Internal.Frames.Height (Header.Frame)),
+                             Internal.Frames.Maximum_Vertical_Sampling (Header.Frame))
+            then
+               Result.Outcome := Overflow (Byte_Count (Internal.Frames.Height (Header.Frame)));
+               return Result;
+            end if;
+
             for Index in Component_Index range 1 .. Component_Total loop
-               Result := Natural'Max (Result, Component_Sample_Count (Index));
+               Item := Internal.Frames.Component (Header.Frame, Index);
+               Count := Checked.Multiply (Byte_Count (Item.Component_Width), Byte_Count (Item.Component_Height));
+               if not Results.Succeeded (Count.Outcome) then
+                  Result.Outcome := Count.Outcome;
+                  return Result;
+               elsif Count.Count > Byte_Count (Natural'Last) then
+                  Result.Outcome := Overflow (Count.Count);
+                  return Result;
+               end if;
+               Result.Counts (Index) := Natural (Count.Count);
+               Result.Largest := Natural'Max (Result.Largest, Result.Counts (Index));
             end loop;
 
-            return Positive (Result);
-         end Max_Component_Sample_Count;
+            Count :=
+              Checked.Multiply
+                (Byte_Count (Component_Total) * Internal.Lossless_Heap.Sample_Bytes, Byte_Count (Result.Largest));
+            if Results.Succeeded (Count.Outcome) then
+               Count := Checked.Add (Count.Count, Charged);
+            end if;
+            if not Results.Succeeded (Count.Outcome) then
+               Result.Outcome := Count.Outcome;
+            elsif Count.Count > Object.Decode_Limits.Max_Allocation_Bytes then
+               Result.Outcome :=
+                 Results.Failure
+                   (Errors.Make
+                      (Errors.Output_Limit_Exceeded, (Detail => Long_Long_Integer (Count.Count), others => <>)));
+            end if;
+            return Result;
+         end Plan_Samples;
 
-         Samples : aliased Lossless_Sample_Array :=
-           [1 .. Component_Total => [1 .. Max_Component_Sample_Count => 0]];
+         Plan : constant Sample_Plan := Plan_Samples;
+
+         function Component_Sample_Count (Index : Component_Index) return Natural is (Plan.Counts (Index));
+
+         --  The reconstructed samples, on the heap: nothing is allocated unless Plan succeeded.
+         Room : Internal.Lossless_Heap.Sample_Holder
+           (Component_Total, (if Results.Succeeded (Plan.Outcome) then Plan.Largest else 0));
+         Samples : Lossless_Sample_Array renames Room.Data.all;
          Component_Decoded : Component_Decoded_Array (1 .. Component_Total) := [others => False];
          Component : Internal.Frames.Frame_Component;
          Next_Block : Positive := Blocks'First;
@@ -1089,6 +1163,8 @@ package body Jpeglib.Decoding is
                   - 1)
                  / Natural (Internal.Frames.Maximum_Vertical_Sampling (Header.Frame));
             end if;
+            --  No overflow: ceil (X / Hmax) x ceil (Y / Vmax) is at most the sample count of any component of
+            --  the scan (T.81 A.1.1), and Plan_Samples checked those against Natural.
             Scan_Total := Scan_Width * Scan_Height;
             if Scan_Total = 0 then
                return Results.Failure (Errors.Unsupported_Feature);
@@ -1137,7 +1213,7 @@ package body Jpeglib.Decoding is
             end if;
 
             return Decode_Hierarchical_Lossless_Continuation
-              (Header, Object.Input, Ending, Samples'Access);
+              (Header, Object.Input, Ending, Room.Data);
          end Check_Ending;
 
          function Parse_Following_Lossless_Scan
@@ -1568,10 +1644,10 @@ package body Jpeglib.Decoding is
             return Ending.Outcome;
          end Decode_Lossless_Coefficient_Scan;
       begin
-         if not Results.Succeeded (Sample_Count.Outcome) then
-            Fail_With (Object, Sample_Count.Outcome.First_Error);
+         if not Results.Succeeded (Plan.Outcome) then
+            Fail_With (Object, Plan.Outcome.First_Error);
             return Results.Failure (Object.First_Error);
-         elsif Required = 0 or else Block_Count (Blocks'Length) < Required then
+         elsif Deliver = null and then (Required = 0 or else Block_Count (Blocks'Length) < Required) then
             Fail_With
               (Object,
                Errors.Make
@@ -1608,7 +1684,11 @@ package body Jpeglib.Decoding is
             end if;
          end;
 
-         Store_Blocks;
+         if Deliver = null then
+            Store_Blocks;
+         else
+            Deliver (Samples);
+         end if;
          Object.Saved_Header.Saw_SOS := False;
          declare
             Info_Outcome : constant Results.Result := Store_Header_Info (Object, Object.Saved_Header);
@@ -1620,10 +1700,6 @@ package body Jpeglib.Decoding is
          Object.Current_State := Completed;
          Blocks_Decoded := Required;
          return Results.Success;
-      exception
-         when Constraint_Error =>
-            Fail (Object, Errors.Internal_Invariant_Failed);
-            return Results.Failure (Object.First_Error);
       end Decode_Lossless_Coefficients;
 
    begin
@@ -1705,9 +1781,13 @@ package body Jpeglib.Decoding is
       return Results.Success;
    end Decode_Coefficients_Work;
 
+   --  Decodes the components of the frame into the raw views Components. Charged is working memory the
+   --  caller already holds for this decode; a lossless decode counts it against Max_Allocation_Bytes with
+   --  its own.
    function Decode_Raw_Components_Work
      (Object : in out Decoder;
-      Components : in out Raw_Component_View_Array) return Results.Result
+      Components : in out Raw_Component_View_Array;
+      Charged : Byte_Count := 0) return Results.Result
    is
       Header_Outcome : Results.Result;
       Header : Internal.Decoder.Header_Result;
@@ -1798,12 +1878,16 @@ package body Jpeglib.Decoding is
                if Source_Max = Target_Max then
                   return Integer'Max (0, Integer'Min (Sample, Target_Max));
                else
-                  return
-                    Integer'Max
-                      (0,
-                       Integer'Min
-                         ((Sample * Target_Max + Source_Max / 2) / Source_Max,
-                          Target_Max));
+                  --  Rounded to nearest in Long_Long_Integer: at 16 bits the product exceeds Integer.
+                  declare
+                     Clamped : constant Long_Long_Integer :=
+                       Long_Long_Integer (Integer'Max (0, Integer'Min (Sample, Source_Max)));
+                  begin
+                     return
+                       Integer
+                         ((Clamped * Long_Long_Integer (Target_Max) + Long_Long_Integer (Source_Max / 2))
+                          / Long_Long_Integer (Source_Max));
+                  end;
                end if;
          end case;
       end Converted_Raw_Sample;
@@ -1998,57 +2082,41 @@ package body Jpeglib.Decoding is
          end if;
       end Store_Raw_Blocks;
 
+      --  Decodes a lossless frame straight into the raw component views: the decoder's reconstructed
+      --  samples, held on the heap for the decode, are written to Components as they come out of it,
+      --  without a coefficient block per sample.
       function Decode_Lossless_Raw_From_Coefficients return Results.Result is
-         Sample_Count : constant Internal.Decoding_Support.Sample_Count_Result :=
-           Internal.Decoding_Support.Lossless_Sample_Count (Header.Frame);
-         Required : constant Block_Count := Sample_Count.Samples;
          Blocks_Decoded : Block_Count := 0;
+         No_Blocks : Jpeglib.Coefficients.DCT_Block_Array (1 .. 0);
 
-      begin
-         if not Results.Succeeded (Sample_Count.Outcome) then
-            return Sample_Count.Outcome;
-         elsif Required = 0
-           or else Coefficient_Bytes (Required) > Object.Decode_Limits.Max_Coefficient_Bytes
-           or else Coefficient_Bytes (Required) + Component_Plane_Bytes > Object.Decode_Limits.Max_Allocation_Bytes
-         then
-            return Results.Failure (Raw_Output_Error (Long_Long_Integer (Required)));
-         end if;
-
-         declare
-            Blocks_Room : Jpeglib.Internal.Block_Heap.Holder (Positive (Required));
-            Blocks : Jpeglib.Coefficients.DCT_Block_Array renames Blocks_Room.Data.all;
-            Outcome : constant Results.Result := Decode_Coefficients_Work (Object, Blocks, Blocks_Decoded);
-            Block_Number : Positive := Blocks'First;
+         procedure Store_Samples (Samples : Lossless_Sample_Array) is
          begin
-            if not Results.Succeeded (Outcome) then
-               return Outcome;
-            elsif Blocks_Decoded /= Required then
-               return
-                 Results.Failure
-                   (Errors.Make
-                      (Errors.Scan_Invalid_Definition,
-                       (Detail => Long_Long_Integer (Blocks_Decoded), others => <>)));
-            end if;
-
             for Component_Index_Value in Component_Index range
               1 .. Component_Index (Internal.Frames.Components (Header.Frame))
             loop
                declare
                   Component : constant Internal.Frames.Frame_Component :=
                     Internal.Frames.Component (Header.Frame, Component_Index_Value);
+                  Width : constant Natural := Natural (Component.Component_Width);
                   Target : Raw_Component_View renames Components (Component_Index_Value);
                begin
                   for Row in Natural range 0 .. Natural (Component.Component_Height) - 1 loop
-                     for Column in Natural range 0 .. Natural (Component.Component_Width) - 1 loop
-                        Store_Raw_Sample (Target, Row, Column, Integer (Blocks (Block_Number) (0)));
-                        Block_Number := Block_Number + 1;
+                     for Column in Natural range 0 .. Width - 1 loop
+                        Store_Raw_Sample
+                          (Target,
+                           Row,
+                           Column,
+                           Samples (Component_Index_Value, Samples'First (2) + Row * Width + Column));
                      end loop;
                   end loop;
                end;
             end loop;
-         end;
+         end Store_Samples;
 
-         return Results.Success;
+         Outcome : constant Results.Result :=
+           Decode_Coefficients_Work (Object, No_Blocks, Blocks_Decoded, Store_Samples'Access, Charged);
+      begin
+         return Outcome;
       end Decode_Lossless_Raw_From_Coefficients;
 
 
@@ -2103,13 +2171,6 @@ package body Jpeglib.Decoding is
       end if;
 
       if Internal.Frames.Mode (Header.Frame) in Lossless | Differential_Lossless then
-         if Header.Entropy not in Huffman | Arithmetic
-           or else Internal.Frames.Precision (Header.Frame) not in 8 | 12
-         then
-            Fail (Object, Errors.Unsupported_Feature);
-            return Results.Failure (Object.First_Error);
-         end if;
-
          Header_Outcome := Decode_Lossless_Raw_From_Coefficients;
          if not Results.Succeeded (Header_Outcome) then
             Fail_With (Object, Header_Outcome.First_Error);
@@ -3068,15 +3129,17 @@ package body Jpeglib.Decoding is
                     Internal.Frames.Component (Header.Frame, 1);
                   C1_Width : constant Natural := Natural (C1_Component.Component_Width);
                   C1_Height : constant Natural := Natural (C1_Component.Component_Height);
-                  C1 : aliased Jpeglib.Streams.Byte_Array := [1 .. C1_Width * C1_Height => 0];
+                  C1_Room : Internal.Plane_Heap.Holder (C1_Width * C1_Height, 0);
+                  C1 : Jpeglib.Streams.Byte_Array renames C1_Room.Data.all;
                   Raw : Raw_Component_View_Array (1 .. 1) :=
                     [1 =>
                        (Width => C1_Width,
                         Height => C1_Height,
                         Stride => Row_Stride (C1_Width),
                         Accessible_Bytes => Byte_Count (C1_Width * C1_Height),
-                        Storage => C1'Unchecked_Access)];
-                  Outcome : constant Results.Result := Decode_Raw_Components_Work (Object, Raw);
+                        Storage => Streams.Byte_Array_Access (C1_Room.Data))];
+                  Outcome : constant Results.Result :=
+                    Decode_Raw_Components_Work (Object, Raw, Charged => Component_Plane_Bytes);
                begin
                   if not Results.Succeeded (Outcome) then
                      return Outcome;
@@ -3139,22 +3202,25 @@ package body Jpeglib.Decoding is
                   C1_Height : constant Natural := Natural (C1_Component.Component_Height);
                   C2_Width : constant Natural := Natural (C2_Component.Component_Width);
                   C2_Height : constant Natural := Natural (C2_Component.Component_Height);
-                  C1 : aliased Jpeglib.Streams.Byte_Array := [1 .. C1_Width * C1_Height => 0];
-                  C2 : aliased Jpeglib.Streams.Byte_Array := [1 .. C2_Width * C2_Height => 0];
+                  C1_Room : Internal.Plane_Heap.Holder (C1_Width * C1_Height, 0);
+                  C1 : Jpeglib.Streams.Byte_Array renames C1_Room.Data.all;
+                  C2_Room : Internal.Plane_Heap.Holder (C2_Width * C2_Height, 0);
+                  C2 : Jpeglib.Streams.Byte_Array renames C2_Room.Data.all;
                   Raw : Raw_Component_View_Array (1 .. 2) :=
                     [1 =>
                        (Width => C1_Width,
                         Height => C1_Height,
                         Stride => Row_Stride (C1_Width),
                         Accessible_Bytes => Byte_Count (C1_Width * C1_Height),
-                        Storage => C1'Unchecked_Access),
+                        Storage => Streams.Byte_Array_Access (C1_Room.Data)),
                      2 =>
                        (Width => C2_Width,
                         Height => C2_Height,
                         Stride => Row_Stride (C2_Width),
                         Accessible_Bytes => Byte_Count (C2_Width * C2_Height),
-                        Storage => C2'Unchecked_Access)];
-                  Outcome : constant Results.Result := Decode_Raw_Components_Work (Object, Raw);
+                        Storage => Streams.Byte_Array_Access (C2_Room.Data))];
+                  Outcome : constant Results.Result :=
+                    Decode_Raw_Components_Work (Object, Raw, Charged => Component_Plane_Bytes);
                begin
                   if not Results.Succeeded (Outcome) then
                      return Outcome;
@@ -3237,29 +3303,33 @@ package body Jpeglib.Decoding is
                   C2_Height : constant Natural := Natural (C2_Component.Component_Height);
                   C3_Width : constant Natural := Natural (C3_Component.Component_Width);
                   C3_Height : constant Natural := Natural (C3_Component.Component_Height);
-                  C1 : aliased Jpeglib.Streams.Byte_Array := [1 .. C1_Width * C1_Height => 0];
-                  C2 : aliased Jpeglib.Streams.Byte_Array := [1 .. C2_Width * C2_Height => 0];
-                  C3 : aliased Jpeglib.Streams.Byte_Array := [1 .. C3_Width * C3_Height => 0];
+                  C1_Room : Internal.Plane_Heap.Holder (C1_Width * C1_Height, 0);
+                  C1 : Jpeglib.Streams.Byte_Array renames C1_Room.Data.all;
+                  C2_Room : Internal.Plane_Heap.Holder (C2_Width * C2_Height, 0);
+                  C2 : Jpeglib.Streams.Byte_Array renames C2_Room.Data.all;
+                  C3_Room : Internal.Plane_Heap.Holder (C3_Width * C3_Height, 0);
+                  C3 : Jpeglib.Streams.Byte_Array renames C3_Room.Data.all;
                   Raw : Raw_Component_View_Array (1 .. 3) :=
                     [1 =>
                        (Width => C1_Width,
                         Height => C1_Height,
                         Stride => Row_Stride (C1_Width),
                         Accessible_Bytes => Byte_Count (C1_Width * C1_Height),
-                        Storage => C1'Unchecked_Access),
+                        Storage => Streams.Byte_Array_Access (C1_Room.Data)),
                      2 =>
                        (Width => C2_Width,
                         Height => C2_Height,
                         Stride => Row_Stride (C2_Width),
                         Accessible_Bytes => Byte_Count (C2_Width * C2_Height),
-                        Storage => C2'Unchecked_Access),
+                        Storage => Streams.Byte_Array_Access (C2_Room.Data)),
                      3 =>
                        (Width => C3_Width,
                         Height => C3_Height,
                         Stride => Row_Stride (C3_Width),
                         Accessible_Bytes => Byte_Count (C3_Width * C3_Height),
-                        Storage => C3'Unchecked_Access)];
-                  Outcome : constant Results.Result := Decode_Raw_Components_Work (Object, Raw);
+                        Storage => Streams.Byte_Array_Access (C3_Room.Data))];
+                  Outcome : constant Results.Result :=
+                    Decode_Raw_Components_Work (Object, Raw, Charged => Component_Plane_Bytes);
                begin
                   if not Results.Succeeded (Outcome) then
                      return Outcome;
@@ -3332,36 +3402,41 @@ package body Jpeglib.Decoding is
                   C3_Height : constant Natural := Natural (C3_Component.Component_Height);
                   C4_Width : constant Natural := Natural (C4_Component.Component_Width);
                   C4_Height : constant Natural := Natural (C4_Component.Component_Height);
-                  C1 : aliased Jpeglib.Streams.Byte_Array := [1 .. C1_Width * C1_Height => 0];
-                  C2 : aliased Jpeglib.Streams.Byte_Array := [1 .. C2_Width * C2_Height => 0];
-                  C3 : aliased Jpeglib.Streams.Byte_Array := [1 .. C3_Width * C3_Height => 0];
-                  C4 : aliased Jpeglib.Streams.Byte_Array := [1 .. C4_Width * C4_Height => 0];
+                  C1_Room : Internal.Plane_Heap.Holder (C1_Width * C1_Height, 0);
+                  C1 : Jpeglib.Streams.Byte_Array renames C1_Room.Data.all;
+                  C2_Room : Internal.Plane_Heap.Holder (C2_Width * C2_Height, 0);
+                  C2 : Jpeglib.Streams.Byte_Array renames C2_Room.Data.all;
+                  C3_Room : Internal.Plane_Heap.Holder (C3_Width * C3_Height, 0);
+                  C3 : Jpeglib.Streams.Byte_Array renames C3_Room.Data.all;
+                  C4_Room : Internal.Plane_Heap.Holder (C4_Width * C4_Height, 0);
+                  C4 : Jpeglib.Streams.Byte_Array renames C4_Room.Data.all;
                   Raw : Raw_Component_View_Array (1 .. 4) :=
                     [1 =>
                        (Width => C1_Width,
                         Height => C1_Height,
                         Stride => Row_Stride (C1_Width),
                         Accessible_Bytes => Byte_Count (C1_Width * C1_Height),
-                        Storage => C1'Unchecked_Access),
+                        Storage => Streams.Byte_Array_Access (C1_Room.Data)),
                      2 =>
                        (Width => C2_Width,
                         Height => C2_Height,
                         Stride => Row_Stride (C2_Width),
                         Accessible_Bytes => Byte_Count (C2_Width * C2_Height),
-                        Storage => C2'Unchecked_Access),
+                        Storage => Streams.Byte_Array_Access (C2_Room.Data)),
                      3 =>
                        (Width => C3_Width,
                         Height => C3_Height,
                         Stride => Row_Stride (C3_Width),
                         Accessible_Bytes => Byte_Count (C3_Width * C3_Height),
-                        Storage => C3'Unchecked_Access),
+                        Storage => Streams.Byte_Array_Access (C3_Room.Data)),
                      4 =>
                        (Width => C4_Width,
                         Height => C4_Height,
                         Stride => Row_Stride (C4_Width),
                         Accessible_Bytes => Byte_Count (C4_Width * C4_Height),
-                        Storage => C4'Unchecked_Access)];
-                  Outcome : constant Results.Result := Decode_Raw_Components_Work (Object, Raw);
+                        Storage => Streams.Byte_Array_Access (C4_Room.Data))];
+                  Outcome : constant Results.Result :=
+                    Decode_Raw_Components_Work (Object, Raw, Charged => Component_Plane_Bytes);
                begin
                   if not Results.Succeeded (Outcome) then
                      return Outcome;
@@ -3508,7 +3583,7 @@ package body Jpeglib.Decoding is
                      end;
                   end loop;
 
-                  Outcome := Decode_Raw_Components_Work (Object, Raw);
+                  Outcome := Decode_Raw_Components_Work (Object, Raw, Charged => Component_Plane_Bytes);
                   if not Results.Succeeded (Outcome) then
                      Release_Planes;
                      return Outcome;
@@ -3680,13 +3755,6 @@ package body Jpeglib.Decoding is
       end if;
 
       if Internal.Frames.Mode (Header.Frame) in Lossless | Differential_Lossless then
-         if Header.Entropy not in Huffman | Arithmetic
-           or else Internal.Frames.Precision (Header.Frame) not in 8 | 12
-         then
-            Fail (Object, Errors.Unsupported_Feature);
-            return Results.Failure (Object.First_Error);
-         end if;
-
          if Component_Plane_Bytes > Object.Decode_Limits.Max_Allocation_Bytes then
             Fail_With
               (Object,
@@ -3696,7 +3764,35 @@ package body Jpeglib.Decoding is
             return Results.Failure (Object.First_Error);
          end if;
 
-         Header_Outcome := Decode_Lossless_Image_From_Raw;
+         --  Each component plane is indexed by Natural (its samples are counted in Natural).
+         for Index in Component_Index range 1 .. Component_Index (Components) loop
+            declare
+               Item : constant Internal.Frames.Frame_Component := Internal.Frames.Component (Header.Frame, Index);
+               Plane : constant Byte_Count := Byte_Count (Item.Component_Width) * Byte_Count (Item.Component_Height);
+            begin
+               if Plane > Byte_Count (Natural'Last) then
+                  Fail_With
+                    (Object,
+                     Errors.Make (Errors.Integer_Overflow, (Detail => Long_Long_Integer (Plane), others => <>)));
+                  return Results.Failure (Object.First_Error);
+               end if;
+            end;
+         end loop;
+
+         --  Decode_Image writes 8-bit formats: the samples reach its byte planes rescaled to 8 bits
+         --  (Scale_To_Output_Precision), whatever raw precision policy the options give Decode_Raw_Components.
+         declare
+            Saved : constant Options := Object.Decode_Options;
+         begin
+            Object.Decode_Options.Raw_Precision := Scale_To_Output_Precision;
+            Object.Decode_Options.Raw_Output_Precision := 8;
+            Header_Outcome := Decode_Lossless_Image_From_Raw;
+            Object.Decode_Options := Saved;
+         exception
+            when others =>
+               Object.Decode_Options := Saved;
+               raise;
+         end;
          if not Results.Succeeded (Header_Outcome) then
             Fail_With (Object, Header_Outcome.First_Error);
             return Results.Failure (Object.First_Error);

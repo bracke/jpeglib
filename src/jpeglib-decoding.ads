@@ -112,10 +112,11 @@ package Jpeglib.Decoding is
    --  format, else Decode_Image fails with Invalid_State.
    --  @field Alpha_Fill The value Decode_Image writes to the alpha byte of formats that have one.
    --  @field Raw_Output_Precision Requested raw output precision when Raw_Precision does not preserve
-   --  the source precision. Precision 8 uses one byte per raw sample; wider
-   --  supported precision uses two bytes per raw sample.
+   --  the source precision. A precision of 8 bits or fewer uses one byte per raw sample; a wider
+   --  one (up to 16) uses two bytes per raw sample.
    --  @field Raw_Precision Policy applied by Decode_Raw_Components when source precision and
-   --  Raw_Output_Precision differ.
+   --  Raw_Output_Precision differ. Decode_Image ignores it and Raw_Output_Precision: it rescales
+   --  lossless samples of any precision to its 8-bit formats (Scale_To_Output_Precision to 8 bits).
    --  @field Raw_Byte_Order Byte order for two-byte raw component samples written by
    --  Decode_Raw_Components and read by the options-based raw sample helpers.
    --  @field Continue Cooperative cancellation. When set, Decode_Image, Decode_Coefficients
@@ -213,9 +214,9 @@ package Jpeglib.Decoding is
       Accessible_Bytes : Byte_Count := 0;
       Storage : Streams.Byte_Array_Access := null;
    end record;
-   --  Decoded raw component sample value after reading the caller buffer. The
-   --  current JPEG precision range is 8 through 12 bits.
-   subtype Raw_Sample_Value is Natural range 0 .. 4095;
+   --  Decoded raw component sample value after reading the caller buffer: up to 16 bits, the widest
+   --  lossless precision (T.81 Table B.2).
+   subtype Raw_Sample_Value is Natural range 0 .. 65_535;
    --  Non-raising raw sample read result.
    --  @field Outcome Success, or Output_Limit_Exceeded for a position outside the view.
    --  @field Sample The sample read; zero when Outcome is a failure.
@@ -237,7 +238,7 @@ package Jpeglib.Decoding is
 
    --  The size of one raw sample.
    --  @param Output_Precision The raw output precision.
-   --  @return 1 for 8-bit raw output and 2 for wider supported raw output.
+   --  @return 1 for raw output of 8 bits or fewer and 2 for wider raw output (up to 16 bits).
    function Raw_Bytes_Per_Sample (Output_Precision : Sample_Precision) return Byte_Count;
 
    --  Minimum bytes required for one raw component row under Decode_Options.
@@ -309,7 +310,7 @@ package Jpeglib.Decoding is
 
    --  Read a packed raw sample, returning Output_Limit_Exceeded instead of
    --  raising or indexing invalid caller storage, and Invalid_State for a stored
-   --  value above 4095.
+   --  value above 2 ** Output_Precision - 1.
    --  @param View The raw component view.
    --  @param Row Row index, 0 first.
    --  @param Column Column index, 0 first.
@@ -324,7 +325,7 @@ package Jpeglib.Decoding is
       Byte_Order : Raw_Sample_Byte_Order := Most_Significant_Byte_First) return Raw_Sample_Result;
    --  Read a packed raw sample, returning Output_Limit_Exceeded instead of
    --  raising or indexing invalid caller storage, and Invalid_State for a stored
-   --  value above 4095.
+   --  value above 2 ** Output_Precision - 1.
    --  @param View The raw component view.
    --  @param Row Row index, 0 first.
    --  @param Column Column index, 0 first.
@@ -338,8 +339,8 @@ package Jpeglib.Decoding is
       Decode_Options : Options;
       Source_Precision : Sample_Precision) return Raw_Sample_Result;
 
-   --  Read a packed raw sample from a valid view. Invalid positions, and stored values above 4095 (which
-   --  no decode writes), return zero; callers that need an error should use Try_Raw_Sample_At.
+   --  Read a packed raw sample from a valid view. Invalid positions, and stored values above 2 ** Output_Precision - 1
+   --  (which no decode writes), return zero; callers that need an error should use Try_Raw_Sample_At.
    --  @param View The raw component view.
    --  @param Row Row index, 0 first.
    --  @param Column Column index, 0 first.
@@ -352,8 +353,8 @@ package Jpeglib.Decoding is
       Column : Natural;
       Output_Precision : Sample_Precision;
       Byte_Order : Raw_Sample_Byte_Order := Most_Significant_Byte_First) return Raw_Sample_Value;
-   --  Read a packed raw sample from a valid view. Invalid positions, and stored values above 4095 (which
-   --  no decode writes), return zero; callers that need an error should use Try_Raw_Sample_At.
+   --  Read a packed raw sample from a valid view. Invalid positions, and stored values above 2 ** Output_Precision - 1
+   --  (which no decode writes), return zero; callers that need an error should use Try_Raw_Sample_At.
    --  @param View The raw component view.
    --  @param Row Row index, 0 first.
    --  @param Column Column index, 0 first.

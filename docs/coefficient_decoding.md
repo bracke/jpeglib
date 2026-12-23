@@ -88,7 +88,8 @@ Blocks are written in deterministic decode order:
   high-bit-depth packing for covered 12-bit grayscale, YCbCr, RGB, CMYK, and
   YCCK streams.
 - Lossless and differential-lossless coefficient output: source-precision
-  samples are exposed in component-major row-major order as DC-only blocks.
+  samples (P = 2 .. 16, T.81 Table B.2) are exposed in component-major
+  row-major order as DC-only blocks.
 
 Each block contains 64 quantized coefficients in natural coefficient order, not
 zig-zag order.

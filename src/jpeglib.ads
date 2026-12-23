@@ -62,16 +62,18 @@ package Jpeglib is
    type Spectral_Selection_Index is range 0 .. 63;
    --  A lossless predictor selection (Ss of a lossless scan).
    subtype Lossless_Predictor_Selection is Spectral_Selection_Index range 1 .. 7;
-   --  A successive approximation bit position (Ah, Al).
-   type Successive_Approximation_Value is range 0 .. 13;
+   --  A successive approximation bit position (Ah, Al), or a lossless point transform (Al). T.81 Table B.3
+   --  allows 0 .. 13 for a progressive DCT scan and a point transform of 0 .. 15 for a lossless one.
+   type Successive_Approximation_Value is range 0 .. 15;
    --  A lossless point transform (Al of a lossless scan).
    subtype Lossless_Point_Transform_Value is Successive_Approximation_Value range 0 .. 7;
    --  A restart interval in MCUs (DRI); 0 for none.
    type Restart_Interval is range 0 .. 65535;
    --  The byte that follows 16#FF# in a marker.
    type Marker_Code is new Interfaces.Unsigned_8;
-   --  A JPEG sample precision in bits.
-   type Sample_Precision is range 8 .. 12;
+   --  A JPEG sample precision P in bits: 8 or 12 for the DCT processes, 2 .. 16 for the lossless ones
+   --  (T.81 B.2.2, Table B.2).
+   type Sample_Precision is range 2 .. 16;
 
    --  The entropy coding of a frame.
    --  @enum Huffman Huffman coding.
