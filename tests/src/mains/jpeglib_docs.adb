@@ -1,6 +1,7 @@
 with Ada.Command_Line;
 with Ada.Directories;
 with Ada.Strings.Fixed;
+with Ada.Strings.Unbounded;
 with Ada.Text_IO;
 
 with Jpeglib_Tools;
@@ -38,6 +39,8 @@ procedure Jpeglib_Docs is
       package P renames Project_Tools.Processes;
       Alr    : constant String := P.Locate_Command ("alr");
       Status : aliased Integer := -1;
+      --  The start of GNATdoc's output, shown when it fails without a warning.
+      Said   : Ada.Strings.Unbounded.Unbounded_String;
       Bad    : Natural := 0;
    begin
       if Alr = "" then
@@ -60,6 +63,8 @@ procedure Jpeglib_Docs is
               Status => Status'Access, Err_To_Out => True);
          First : Positive := Output'First;
       begin
+         Said := Ada.Strings.Unbounded.To_Unbounded_String
+           (Output (Output'First .. Natural'Min (Output'Last, Output'First + 999)));
          while First <= Output'Last loop
             declare
                Last : Natural := Ada.Strings.Fixed.Index (Output (First .. Output'Last), [ASCII.LF]);
@@ -91,6 +96,12 @@ procedure Jpeglib_Docs is
            (Ada.Text_IO.Standard_Error,
             "jpeglib_docs: GNATdoc exit" & Integer'Image (Status) & "," & Natural'Image (Bad)
             & " warning(s) or error(s)");
+         if Bad = 0 then
+            --  A failure without a warning (gnatdoc missing, a project error): show what it said.
+            Ada.Text_IO.Put_Line
+              (Ada.Text_IO.Standard_Error,
+               "jpeglib_docs: gnatdoc output: " & Ada.Strings.Unbounded.To_String (Said));
+         end if;
       end if;
    end Require_GNATdoc_Clean;
 
