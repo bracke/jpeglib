@@ -52,6 +52,7 @@ package body Jpeglib_Testing.Test_Arithmetic is
    procedure Arithmetic_Decoder_Decodes_Sequential_Block (T : in out AUnit.Test_Cases.Test_Case'Class);
    procedure Arithmetic_Decoder_Decodes_DC_EOB_Scan (T : in out AUnit.Test_Cases.Test_Case'Class);
    procedure Arithmetic_Decoder_Decodes_Color_DC_EOB_Scan (T : in out AUnit.Test_Cases.Test_Case'Class);
+   procedure Arithmetic_DC_EOB_Scan_Layouts (T : in out AUnit.Test_Cases.Test_Case'Class);
    procedure Arithmetic_Decoder_Decodes_Sequential_Scan (T : in out AUnit.Test_Cases.Test_Case'Class);
    procedure Arithmetic_Decoder_Decodes_Color_Sequential_Scan
      (T : in out AUnit.Test_Cases.Test_Case'Class);
@@ -126,6 +127,8 @@ package body Jpeglib_Testing.Test_Arithmetic is
         (T,
          Arithmetic_Decoder_Decodes_Color_DC_EOB_Scan'Access,
          "foundation.arithmetic.decode_color_dc_eob_scan");
+      Register_Routine
+        (T, Arithmetic_DC_EOB_Scan_Layouts'Access, "foundation.arithmetic.decode_dc_eob_scan_layouts");
       Register_Routine
         (T,
          Arithmetic_Decoder_Decodes_Sequential_Scan'Access,
@@ -939,6 +942,190 @@ package body Jpeglib_Testing.Test_Arithmetic is
          end loop;
       end loop;
    end Arithmetic_Decoder_Decodes_Color_DC_EOB_Scan;
+
+   --  Decode_Arithmetic_DC_EOB_Scan places its blocks as Layout says, as the other sequential scan
+   --  decoders do: a 24 x 16 frame of C1 sampled 2 x 1 (3 x 2 blocks, 4 x 2 with the MCU padding) and C2
+   --  1 x 1 (2 x 2 blocks), every block a distinct DC value. An interleaved scan in Scan_Order and MCU_Order
+   --  (here the same: MCU after MCU, C1's two blocks then C2's), and in Component_Order (C1's six blocks
+   --  row by row, its padding block dropped, then C2's four); a scan of C1 alone in MCU_Order, which fills
+   --  C1's places in each MCU, clears its padding blocks and leaves C2's alone.
+   procedure Arithmetic_DC_EOB_Scan_Layouts (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      package JA renames Jpeglib.Internal.Arithmetic;
+      package JIC renames Jpeglib.Internal.Coefficients;
+      use type JIC.Block_Layout;
+      use type Jpeglib.Streams.Byte_Array;
+
+      function Parse_Frame return Jpeglib.Internal.Frames.Frame is
+         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           [0, 14, 8, 0, 16, 0, 24, 2, 1, 16#21#, 0, 2, 16#11#, 0];
+         Source : aliased Jpeglib.Streams.Memory_Source;
+      begin
+         Jpeglib.Streams.Open (Source, Storage'Unchecked_Access);
+         declare
+            Segment : Jpeglib.Internal.Segments.Segment_Reader :=
+              Jpeglib.Internal.Segments.Open (Source'Access, Jpeglib.Internal.Markers.SOF9, 0);
+         begin
+            return Jpeglib.Internal.Frames.Parse_SOF (Segment, Jpeglib.Baseline_DCT);
+         end;
+      end Parse_Frame;
+
+      function Parse_Scan
+        (Frame : Jpeglib.Internal.Frames.Frame;
+         Storage : Jpeglib.Streams.Byte_Array) return Jpeglib.Internal.Scans.Scan
+      is
+         Bytes : aliased constant Jpeglib.Streams.Byte_Array := Storage;
+         Source : aliased Jpeglib.Streams.Memory_Source;
+      begin
+         Jpeglib.Streams.Open (Source, Bytes'Unchecked_Access);
+         declare
+            Segment : Jpeglib.Internal.Segments.Segment_Reader :=
+              Jpeglib.Internal.Segments.Open (Source'Access, Jpeglib.Internal.Markers.SOS, 0);
+         begin
+            return Jpeglib.Internal.Scans.Parse_SOS (Frame, Segment);
+         end;
+      end Parse_Scan;
+
+      function Tables return JA.Arithmetic_State is
+         Storage : aliased constant Jpeglib.Streams.Byte_Array := [0, 6, 16#00#, 16#A5#, 16#10#, 0];
+         Source : aliased Jpeglib.Streams.Memory_Source;
+         State : JA.Arithmetic_State;
+         Outcome : Jpeglib.Results.Result;
+      begin
+         Jpeglib.Streams.Open (Source, Storage'Unchecked_Access);
+         declare
+            Segment : Jpeglib.Internal.Segments.Segment_Reader :=
+              Jpeglib.Internal.Segments.Open (Source'Access, Jpeglib.Internal.Markers.DAC, 0);
+         begin
+            Outcome := JA.Parse_DAC (State, Segment);
+         end;
+         Assert (Jpeglib.Results.Succeeded (Outcome), "DAC");
+         return State;
+      end Tables;
+
+      --  The DC value of the block at Row, Column of component C's grid, the MCU padding included.
+      function Value (C : Positive; Row, Column : Natural) return Jpeglib.Coefficients.Quantized_Coefficient is
+        (Jpeglib.Coefficients.Quantized_Coefficient (C * 40 + Row * 9 + Column * 3 - 50));
+
+      type Position is record
+         C : Positive;
+         Row, Column : Natural;
+      end record;
+      type Position_List is array (Positive range <>) of Position;
+
+      --  The blocks an interleaved scan codes, in order, and those of a scan of C1 alone.
+      Interleaved : constant Position_List :=
+        [(1, 0, 0), (1, 0, 1), (2, 0, 0), (1, 0, 2), (1, 0, 3), (2, 0, 1),
+         (1, 1, 0), (1, 1, 1), (2, 1, 0), (1, 1, 2), (1, 1, 3), (2, 1, 1)];
+      C1_Alone : constant Position_List := [(1, 0, 0), (1, 0, 1), (1, 0, 2), (1, 1, 0), (1, 1, 1), (1, 1, 2)];
+
+      --  The entropy-coded data of DC-only blocks at Positions, each a DC difference and an end of block,
+      --  all sharing one set of statistics, then EOI.
+      function Entropy (Positions : Position_List) return Jpeglib.Streams.Byte_Array is
+         Storage : aliased Jpeglib.Streams.Byte_Array := [1 .. 256 => 0];
+         Target : aliased Jpeglib.Streams.Fixed_Buffer_Destination;
+         Coder : JA.Encoder (Target'Access);
+         DC_Bins : JA.Probability_Bin_Array (0 .. 63) := [others => JA.Initial_Probability_Bin];
+         AC_Bins : JA.Probability_Bin_Array (0 .. 31) := [others => JA.Initial_Probability_Bin];
+         Contexts : JA.DC_Context_Array := [others => 0];
+         Previous : array (1 .. 2) of JA.DC_Difference := [others => 0];
+         Outcome : Jpeglib.Results.Result;
+      begin
+         Jpeglib.Streams.Open (Target, Storage'Unchecked_Access);
+         for Item of Positions loop
+            declare
+               DC : constant JA.DC_Difference := JA.DC_Difference (Value (Item.C, Item.Row, Item.Column));
+            begin
+               Outcome :=
+                 JA.Encode_DC_Difference
+                   (Coder, DC_Bins, Contexts (Jpeglib.Component_Index (Item.C)), 16#A5#, DC - Previous (Item.C));
+               Assert (Jpeglib.Results.Succeeded (Outcome), "DC difference");
+               Previous (Item.C) := DC;
+               Outcome := JA.Encode_Bit (Coder, AC_Bins (0), 0);
+               Assert (Jpeglib.Results.Succeeded (Outcome), "end of block");
+            end;
+         end loop;
+         Outcome := JA.Finish (Coder);
+         Assert (Jpeglib.Results.Succeeded (Outcome), "finish");
+         return Storage (1 .. Natural (Jpeglib.Streams.Offset (Target))) & [16#FF#, 16#D9#];
+      end Entropy;
+
+      Frame : constant Jpeglib.Internal.Frames.Frame := Parse_Frame;
+      Both : constant Jpeglib.Internal.Scans.Scan := Parse_Scan (Frame, [0, 10, 2, 1, 0, 2, 0, 0, 63, 0]);
+      First : constant Jpeglib.Internal.Scans.Scan := Parse_Scan (Frame, [0, 8, 1, 1, 0, 0, 63, 0]);
+      Untouched : constant Jpeglib.Coefficients.Quantized_Coefficient := 77;
+
+      --  Decodes Data of Scan into Blocks (from 1) with Layout; Next is the Next_Block afterwards.
+      procedure Decode
+        (Scan : Jpeglib.Internal.Scans.Scan;
+         Data : Jpeglib.Streams.Byte_Array;
+         Layout : JIC.Block_Layout;
+         Blocks : out JIC.Block_Array;
+         Next : out Natural)
+      is
+         Storage : aliased constant Jpeglib.Streams.Byte_Array := Data;
+         Source : aliased Jpeglib.Streams.Memory_Source;
+         Reader : aliased Jpeglib.Internal.Bit_Streams.Entropy_Reader (Source'Access);
+         Predictors : JIC.Predictor_Array := [others => 0];
+         DC_Bins : JA.Probability_Bin_Array (0 .. 63) := [others => JA.Initial_Probability_Bin];
+         AC_Bins : JA.Probability_Bin_Array (0 .. 31) := [others => JA.Initial_Probability_Bin];
+         Contexts : JA.DC_Context_Array := [others => 0];
+         Result : JIC.Scan_Result;
+      begin
+         Blocks := [others => [others => Untouched]];
+         Next := Blocks'First;
+         Jpeglib.Streams.Open (Source, Storage'Unchecked_Access);
+         Result :=
+           JIC.Decode_Arithmetic_DC_EOB_Scan
+             (Frame, Scan, Tables, Reader'Access, Blocks, Next, Predictors, DC_Bins, AC_Bins, Contexts,
+              Layout => Layout);
+         Assert (Jpeglib.Results.Succeeded (Result.Outcome), JIC.Block_Layout'Image (Layout) & ": decode failed");
+         Assert (Natural (Result.Blocks_Decoded) = Next - Blocks'First, "blocks decoded");
+      end Decode;
+
+      --  Asserts that Block holds the DC value of the block at Where and nothing else.
+      procedure Expect (Label : String; Block : Jpeglib.Coefficients.DCT_Block; Where : Position) is
+      begin
+         Assert (Block (0) = Value (Where.C, Where.Row, Where.Column), Label & ": DC");
+         Assert ((for all K in Jpeglib.Coefficient_Index range 1 .. 63 => Block (K) = 0), Label & ": AC");
+      end Expect;
+
+      Interleaved_Data : constant Jpeglib.Streams.Byte_Array := Entropy (Interleaved);
+      Blocks : JIC.Block_Array (1 .. 12);
+      Next : Natural;
+   begin
+      for Layout in JIC.Scan_Order .. JIC.MCU_Order loop
+         if Layout /= JIC.Component_Order then
+            Decode (Both, Interleaved_Data, Layout, Blocks, Next);
+            Assert (Next = 13, JIC.Block_Layout'Image (Layout) & ": twelve blocks");
+            for Index in Interleaved'Range loop
+               Expect (JIC.Block_Layout'Image (Layout), Blocks (Index), Interleaved (Index));
+            end loop;
+         end if;
+      end loop;
+
+      Decode (Both, Interleaved_Data, JIC.Component_Order, Blocks, Next);
+      Assert (Next = 11, "Component_Order: ten blocks, the padding dropped");
+      for Index in C1_Alone'Range loop
+         Expect ("Component_Order C1", Blocks (Index), C1_Alone (Index));
+      end loop;
+      for Index in 1 .. 4 loop
+         Expect ("Component_Order C2", Blocks (6 + Index), (2, (Index - 1) / 2, (Index - 1) mod 2));
+      end loop;
+      Assert (Blocks (11) (0) = Untouched and then Blocks (12) (0) = Untouched, "Component_Order: beyond");
+
+      Decode (First, Entropy (C1_Alone), JIC.MCU_Order, Blocks, Next);
+      Assert (Next = 9, "MCU_Order of C1 alone: its eight padded blocks");
+      for Index in Interleaved'Range loop
+         if Interleaved (Index).C = 2 then
+            Assert (Blocks (Index) (0) = Untouched, "MCU_Order of C1 alone: C2's places untouched");
+         elsif Interleaved (Index).Column = 3 then
+            Assert (Blocks (Index) = [0 .. 63 => 0], "MCU_Order of C1 alone: padding cleared");
+         else
+            Expect ("MCU_Order of C1 alone", Blocks (Index), Interleaved (Index));
+         end if;
+      end loop;
+   end Arithmetic_DC_EOB_Scan_Layouts;
 
    procedure Arithmetic_Decoder_Decodes_Sequential_Scan (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);

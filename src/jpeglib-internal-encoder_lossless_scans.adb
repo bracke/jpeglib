@@ -6,6 +6,7 @@ with Jpeglib.Internal.Bit_Streams;
 with Jpeglib.Internal.Coefficients;
 with Jpeglib.Internal.Colors;
 with Jpeglib.Internal.Lossless_Coding;
+with Jpeglib.Internal.Lossless_Heap;
 with Jpeglib.Internal.Restarts;
 with Jpeglib.Internal.Writers;
 
@@ -64,14 +65,17 @@ package body Jpeglib.Internal.Encoder_Lossless_Scans is
          Largest_Sample : constant Positive := 2 ** Natural (Precision) - 1;
          Initial : constant Positive := Coding.Initial_Prediction (Natural (Precision), Natural (Point_Transform));
 
-         type Difference_Row is array (Component_Index range 1 .. Components, Natural range 0 .. Columns - 1)
-           of Coding.Coded_Difference;
+         --  Only the arithmetic model conditions on the neighbouring differences (Da, Db).
+         Keeps_Rows : constant Boolean := Use_Arithmetic and then not Count_Only;
 
          Restart_State : Restarts.Restart_State;
          Encoded : Pixel_Count := 0;
          First_Row : Natural := 0;
-         Above : Difference_Row := [others => [others => 0]];
-         Current : Difference_Row := [others => [others => 0]];
+         --  The differences of the row above and of the current row, Column + 1 for Column; up to four
+         --  bytes x 4 components x 65535 columns each, so on the heap, not the stack, zeroed and freed on
+         --  every exit. Empty unless Keeps_Rows.
+         Above : Lossless_Heap.Sample_Holder (Components, (if Keeps_Rows then Columns else 0));
+         Current : Lossless_Heap.Sample_Holder (Components, (if Keeps_Rows then Columns else 0));
          Arithmetic_Encoder : Arithmetic.Encoder (Output'Unchecked_Access);
          --  Every component uses table 0, so all share its statistics area (T.81 B.2.3).
          Bins : Coding.Bin_Array := Coding.Initial_Bins;
@@ -116,8 +120,8 @@ package body Jpeglib.Internal.Encoder_Lossless_Scans is
               Coding.Encode_Difference
                 (Arithmetic_Encoder,
                  Bins,
-                 Da => (if Column = 0 then 0 else Current (Component, Column - 1)),
-                 Db => (if Row = First_Row then 0 else Above (Component, Column)),
+                 Da => (if Column = 0 then 0 else Current.Data (Component, Column)),
+                 Db => (if Row = First_Row then 0 else Above.Data (Component, Column + 1)),
                  Conditioning => Conditioning,
                  Value => Value);
          end Code;
@@ -173,12 +177,18 @@ package body Jpeglib.Internal.Encoder_Lossless_Scans is
          for Row in 0 .. Rows - 1 loop
             for Column in 0 .. Columns - 1 loop
                for Component in Component_Index range 1 .. Components loop
-                  Current (Component, Column) :=
-                    Coding.Difference (Shifted (Component, Column, Row), Prediction (Component, Column, Row));
-                  Outcome := Code (Component, Column, Row, Current (Component, Column));
-                  if not Results.Succeeded (Outcome) then
-                     return Outcome;
-                  end if;
+                  declare
+                     Value : constant Coding.Coded_Difference :=
+                       Coding.Difference (Shifted (Component, Column, Row), Prediction (Component, Column, Row));
+                  begin
+                     Outcome := Code (Component, Column, Row, Value);
+                     if not Results.Succeeded (Outcome) then
+                        return Outcome;
+                     end if;
+                     if Keeps_Rows then
+                        Current.Data (Component, Column + 1) := Value;
+                     end if;
+                  end;
                end loop;
 
                Outcome := Restarts.Advance_MCU (Restart_State);
@@ -192,7 +202,14 @@ package body Jpeglib.Internal.Encoder_Lossless_Scans is
                   return Outcome;
                end if;
             end loop;
-            Above := Current;
+            --  The current row becomes the row above; the old row above is overwritten column by column
+            --  before it is read again.
+            declare
+               Previous : constant Lossless_Heap.Sample_Array_Access := Above.Data;
+            begin
+               Above.Data := Current.Data;
+               Current.Data := Previous;
+            end;
          end loop;
 
          if Count_Only then

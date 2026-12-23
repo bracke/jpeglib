@@ -493,6 +493,73 @@ package body Jpeglib_Testing.Test_Lossless_Decode_Fixes is
       Free (Plane);
    end Samples_Charged_To_Allocation_Limit;
 
+   --  Decode_Image of a lossless frame of more than four components (Max_Components raised) allocated each
+   --  byte plane with an aggregate allocator; they are allocated and cleared on the heap, and charged to
+   --  Max_Allocation_Bytes with the samples (five bytes a sample here). Six 1024 x 1024 components decode in a
+   --  task with a 256 KiB stack, their first four the RGBA output; for 64 x 64, 6 x 4096 x 5 bytes are enough
+   --  and one less fails with Output_Limit_Exceeded.
+   procedure Wide_Frame_Planes_On_Heap (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      Side : constant := 1_024;
+      Six : constant Jpeglib.Limits.Limit_Set := (Max_Components => 6, others => <>);
+      Planes : Plane_List (1 .. 6);
+      Stream : Bytes_Access;
+      Pixels : Bytes_Access;
+      Outcome : Jpeglib.Results.Result;
+      Raised : Boolean := False;
+   begin
+      for Index in Planes'Range loop
+         Planes (Index) := Noise (Side * Side, 8, 60 + Index);
+      end loop;
+      Stream := Lossless_Stream (8, Side, Side, Planes);
+      declare
+         task Worker with Storage_Size => 256 * 1_024;
+         task body Worker is
+         begin
+            Decode_Image (Stream, Side, Side, Img.RGBA_32, Outcome, Pixels, Six);
+         exception
+            when others =>
+               Raised := True;
+         end Worker;
+      begin
+         null;
+      end;
+      Assert (not Raised, "six components in a task with a 256 KiB stack raised (stack overflow)");
+      Assert (Jpeglib.Results.Succeeded (Outcome), "Decode_Image failed: " & Code (Outcome)'Image);
+      for Pixel in 0 .. Side * Side - 1 loop
+         for Channel in 1 .. 4 loop
+            if Natural (Pixels (Pixel * 4 + Channel)) /= Planes (Channel) (Pixel) then
+               Assert (False, "pixel" & Pixel'Image & " channel" & Channel'Image & " differs");
+            end if;
+         end loop;
+      end loop;
+      Free (Pixels);
+      Free (Stream);
+      Free (Planes);
+
+      declare
+         Small : constant := 64;
+         Small_Planes : Plane_List (1 .. 6);
+         Needed : constant Jpeglib.Byte_Count := 6 * Small * Small * 5;
+      begin
+         for Index in Small_Planes'Range loop
+            Small_Planes (Index) := Noise (Small * Small, 8, 70 + Index);
+         end loop;
+         Stream := Lossless_Stream (8, Small, Small, Small_Planes);
+         Decode_Image (Stream, Small, Small, Img.RGBA_32, Outcome, Pixels,
+                       (Max_Components => 6, Max_Allocation_Bytes => Needed, others => <>));
+         Assert (Jpeglib.Results.Succeeded (Outcome), "122880 bytes are enough: " & Code (Outcome)'Image);
+         Free (Pixels);
+         Decode_Image (Stream, Small, Small, Img.RGBA_32, Outcome, Pixels,
+                       (Max_Components => 6, Max_Allocation_Bytes => Needed - 1, others => <>));
+         Assert (Code (Outcome) = Jpeglib.Errors.Output_Limit_Exceeded,
+                 "122879 bytes must fail with Output_Limit_Exceeded, got " & Code (Outcome)'Image);
+         Free (Pixels);
+         Free (Stream);
+         Free (Small_Planes);
+      end;
+   end Wide_Frame_Planes_On_Heap;
+
    ---------------------------------------------------------------------------------------------------
    --  Item 2: a sample count beyond Natural raised Constraint_Error while the sample array was elaborated
    --  (outside any handler); it is now Integer_Overflow, as Decoding_Support.Lossless_Sample_Count reports
@@ -746,5 +813,6 @@ package body Jpeglib_Testing.Test_Lossless_Decode_Fixes is
       Register_Routine (T, Sixteen_Bit_Difference_32768'Access, "lossless_decode_fix.sixteen_bit_difference_32768");
       Register_Routine (T, Point_Transform_Up_To_15'Access, "lossless_decode_fix.point_transform_up_to_15");
       Register_Routine (T, YCCK_Converted_Like_DCT'Access, "lossless_decode_fix.ycck_converted_like_dct");
+      Register_Routine (T, Wide_Frame_Planes_On_Heap'Access, "lossless_decode_fix.wide_frame_planes_on_heap");
    end Register_Tests;
 end Jpeglib_Testing.Test_Lossless_Decode_Fixes;

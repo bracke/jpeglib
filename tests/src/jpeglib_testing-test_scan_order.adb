@@ -552,7 +552,8 @@ package body Jpeglib_Testing.Test_Scan_Order is
    function Encode
      (Format : JI.Pixel_Format;
       Mode : JE.Encoding_Mode;
-      Restart : Jpeglib.Restart_Interval := 0) return Encoded
+      Restart : Jpeglib.Restart_Interval := 0;
+      Script : JE.Progressive_Script := JE.No_Progressive) return Encoded
    is
       Bytes : constant Positive := Positive (JI.Bytes_Per_Pixel (Format));
       Input : aliased Jpeglib.Streams.Byte_Array := [1 .. Arithmetic_Width * Arithmetic_Height * Bytes => 0];
@@ -575,7 +576,8 @@ package body Jpeglib_Testing.Test_Scan_Order is
       Jpeglib.Streams.Open (Target, Storage'Unchecked_Access);
       JE.Initialize
         (Coder, Target'Access,
-         (Quality => 90, Mode => Mode, Subsampling => JE.Subsampling_420, Restart => Restart, others => <>));
+         (Quality => 90, Mode => Mode, Progressive => Script, Subsampling => JE.Subsampling_420, Restart => Restart,
+          others => <>));
       Outcome := JE.Encode_Image
         (Coder, (Descriptor => (Width => Arithmetic_Width, Height => Arithmetic_Height, Format => Format,
                                 Stride => Jpeglib.Row_Stride (Arithmetic_Width * Bytes),
@@ -653,6 +655,387 @@ package body Jpeglib_Testing.Test_Scan_Order is
       JD.Initialize (Decoder, Source'Access, (Output_Format => Format, others => <>));
       return JD.Decode_Image (Decoder, View);
    end Decode_Outcome;
+
+   ---------------------------------------------------------------------------------------------------------
+   --  Quantization tables between scans (T.81 B.2.2)
+   ---------------------------------------------------------------------------------------------------------
+
+   --  The 64 values of an 8-bit quantization table, in zigzag order as a DQT segment holds them.
+   type Table_Values is array (0 .. 63) of Jpeglib.Byte;
+
+   --  A DQT segment defining the 8-bit table Values at destination Tq.
+   function DQT (Tq : Jpeglib.Byte; Values : Table_Values) return Jpeglib.Streams.Byte_Array is
+      Result : Jpeglib.Streams.Byte_Array (1 .. 69) := [16#FF#, 16#DB#, 0, 67, Tq, others => 0];
+   begin
+      for Index in Values'Range loop
+         Result (6 + Index) := Values (Index);
+      end loop;
+      return Result;
+   end DQT;
+
+   --  Values with every value one larger (255 becomes 254), so different everywhere.
+   function Changed (Values : Table_Values) return Table_Values is
+     [for Index in Values'Range => (if Values (Index) = 255 then 254 else Values (Index) + 1)];
+
+   --  One marker segment, or a scan: its SOS segment and entropy-coded data, of an encoder-built stream.
+   type Span is record
+      First : Positive := 1;
+      Last : Natural := 0;
+      Marker : Jpeglib.Byte := 0;
+   end record;
+   type Span_List is array (Positive range <>) of Span;
+
+   --  The spans of Item after SOI, EOI last.
+   function Spans_Of (Item : Encoded) return Span_List is
+      Result : Span_List (1 .. 256);
+      Total : Natural := 0;
+      Position : Positive := 3;
+   begin
+      while Position <= Item.Last loop
+         Assert (Item.Data (Position) = 16#FF#, "marker expected");
+         Total := Total + 1;
+         Result (Total).First := Position;
+         Result (Total).Marker := Item.Data (Position + 1);
+         if Result (Total).Marker = 16#D9# then
+            Position := Position + 2;
+         else
+            Position := Position + 2 + Natural (Item.Data (Position + 2)) * 256 + Natural (Item.Data (Position + 3));
+            if Result (Total).Marker = 16#DA# then
+               while not (Item.Data (Position) = 16#FF#
+                          and then Item.Data (Position + 1) /= 0
+                          and then Item.Data (Position + 1) not in 16#D0# .. 16#D7#)
+               loop
+                  Position := Position + 1;
+               end loop;
+            end if;
+         end if;
+         Result (Total).Last := Position - 1;
+      end loop;
+      return Result (1 .. Total);
+   end Spans_Of;
+
+   --  The table at destination Tq of the DQT segments before Item's first scan.
+   function Header_Table (Item : Encoded; Tq : Jpeglib.Byte) return Table_Values is
+   begin
+      for Piece of Spans_Of (Item) loop
+         exit when Piece.Marker = 16#DA#;
+         if Piece.Marker = 16#DB# then
+            declare
+               Position : Positive := Piece.First + 4;
+            begin
+               while Position < Piece.Last loop
+                  Assert (Item.Data (Position) / 16 = 0, "8-bit tables");
+                  if Item.Data (Position) mod 16 = Tq then
+                     return [for Index in Table_Values'Range => Item.Data (Position + 1 + Index)];
+                  end if;
+                  Position := Position + 65;
+               end loop;
+            end;
+         end if;
+      end loop;
+      Assert (False, "no table at destination" & Tq'Image);
+      return [others => 1];
+   end Header_Table;
+
+   --  The DQT segments before Item's first scan, as they are.
+   function Original_Header (Item : Encoded) return Jpeglib.Streams.Byte_Array is
+      Result : Jpeglib.Streams.Byte_Array (1 .. Item.Last);
+      Last : Natural := 0;
+   begin
+      for Piece of Spans_Of (Item) loop
+         exit when Piece.Marker = 16#DA#;
+         if Piece.Marker = 16#DB# then
+            Result (Last + 1 .. Last + Piece.Last - Piece.First + 1) := Item.Data (Piece.First .. Piece.Last);
+            Last := Last + Piece.Last - Piece.First + 1;
+         end if;
+      end loop;
+      return Result (1 .. Last);
+   end Original_Header;
+
+   --  Whether Marker starts a frame header (SOF0 .. SOF15, not DHT, JPG or DAC).
+   function Is_Frame (Marker : Jpeglib.Byte) return Boolean is
+     (Marker in 16#C0# .. 16#CF# and then Marker not in 16#C4# | 16#C8# | 16#CC#);
+
+   --  Tqi of frame component Index in Item's frame header.
+   function Frame_Tq (Item : Encoded; Index : Positive) return Jpeglib.Byte is
+   begin
+      for Piece of Spans_Of (Item) loop
+         if Is_Frame (Piece.Marker) then
+            return Item.Data (Piece.First + 9 + 3 * Index);
+         end if;
+      end loop;
+      Assert (False, "no frame header");
+      return 0;
+   end Frame_Tq;
+
+   --  The scans of Item.
+   function Scan_Count (Item : Encoded) return Natural is
+      Result : Natural := 0;
+   begin
+      for Piece of Spans_Of (Item) loop
+         if Piece.Marker = 16#DA# then
+            Result := Result + 1;
+         end if;
+      end loop;
+      return Result;
+   end Scan_Count;
+
+   --  Whether the Which-th scan of Item contains the frame component with identifier Identifier.
+   function Scan_Contains (Item : Encoded; Which : Positive; Identifier : Jpeglib.Byte) return Boolean is
+      Seen : Natural := 0;
+   begin
+      for Piece of Spans_Of (Item) loop
+         if Piece.Marker = 16#DA# then
+            Seen := Seen + 1;
+            if Seen = Which then
+               return
+                 (for some K in 0 .. Natural (Item.Data (Piece.First + 4)) - 1 =>
+                    Item.Data (Piece.First + 5 + 2 * K) = Identifier);
+            end if;
+         end if;
+      end loop;
+      Assert (False, "no scan" & Which'Image);
+      return False;
+   end Scan_Contains;
+
+   --  The frame component identifier of component Index of Item's frame header.
+   function Identifier (Item : Encoded; Index : Positive) return Jpeglib.Byte is
+   begin
+      for Piece of Spans_Of (Item) loop
+         if Is_Frame (Piece.Marker) then
+            return Item.Data (Piece.First + 7 + 3 * Index);
+         end if;
+      end loop;
+      return 0;
+   end Identifier;
+
+   type Tq_Override is array (1 .. 4) of Integer;
+   No_Override : constant Tq_Override := [others => -1];
+
+   --  Item edited: the DQT segments before its first scan replaced by Header (which may be empty), Tqi of
+   --  frame component I set to Tq (I) where that is not -1, and Inserted put before its Before-th scan
+   --  (none when Before is 0).
+   function Edited
+     (Item : Encoded;
+      Header : Jpeglib.Streams.Byte_Array;
+      Tq : Tq_Override := No_Override;
+      Before : Natural := 0;
+      Inserted : Jpeglib.Streams.Byte_Array := []) return Encoded
+   is
+      Output : Jpeglib.Streams.Byte_Array (1 .. Item.Last + Header'Length + Inserted'Length);
+      Last : Natural := 2;
+      Scans_Seen : Natural := 0;
+      Header_Written : Boolean := False;
+
+      procedure Put (Bytes : Jpeglib.Streams.Byte_Array) is
+      begin
+         Output (Last + 1 .. Last + Bytes'Length) := Bytes;
+         Last := Last + Bytes'Length;
+      end Put;
+   begin
+      Output (1 .. 2) := Item.Data (1 .. 2);
+      for Piece of Spans_Of (Item) loop
+         if Piece.Marker = 16#DB# and then Scans_Seen = 0 then
+            if not Header_Written then
+               Put (Header);
+               Header_Written := True;
+            end if;
+         else
+            if Piece.Marker = 16#DA# then
+               Scans_Seen := Scans_Seen + 1;
+               if Scans_Seen = Before then
+                  Put (Inserted);
+               end if;
+            end if;
+            declare
+               First : constant Positive := Last + 1;
+            begin
+               Put (Item.Data (Piece.First .. Piece.Last));
+               if Is_Frame (Piece.Marker) then
+                  for Index in Tq'Range loop
+                     if Tq (Index) >= 0 then
+                        Output (First + 9 + 3 * Index) := Jpeglib.Byte (Tq (Index));
+                     end if;
+                  end loop;
+               end if;
+            end;
+         end if;
+      end loop;
+      return (Last => Last, Data => Output (1 .. Last));
+   end Edited;
+
+   --  The outcome of Decode_Coefficients of Item.
+   function Coefficient_Outcome (Item : Encoded) return Jpeglib.Results.Result is
+      Data : aliased constant Jpeglib.Streams.Byte_Array := Item.Data;
+      Source : aliased Jpeglib.Streams.Memory_Source;
+      Decoder : JD.Decoder;
+      Outcome : Jpeglib.Results.Result;
+      Decoded : Jpeglib.Block_Count;
+   begin
+      Jpeglib.Streams.Open (Source, Data'Unchecked_Access);
+      JD.Initialize (Decoder, Source'Access);
+      Outcome := JD.Read_Header (Decoder);
+      if not Jpeglib.Results.Succeeded (Outcome) then
+         return Outcome;
+      end if;
+      declare
+         Blocks : JC.DCT_Block_Array (1 .. Natural (JD.Header (Decoder).Coefficient_Blocks));
+      begin
+         return JD.Decode_Coefficients (Decoder, Blocks, Decoded);
+      end;
+   end Coefficient_Outcome;
+
+   --  Asserts that Outcome refused a changed table of frame component Component at destination Tq.
+   procedure Expect_Refused
+     (Label : String;
+      Outcome : Jpeglib.Results.Result;
+      Component : Jpeglib.Component_Index;
+      Tq : Jpeglib.Byte)
+   is
+      use type Jpeglib.Component_Index;
+   begin
+      Assert
+        (Code (Outcome) = Jpeglib.Errors.Table_Invalid_Definition,
+         Label & ": gave " & Image (Code (Outcome)) & ", expected TABLE_INVALID_DEFINITION");
+      Assert (Outcome.First_Error.Context.Frame_Component = Component, Label & ": component");
+      Assert (Outcome.First_Error.Context.Detail = Long_Long_Integer (Tq), Label & ": destination");
+   end Expect_Refused;
+
+   --  P-quantization: a DQT segment between two scans of a progressive frame that leaves different values in
+   --  the destination of a component another scan of which follows is refused with Table_Invalid_Definition
+   --  (T.81 B.2.2: Tqi "shall not be changed until all scans containing Ci have been completed"), by
+   --  Decode_Image and Decode_Coefficients; grey, and the chroma table of a colour image.
+   procedure Quantization_Change_Refused (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      Grey : constant Encoded := Encode (JI.Gray_8, JE.Sequential_DCT, Script => JE.Balanced_Progressive);
+      Colour : constant Encoded := Encode (JI.RGB_24, JE.Sequential_DCT, Script => JE.Balanced_Progressive);
+      Grey_Tq : constant Jpeglib.Byte := Frame_Tq (Grey, 1);
+      Chroma_Tq : constant Jpeglib.Byte := Frame_Tq (Colour, 2);
+      Changed_Grey : constant Encoded :=
+        Edited
+          (Grey, Original_Header (Grey), Before => 2,
+           Inserted => DQT (Grey_Tq, Changed (Header_Table (Grey, Grey_Tq))));
+      Changed_Chroma : constant Encoded :=
+        Edited
+          (Colour, Original_Header (Colour), Before => 2,
+           Inserted => DQT (Chroma_Tq, Changed (Header_Table (Colour, Chroma_Tq))));
+   begin
+      Assert (Scan_Count (Grey) > 2 and then Scan_Contains (Grey, 2, Identifier (Grey, 1)), "grey script");
+      Assert (Chroma_Tq /= Frame_Tq (Colour, 1) and then Frame_Tq (Colour, 3) = Chroma_Tq, "colour tables");
+      Assert (Scan_Contains (Colour, 1, Identifier (Colour, 2)), "the first scan codes the chroma DC");
+      Expect_Refused ("grey image", Decode_Outcome (Changed_Grey, JI.Gray_8), 1, Grey_Tq);
+      Expect_Refused ("grey coefficients", Coefficient_Outcome (Changed_Grey), 1, Grey_Tq);
+      declare
+         --  The first scan after the change that codes Cb or Cr is refused, for that component.
+         Next : Positive := 2;
+      begin
+         while not Scan_Contains (Colour, Next, Identifier (Colour, 2))
+           and then not Scan_Contains (Colour, Next, Identifier (Colour, 3))
+         loop
+            Next := Next + 1;
+         end loop;
+         Expect_Refused
+           ("colour image", Decode_Outcome (Changed_Chroma, JI.RGB_24),
+            (if Scan_Contains (Colour, Next, Identifier (Colour, 2)) then 2 else 3), Chroma_Tq);
+         Assert
+           (Code (Coefficient_Outcome (Changed_Chroma)) = Jpeglib.Errors.Table_Invalid_Definition,
+            "colour coefficients accepted the changed table");
+      end;
+   end Quantization_Change_Refused;
+
+   --  P-quantization: a DQT segment between scans that repeats a table with the same values changes nothing;
+   --  before the second and before the last scan of a progressive frame, the pixels and coefficients are those
+   --  of the stream without it.
+   procedure Quantization_Repeat_Accepted (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      type Format_List is array (Positive range <>) of JI.Pixel_Format;
+      Formats : constant Format_List := [JI.Gray_8, JI.RGB_24];
+   begin
+      for Format of Formats loop
+         declare
+            Item : constant Encoded := Encode (Format, JE.Sequential_DCT, Script => JE.Balanced_Progressive);
+            Tq : constant Jpeglib.Byte := Frame_Tq (Item, 1);
+            Header : constant Jpeglib.Streams.Byte_Array :=
+              (if JI."=" (Format, JI.Gray_8) then DQT (Tq, Header_Table (Item, Tq))
+               else DQT (Tq, Header_Table (Item, Tq))
+                    & DQT (Frame_Tq (Item, 2), Header_Table (Item, Frame_Tq (Item, 2))));
+            Second : constant Encoded := Edited (Item, Header, Before => 2, Inserted => Header);
+            Last : constant Encoded := Edited (Item, Header, Before => Scan_Count (Item), Inserted => Header);
+            Label : constant String := JI.Pixel_Format'Image (Format);
+            Expected : constant Jpeglib.Streams.Byte_Array :=
+              Pixels (Item, Arithmetic_Width, Arithmetic_Height, Format);
+         begin
+            Assert (Pixels (Second, Arithmetic_Width, Arithmetic_Height, Format) = Expected, Label & ": second");
+            Assert (Pixels (Last, Arithmetic_Width, Arithmetic_Height, Format) = Expected, Label & ": last");
+         end;
+      end loop;
+   end Quantization_Repeat_Accepted;
+
+   --  P-quantization: a DQT segment that changes a table once every component using it has had its last scan
+   --  is accepted, and those components keep the table of their scans: in a progressive colour frame, the
+   --  table of the component group (Y, or Cb and Cr) whose last scan comes first, changed right after it.
+   procedure Quantization_Change_After_Last_Scan (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      Item : constant Encoded := Encode (JI.RGB_24, JE.Sequential_DCT, Script => JE.Balanced_Progressive);
+      Total : constant Natural := Scan_Count (Item);
+      Last_Luma, Last_Chroma : Natural := 0;
+   begin
+      for Which in 1 .. Total loop
+         if Scan_Contains (Item, Which, Identifier (Item, 1)) then
+            Last_Luma := Which;
+         end if;
+         if Scan_Contains (Item, Which, Identifier (Item, 2)) or else Scan_Contains (Item, Which, Identifier (Item, 3))
+         then
+            Last_Chroma := Which;
+         end if;
+      end loop;
+      Assert (Natural'Min (Last_Luma, Last_Chroma) < Total, "one group finishes before the last scan");
+      declare
+         Finished : constant Positive := (if Last_Luma < Last_Chroma then 1 else 2);
+         Tq : constant Jpeglib.Byte := Frame_Tq (Item, Finished);
+         Changed_Late : constant Encoded :=
+           Edited
+             (Item, Original_Header (Item), Before => Natural'Min (Last_Luma, Last_Chroma) + 1,
+              Inserted => DQT (Tq, Changed (Header_Table (Item, Tq))));
+      begin
+         Assert (Frame_Tq (Item, 1) /= Frame_Tq (Item, 2), "Y and chroma tables differ");
+         Assert
+           (Pixels (Changed_Late, Arithmetic_Width, Arithmetic_Height, JI.RGB_24)
+            = Pixels (Item, Arithmetic_Width, Arithmetic_Height, JI.RGB_24),
+            "the finished components took the table defined after their last scan");
+      end;
+   end Quantization_Change_After_Last_Scan;
+
+   --  P-quantization: each component of a sequential frame is dequantized with the table its destination
+   --  holds at its scan, not at the frame's first or last scan (T.81 B.2.2). In an arithmetic sequential
+   --  colour frame, which codes each component in its own scan: the chroma table defined only after the Y
+   --  scan; and every component sharing destination 0, redefined to the chroma table after the Y scan.
+   procedure Quantization_Latched_At_Component_Scan (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      Item : constant Encoded := Encode (JI.RGB_24, JE.Arithmetic_Sequential_DCT);
+      Luma_Tq : constant Jpeglib.Byte := Frame_Tq (Item, 1);
+      Chroma_Tq : constant Jpeglib.Byte := Frame_Tq (Item, 2);
+      Luma : constant Table_Values := Header_Table (Item, Luma_Tq);
+      Chroma : constant Table_Values := Header_Table (Item, Chroma_Tq);
+      Expected : constant Jpeglib.Streams.Byte_Array :=
+        Pixels (Item, Arithmetic_Width, Arithmetic_Height, JI.RGB_24);
+      Late_Definition : constant Encoded :=
+        Edited (Item, DQT (Luma_Tq, Luma), Before => 2, Inserted => DQT (Chroma_Tq, Chroma));
+      Shared_Destination : constant Encoded :=
+        Edited
+          (Item, DQT (Luma_Tq, Luma), Tq => [Integer (Luma_Tq), Integer (Luma_Tq), Integer (Luma_Tq), -1],
+           Before => 2, Inserted => DQT (Luma_Tq, Chroma));
+   begin
+      Assert (Scan_Count (Item) = 3 and then Scan_Contains (Item, 1, Identifier (Item, 1))
+              and then not Scan_Contains (Item, 1, Identifier (Item, 2)), "one scan a component, Y first");
+      Assert (Luma /= Chroma and then Frame_Tq (Item, 3) = Chroma_Tq, "two tables");
+      Assert
+        (Pixels (Late_Definition, Arithmetic_Width, Arithmetic_Height, JI.RGB_24) = Expected,
+         "chroma table defined after the Y scan");
+      Assert
+        (Pixels (Shared_Destination, Arithmetic_Width, Arithmetic_Height, JI.RGB_24) = Expected,
+         "destination 0 redefined after the Y scan");
+   end Quantization_Latched_At_Component_Scan;
 
    --  Item with the Ah nibble of its Which-th SOS segment set to Ah.
    function With_Ah (Item : Encoded; Which : Positive; Ah : Jpeglib.Byte) return Encoded is
@@ -734,5 +1117,11 @@ package body Jpeglib_Testing.Test_Scan_Order is
       Register_Routine (T, Huffman_Two_Components'Access, "scan_order.huffman_two_components");
       Register_Routine (T, Arithmetic_Scans_Moved'Access, "scan_order.arithmetic_scans_moved");
       Register_Routine (T, Lossless_Ah_Must_Be_Zero'Access, "scan_order.lossless_ah_zero");
+      Register_Routine (T, Quantization_Change_Refused'Access, "scan_order.quantization_change_refused");
+      Register_Routine (T, Quantization_Repeat_Accepted'Access, "scan_order.quantization_repeat_accepted");
+      Register_Routine
+        (T, Quantization_Change_After_Last_Scan'Access, "scan_order.quantization_change_after_last_scan");
+      Register_Routine
+        (T, Quantization_Latched_At_Component_Scan'Access, "scan_order.quantization_latched_at_component_scan");
    end Register_Tests;
 end Jpeglib_Testing.Test_Scan_Order;

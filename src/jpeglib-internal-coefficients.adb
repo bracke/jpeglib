@@ -1824,7 +1824,8 @@ package body Jpeglib.Internal.Coefficients is
       DC_Bins : in out Arithmetic.Probability_Bin_Array;
       AC_Bins : in out Arithmetic.Probability_Bin_Array;
       DC_Contexts : in out Arithmetic.DC_Context_Array;
-      Restart : Restart_Interval := 0) return Scan_Result
+      Restart : Restart_Interval := 0;
+      Layout : Block_Layout := Scan_Order) return Scan_Result
    is
       Result : Scan_Result;
       Decoder : Arithmetic.Decoder (Entropy);
@@ -1836,6 +1837,7 @@ package body Jpeglib.Internal.Coefficients is
       Block : Arithmetic.Block_Result;
       Arithmetic_Predictor : Arithmetic.DC_Difference;
       More_Blocks : Boolean;
+      Plan : constant Layout_Plan := Plan_Layout (Frame, Layout, Blocks'First);
 
       function Accept_Restart_When_Due (More_MCUs : Boolean) return Results.Result is
          Marker : Bit_Streams.Entropy_Read_Result;
@@ -1867,10 +1869,21 @@ package body Jpeglib.Internal.Coefficients is
          return Outcome;
       end Accept_Restart_When_Due;
 
-      function Decode_Component_Block (Component_Item : Scans.Scan_Component) return Results.Result is
+      --  Decodes the block at Row and Column (from 0) of the component's block grid into the block of
+      --  Blocks that Layout gives it: Blocks (Next_Block) with Scan_Order, none for a padding block
+      --  Component_Order drops.
+      function Decode_Component_Block
+        (Component_Item : Scans.Scan_Component;
+         Row : Natural;
+         Column : Natural) return Results.Result
+      is
+         Target : constant Natural :=
+           (if Layout /= Scan_Order then Layout_Index (Plan, Frame, Component_Item.Frame_Component, Row, Column)
+            elsif Next_Block = Dropped_Block then Natural'Last
+            else Next_Block);
       begin
-         if Next_Block > Blocks'Last then
-            return Invalid (Detail => Long_Long_Integer (Next_Block));
+         if Target /= Dropped_Block and then Target not in Blocks'Range then
+            return Invalid (Detail => Long_Long_Integer (Target));
          end if;
 
          --  T.81 J.2.3.1: the DC coefficient of a differential frame is decoded without prediction.
@@ -1889,9 +1902,13 @@ package body Jpeglib.Internal.Coefficients is
             return Block.Outcome;
          end if;
 
-         Blocks (Next_Block) := Block.Block;
+         if Target /= Dropped_Block then
+            Blocks (Target) := Block.Block;
+         end if;
          Predictors (Component_Item.Frame_Component) := DC_Predictor (Arithmetic_Predictor);
-         Next_Block := Next_Block + 1;
+         if Layout = Scan_Order then
+            Next_Block := Next_Block + 1;
+         end if;
          return Results.Success;
       end Decode_Component_Block;
    begin
@@ -1922,7 +1939,7 @@ package body Jpeglib.Internal.Coefficients is
          Frame_Component := Frames.Component (Frame, Scan_Component.Frame_Component);
          for Row in 1 .. Natural (Frame_Component.Block_Rows) loop
             for Column in 1 .. Natural (Frame_Component.Block_Columns) loop
-               Outcome := Decode_Component_Block (Scan_Component);
+               Outcome := Decode_Component_Block (Scan_Component, Row - 1, Column - 1);
                if not Results.Succeeded (Outcome) then
                   Result.Outcome := Outcome;
                   return Result;
@@ -1956,7 +1973,11 @@ package body Jpeglib.Internal.Coefficients is
                      for H in Jpeglib.Internal.Sampling.Block_Offset range 0
                        .. Jpeglib.Internal.Sampling.Block_Offset (Natural (Component.Horizontal_Sampling) - 1)
                      loop
-                        Outcome := Decode_Component_Block (Scan_Component);
+                        Outcome :=
+                          Decode_Component_Block
+                            (Scan_Component,
+                             Natural (MCU_Row_Index) * Natural (Component.Vertical_Sampling) + Natural (V),
+                             Natural (MCU_Column_Index) * Natural (Component.Horizontal_Sampling) + Natural (H));
                         if not Results.Succeeded (Outcome) then
                            Result.Outcome := Outcome;
                            return Result;
@@ -1981,6 +2002,16 @@ package body Jpeglib.Internal.Coefficients is
                end if;
             end loop;
          end loop;
+      end if;
+
+      if Layout /= Scan_Order then
+         if Scans.Components (Scan) = 1
+           and then not Clear_Padding (Plan, Frame, Scans.Component (Scan, 1).Frame_Component, Blocks)
+         then
+            Result.Outcome := Invalid (Detail => Long_Long_Integer (Blocks'Length));
+            return Result;
+         end if;
+         Next_Block := Next_Block + Layout_Blocks (Plan, Frame, Scan);
       end if;
 
       Result.Blocks_Decoded := Block_Count (Next_Block - Blocks'First);

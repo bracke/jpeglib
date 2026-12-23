@@ -253,13 +253,16 @@ package Jpeglib.Internal.Coefficients is
    --  @param Scan The scan header.
    --  @param Tables The arithmetic conditioning tables defined.
    --  @param Entropy The scan's entropy-coded data, read up to the marker that ends it.
-   --  @param Blocks The blocks, written in decoding order (MCU order for an interleaved scan).
-   --  @param Next_Block Index in Blocks of the next block to write, advanced past each block decoded.
+   --  @param Blocks The blocks, written as Layout places them.
+   --  @param Next_Block With Scan_Order, the index in Blocks of the next block to write, advanced past each
+   --  block decoded; otherwise advanced, when the scan succeeds, by the blocks Layout holds for the scan's
+   --  components.
    --  @param Predictors The DC predictions of the components, updated; reset to 0 at each restart.
    --  @param DC_Bins The DC statistics, shared by the scan's components; updated.
    --  @param AC_Bins The AC statistics; only bin 0 is used; updated.
    --  @param DC_Contexts The DC contexts of the components, updated.
    --  @param Restart The restart interval in MCUs; 0 for none.
+   --  @param Layout Where the blocks go; Component_Order and MCU_Order index Blocks from Blocks'First.
    --  @return The outcome and the blocks decoded: a failed frame or scan status, a missing table, a read failure,
    --  Coefficient_Invalid_Encoding or Restart_Invalid_State.
    function Decode_Arithmetic_DC_EOB_Scan
@@ -273,7 +276,8 @@ package Jpeglib.Internal.Coefficients is
       DC_Bins : in out Arithmetic.Probability_Bin_Array;
       AC_Bins : in out Arithmetic.Probability_Bin_Array;
       DC_Contexts : in out Arithmetic.DC_Context_Array;
-     Restart : Restart_Interval := 0) return Scan_Result
+      Restart : Restart_Interval := 0;
+      Layout : Block_Layout := Scan_Order) return Scan_Result
      with Pre => DC_Bins'First <= 0 and then DC_Bins'Last >= 48
                  and then AC_Bins'First <= 0 and then AC_Bins'Last >= 0;
 
