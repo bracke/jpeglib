@@ -596,27 +596,82 @@ package body Jpeglib_Testing.Test_Arithmetic is
          "arithmetic DC zero-difference state mismatch");
    end Arithmetic_Decoder_Decodes_DC_Difference;
 
+   --  One DC-only block of a DC/EOB stream: its component and DC difference.
+   type DC_EOB_Item is record
+      Component : Jpeglib.Component_Index;
+      Difference : Jpeglib.Internal.Arithmetic.DC_Difference;
+   end record;
+
+   type DC_EOB_Item_List is array (Positive range <>) of DC_EOB_Item;
+
+   --  Arithmetic-coded data of DC-only blocks, encoded with jpeglib's encoder: per block its DC difference
+   --  (one DC context per component, statistics shared, conditioning 16#A5#) and an end-of-block decision
+   --  1 in AC bin 0 (T.81 Figure F.5), then EOI.
+   function DC_EOB_Entropy (Items : DC_EOB_Item_List) return Jpeglib.Streams.Byte_Array is
+      package JA renames Jpeglib.Internal.Arithmetic;
+      use type Jpeglib.Streams.Byte_Array;
+      Storage : aliased Jpeglib.Streams.Byte_Array := [1 .. 256 => 0];
+      Target : aliased Jpeglib.Streams.Fixed_Buffer_Destination;
+      Coder : JA.Encoder (Target'Access);
+      DC_Bins : JA.Probability_Bin_Array (0 .. 63) := [others => JA.Initial_Probability_Bin];
+      AC_Bins : JA.Probability_Bin_Array (0 .. 31) := [others => JA.Initial_Probability_Bin];
+      Contexts : JA.DC_Context_Array := [others => 0];
+      Outcome : Jpeglib.Results.Result;
+   begin
+      Jpeglib.Streams.Open (Target, Storage'Unchecked_Access);
+      for Item of Items loop
+         Outcome := JA.Encode_DC_Difference (Coder, DC_Bins, Contexts (Item.Component), 16#A5#, Item.Difference);
+         Assert (Jpeglib.Results.Succeeded (Outcome), "DC/EOB stream: DC difference");
+         Outcome := JA.Encode_Bit (Coder, AC_Bins (0), 1);
+         Assert (Jpeglib.Results.Succeeded (Outcome), "DC/EOB stream: end of block");
+      end loop;
+      Outcome := JA.Finish (Coder);
+      Assert (Jpeglib.Results.Succeeded (Outcome), "DC/EOB stream: finish");
+      return Storage (1 .. Natural (Jpeglib.Streams.Offset (Target))) & [16#FF#, 16#D9#];
+   end DC_EOB_Entropy;
+
+   --  The SE decision after the DC coefficient: 1 ends the block, 0 means an AC coefficient follows
+   --  (T.81 Figure F.5). Zero bytes decode as the initial more probable symbol, 0.
    procedure Arithmetic_Decoder_Decodes_AC_EOB (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
-      Storage : aliased constant Jpeglib.Streams.Byte_Array := [0, 0, 0, 0];
-      Source : aliased Jpeglib.Streams.Memory_Source;
-      Entropy : aliased Jpeglib.Internal.Bit_Streams.Entropy_Reader (Source'Access);
-      Decoder : Jpeglib.Internal.Arithmetic.Decoder (Entropy'Access);
-      Bins : Jpeglib.Internal.Arithmetic.Probability_Bin_Array (0 .. 31) :=
-        [others => Jpeglib.Internal.Arithmetic.Initial_Probability_Bin];
-      Result : Jpeglib.Internal.Arithmetic.AC_EOB_Result;
-   begin
-      Jpeglib.Streams.Open (Source, Storage'Unchecked_Access);
-      Result := Jpeglib.Internal.Arithmetic.Decode_AC_EOB (Decoder, Bins);
+      use type Jpeglib.Streams.Byte_Array;
 
-      Assert (Jpeglib.Results.Succeeded (Result.Outcome), "arithmetic AC EOB decode failed");
-      Assert (Result.End_Of_Block, "arithmetic AC zero-tail did not produce EOB");
-      Assert
-        (Jpeglib.Internal.Arithmetic.State_Index (Bins (0)) = 0,
-         "arithmetic AC EOB state mismatch");
-      Assert
-        (Jpeglib.Internal.Arithmetic.MPS_Sense (Bins (0)) = 0,
-         "arithmetic AC EOB MPS mismatch");
+      function Decode (Data : Jpeglib.Streams.Byte_Array) return Jpeglib.Internal.Arithmetic.AC_EOB_Result is
+         Storage : aliased constant Jpeglib.Streams.Byte_Array := Data;
+         Source : aliased Jpeglib.Streams.Memory_Source;
+         Entropy : aliased Jpeglib.Internal.Bit_Streams.Entropy_Reader (Source'Access);
+         Decoder : Jpeglib.Internal.Arithmetic.Decoder (Entropy'Access);
+         Bins : Jpeglib.Internal.Arithmetic.Probability_Bin_Array (0 .. 31) :=
+           [others => Jpeglib.Internal.Arithmetic.Initial_Probability_Bin];
+      begin
+         Jpeglib.Streams.Open (Source, Storage'Unchecked_Access);
+         return Jpeglib.Internal.Arithmetic.Decode_AC_EOB (Decoder, Bins);
+      end Decode;
+
+      --  A stream holding only an end-of-block decision 1 in AC bin 0.
+      function End_Of_Block_Stream return Jpeglib.Streams.Byte_Array is
+         package JA renames Jpeglib.Internal.Arithmetic;
+         Storage : aliased Jpeglib.Streams.Byte_Array := [1 .. 16 => 0];
+         Target : aliased Jpeglib.Streams.Fixed_Buffer_Destination;
+         Coder : JA.Encoder (Target'Access);
+         Bins : JA.Probability_Bin_Array (0 .. 31) := [others => JA.Initial_Probability_Bin];
+         Outcome : Jpeglib.Results.Result;
+      begin
+         Jpeglib.Streams.Open (Target, Storage'Unchecked_Access);
+         Outcome := JA.Encode_Bit (Coder, Bins (0), 1);
+         Assert (Jpeglib.Results.Succeeded (Outcome), "arithmetic AC EOB encode failed");
+         Outcome := JA.Finish (Coder);
+         Assert (Jpeglib.Results.Succeeded (Outcome), "arithmetic AC EOB finish failed");
+         return Storage (1 .. Natural (Jpeglib.Streams.Offset (Target)));
+      end End_Of_Block_Stream;
+
+      Zero : constant Jpeglib.Internal.Arithmetic.AC_EOB_Result := Decode ([0, 0, 0, 0]);
+      Ended : constant Jpeglib.Internal.Arithmetic.AC_EOB_Result := Decode (End_Of_Block_Stream & [0, 0]);
+   begin
+      Assert (Jpeglib.Results.Succeeded (Zero.Outcome), "arithmetic AC EOB decode of zeros failed");
+      Assert (not Zero.End_Of_Block, "arithmetic AC decision 0 taken as end of block");
+      Assert (Jpeglib.Results.Succeeded (Ended.Outcome), "arithmetic AC EOB decode failed");
+      Assert (Ended.End_Of_Block, "arithmetic AC decision 1 did not end the block");
    end Arithmetic_Decoder_Decodes_AC_EOB;
 
    procedure Arithmetic_Decoder_Decodes_Progressive_AC_Refine_Roundtrip
@@ -692,7 +747,7 @@ package body Jpeglib_Testing.Test_Arithmetic is
 
    procedure Arithmetic_Decoder_Decodes_DC_EOB_Block (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
-      Storage : aliased constant Jpeglib.Streams.Byte_Array := [75, 198, 0, 0, 0, 0];
+      Storage : aliased constant Jpeglib.Streams.Byte_Array := DC_EOB_Entropy ([1 => (1, 3)]);
       Source : aliased Jpeglib.Streams.Memory_Source;
       Entropy : aliased Jpeglib.Internal.Bit_Streams.Entropy_Reader (Source'Access);
       Decoder : Jpeglib.Internal.Arithmetic.Decoder (Entropy'Access);
@@ -715,9 +770,8 @@ package body Jpeglib_Testing.Test_Arithmetic is
            DC_Conditioning => 16#A5#);
 
       Assert (Jpeglib.Results.Succeeded (Result.Outcome), "arithmetic DC/EOB block decode failed");
-      Assert (Predictor = 5, "arithmetic DC/EOB block predictor mismatch");
-      Assert (Context = 0, "arithmetic DC/EOB block context mismatch");
-      Assert (Result.Block (0) = 5, "arithmetic DC/EOB block DC mismatch");
+      Assert (Predictor = 8, "arithmetic DC/EOB block predictor mismatch");
+      Assert (Result.Block (0) = 8, "arithmetic DC/EOB block DC mismatch");
 
       for Index in Jpeglib.Coefficient_Index range 1 .. 63 loop
          Assert (Result.Block (Index) = 0, "arithmetic DC/EOB block AC coefficient mismatch");
@@ -801,7 +855,7 @@ package body Jpeglib_Testing.Test_Arithmetic is
       Frame : constant Jpeglib.Internal.Frames.Frame := Gray_Frame_8x8;
       Scan : constant Jpeglib.Internal.Scans.Scan := Gray_Scan (Frame);
       Tables : constant Jpeglib.Internal.Arithmetic.Arithmetic_State := Arithmetic_Tables;
-      Storage : aliased constant Jpeglib.Streams.Byte_Array := [75, 198, 0, 0, 0, 0];
+      Storage : aliased constant Jpeglib.Streams.Byte_Array := DC_EOB_Entropy ([1 => (1, 12)]);
       Source : aliased Jpeglib.Streams.Memory_Source;
       Entropy : aliased Jpeglib.Internal.Bit_Streams.Entropy_Reader (Source'Access);
       Blocks : Jpeglib.Internal.Coefficients.Block_Array (1 .. 1) := [others => [others => 0]];
@@ -831,7 +885,7 @@ package body Jpeglib_Testing.Test_Arithmetic is
       Assert (Jpeglib.Results.Succeeded (Result.Outcome), "arithmetic DC/EOB scan decode failed");
       Assert (Result.Blocks_Decoded = 1, "arithmetic DC/EOB scan block count mismatch");
       Assert (Next_Block = 2, "arithmetic DC/EOB scan next block mismatch");
-      Assert (Blocks (1) (0) = 0, "arithmetic DC/EOB scan DC mismatch");
+      Assert (Blocks (1) (0) = 12, "arithmetic DC/EOB scan DC mismatch");
 
       for Index in Jpeglib.Coefficient_Index range 1 .. 63 loop
          Assert (Blocks (1) (Index) = 0, "arithmetic DC/EOB scan AC coefficient mismatch");
@@ -903,8 +957,8 @@ package body Jpeglib_Testing.Test_Arithmetic is
       Frame : constant Jpeglib.Internal.Frames.Frame := Color_Frame_8x8;
       Scan : constant Jpeglib.Internal.Scans.Scan := Color_Scan (Frame);
       Tables : constant Jpeglib.Internal.Arithmetic.Arithmetic_State := Arithmetic_Tables;
-      Storage : aliased constant Jpeglib.Streams.Byte_Array :=
-        [75, 198, 75, 198, 75, 198, 0, 0, 0, 0];
+      Expected_DC : constant array (1 .. 3) of Jpeglib.Coefficients.Quantized_Coefficient := [4, -6, 9];
+      Storage : aliased constant Jpeglib.Streams.Byte_Array := DC_EOB_Entropy ([(1, 4), (2, -6), (3, 9)]);
       Source : aliased Jpeglib.Streams.Memory_Source;
       Entropy : aliased Jpeglib.Internal.Bit_Streams.Entropy_Reader (Source'Access);
       Blocks : Jpeglib.Internal.Coefficients.Block_Array (1 .. 3) := [others => [others => 77]];
@@ -936,7 +990,8 @@ package body Jpeglib_Testing.Test_Arithmetic is
       Assert (Next_Block = 4, "arithmetic color DC/EOB scan next block mismatch");
 
       for Block_Index in Blocks'Range loop
-         Assert (Blocks (Block_Index) (0) = 0, "arithmetic color DC/EOB scan DC mismatch");
+         Assert
+           (Blocks (Block_Index) (0) = Expected_DC (Block_Index), "arithmetic color DC/EOB scan DC mismatch");
          for Index in Jpeglib.Coefficient_Index range 1 .. 63 loop
             Assert (Blocks (Block_Index) (Index) = 0, "arithmetic color DC/EOB scan AC mismatch");
          end loop;
@@ -1041,7 +1096,7 @@ package body Jpeglib_Testing.Test_Arithmetic is
                    (Coder, DC_Bins, Contexts (Jpeglib.Component_Index (Item.C)), 16#A5#, DC - Previous (Item.C));
                Assert (Jpeglib.Results.Succeeded (Outcome), "DC difference");
                Previous (Item.C) := DC;
-               Outcome := JA.Encode_Bit (Coder, AC_Bins (0), 0);
+               Outcome := JA.Encode_Bit (Coder, AC_Bins (0), 1);
                Assert (Jpeglib.Results.Succeeded (Outcome), "end of block");
             end;
          end loop;

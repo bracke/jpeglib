@@ -1385,7 +1385,7 @@ package body Jpeglib.Internal.Arithmetic is
       return
         (Outcome => Results.Success,
          Source => Decision.Source,
-         End_Of_Block => Decision.Decision = 0);
+         End_Of_Block => Decision.Decision = 1);
    end Decode_AC_EOB;
 
    --  Decode the magnitude of a nonzero AC coefficient whose first

@@ -2,6 +2,12 @@
 
 ## 0.1.0-dev
 
+- The test-only arithmetic DC/EOB block decoder (`Decode_DC_EOB_Block`, used
+  by `Decode_Arithmetic_DC_EOB_Scan`) now takes an end-of-block decision 1
+  as the end of the block, as T.81 Figure F.5 codes it and as the main AC
+  decoder already did; it took 0. Its four tests encode their streams with
+  jpeglib's arithmetic encoder instead of hand-written bytes that matched
+  the inverted reading. Real images are unaffected.
 - `Decode_Coefficients` of a progressive frame now clears the frame's blocks
   before its first scan, so coefficients no scan codes are zero (T.81 G.1.1)
   whatever the caller's storage held; they kept the caller's values, and a

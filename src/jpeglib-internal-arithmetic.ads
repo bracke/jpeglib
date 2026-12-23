@@ -400,7 +400,8 @@ package Jpeglib.Internal.Arithmetic is
                  and then Spectral_Start in 1 .. 63
                  and then Spectral_End in Spectral_Start .. 63;
 
-   --  Decodes the end-of-block decision after the DC coefficient, with bin 0.
+   --  Decodes the end-of-block decision after the DC coefficient, with bin 0 (SE for K = 0): decision 1
+   --  ends the block, 0 means an AC coefficient follows (T.81 F.1.4.2, Figure F.5).
    --  @param Object The decoder.
    --  @param Bins The AC statistics bins; only bin 0 is used.
    --  @return Whether the block ends there, or the read failure.
