@@ -14,6 +14,7 @@ with Jpeglib_Testing.Test_Image_Pipeline;
 with Jpeglib_Testing.Test_JBIG2;
 with Jpeglib_Testing.Test_Libjpeg_Parity;
 with Jpeglib_Testing.Test_Decoder_Fixes;
+with Jpeglib_Testing.Test_Scan_Order;
 with Jpeglib_Testing.Test_Limits_Fixes;
 with Jpeglib_Testing.Test_Header_Fixes;
 with Jpeglib_Testing.Test_Lossless_Fixes;
@@ -51,6 +52,7 @@ package body Jpeglib_Testing.Suite is
         new Jpeglib_Testing.Test_Libjpeg_Parity.Test;
       Limits_Fixes : constant AUnit.Test_Cases.Test_Case_Access := new Jpeglib_Testing.Test_Limits_Fixes.Test;
       Decoder_Fixes : constant AUnit.Test_Cases.Test_Case_Access := new Jpeglib_Testing.Test_Decoder_Fixes.Test;
+      Scan_Order : constant AUnit.Test_Cases.Test_Case_Access := new Jpeglib_Testing.Test_Scan_Order.Test;
       Header_Fixes : constant AUnit.Test_Cases.Test_Case_Access := new Jpeglib_Testing.Test_Header_Fixes.Test;
       Encoder_Cleanup : constant AUnit.Test_Cases.Test_Case_Access :=
         new Jpeglib_Testing.Test_Encoder_Cleanup.Test;
@@ -79,6 +81,7 @@ package body Jpeglib_Testing.Suite is
       Suite.Add_Test (Image_Pipeline);
       Suite.Add_Test (Limits_Fixes);
       Suite.Add_Test (Decoder_Fixes);
+      Suite.Add_Test (Scan_Order);
       Suite.Add_Test (Entropy_Fixes);
       Suite.Add_Test (Header_Fixes);
       Suite.Add_Test (Encoder_Cleanup);

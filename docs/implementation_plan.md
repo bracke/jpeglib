@@ -301,7 +301,8 @@ through the same component-plane pipeline and written as direct RGB channels.
 Plain CMYK baseline frames are reconstructed through four component planes and
 converted to RGB-family output with deterministic subtractive conversion.
 Three- and four-component baseline image decode handle both interleaved
-MCU-order scans and separate component scan order.
+MCU-order scans and separate component scans, in any order and grouping of the
+scans (T.81 B.2.3): the blocks are stored by component and position.
 Public tests cover representative output layouts plus invalid image views,
 output byte limits, and missing quantization tables. Restart-backed grayscale
 and YCbCr image decode are covered. Adobe APP14 transform 2 YCCK decode is

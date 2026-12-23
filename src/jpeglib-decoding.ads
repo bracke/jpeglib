@@ -401,7 +401,10 @@ package Jpeglib.Decoding is
    --  @return The header; default values before a successful Read_Header.
    function Header (Object : Decoder) return Image_Info;
    --  Decode the quantised DCT coefficients of every component (for a lossless frame, one sample per
-   --  block), reading the header first when Initialized.
+   --  block), reading the header first when Initialized. A sequential frame's blocks come MCU by MCU when
+   --  its first scan is interleaved, otherwise component after component in frame order, whatever order
+   --  and grouping its scans give the components (T.81 B.2.3); a progressive frame's, and a lossless
+   --  frame's samples, component after component.
    --  @param Object The decoder; Completed on success.
    --  @param Blocks Caller storage for at least Header.Coefficient_Blocks blocks, otherwise
    --  Output_Limit_Exceeded.

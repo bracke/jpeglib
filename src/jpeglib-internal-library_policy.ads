@@ -170,7 +170,9 @@ package Jpeglib.Internal.Library_Policy is
         then Scan_Components <= Component_Total
              and then Scan_Components <= 4
              and then (if Mode in Progressive_DCT | Differential_Progressive_DCT and then Spectral_Start > 0
-                       then Scan_Components = 1));
+                       then Scan_Components = 1)
+             and then (if Mode in Lossless | Differential_Lossless
+                       then Spectral_End = 0 and then Successive_High = 0));
 
    --  Whether an output buffer described by height, row bytes and stride fits the accessible bytes and the
    --  limit, with every intermediate product free of overflow.

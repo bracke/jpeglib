@@ -158,7 +158,9 @@ package Jpeglib.Internal.Decoder is
    --  fails with Invalid_State, another process or arithmetic coding with Unsupported_Feature.
    --  @param Input The source, positioned at the first scan's data.
    --  @param Blocks Receives the coefficients; it must hold Frames.Total_Blocks blocks, or the decode fails
-   --  with Output_Limit_Exceeded before writing.
+   --  with Output_Limit_Exceeded before writing. The scans may code the components in any order and grouping
+   --  (T.81 B.2.3); the blocks are stored by component whatever that order, in Coefficients.MCU_Order when
+   --  the first scan is interleaved and in Coefficients.Component_Order when it codes one component.
    --  @return The coefficients' outcome; a component never coded fails with Scan_Invalid_Definition.
    function Decode_Baseline_Coefficients
      (Header : Header_Result;
@@ -170,8 +172,8 @@ package Jpeglib.Internal.Decoder is
    --  fails with Invalid_State, another process or Huffman coding with Unsupported_Feature.
    --  @param Input The source, positioned at the first scan's data.
    --  @param Blocks Receives the coefficients; it must hold Frames.Total_Blocks blocks, or the decode fails
-   --  with Output_Limit_Exceeded before writing.
-   --  @return The coefficients' outcome.
+   --  with Output_Limit_Exceeded before writing. They are stored as Decode_Baseline_Coefficients stores them.
+   --  @return The coefficients' outcome; a component never coded fails with Scan_Invalid_Definition.
    function Decode_Arithmetic_Coefficients
      (Header : Header_Result;
       Input : not null access Streams.Source'Class;

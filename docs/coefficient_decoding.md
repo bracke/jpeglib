@@ -36,6 +36,9 @@ stream returns the first frame's coefficients when every differential frame
 codes zero differences without EXP, and refuses any other stream with
 `Unsupported_Feature`: the refined image is not a set of coefficients.
 Lossless coefficient decode exposes the final samples as DC-only blocks.
+A lossless or differential lossless scan header must have Ah = 0 (T.81 Table
+B.3); one with Ah /= 0 fails with `Scan_Invalid_Definition`, and the encoder
+writes Ah = 0 in every lossless scan.
 Duplicate color scan and incomplete color scan inputs remain unsupported or
 invalid according to the parsed structure.
 
@@ -78,8 +81,17 @@ Blocks are written in deterministic decode order:
 - Grayscale: left-to-right, top-to-bottom block order.
 - Interleaved color: MCU order, then component order within each MCU, then each
   component's local horizontal and vertical sampling order.
-- Separate color scans: component scan order, with each component written in its
-  own left-to-right, top-to-bottom block order.
+- Separate color scans: frame component order, with each component written in
+  its own left-to-right, top-to-bottom block order over the blocks its samples
+  reach, whatever order the scans come in.
+- A sequential frame may code its components in any order and grouping of scans
+  (T.81 B.2.3, A.2). Its first scan decides the layout: MCU order when the first
+  scan is interleaved, frame component order when it codes one component. A
+  component coded in its own scan of an MCU-order frame has zero MCU padding
+  blocks; the padding blocks of an interleaved scan in a component-order frame
+  are decoded and dropped. Huffman and arithmetic, baseline, extended and
+  differential frames (the first frame of a hierarchical image included) store
+  their blocks this way.
 - Progressive color: entropy is consumed in scan order, while completed blocks
   are exposed in component-major order. Raw component output uses the same
   completed progressive coefficient blocks and preserves caller-selected
