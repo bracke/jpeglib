@@ -65,8 +65,9 @@ package Jpeglib.Encoding is
       Least_Significant_Byte_First);
    --  The coding process. A differential frame occurs only in a hierarchical process, after DHP and a
    --  non-differential frame (T.81 Annex J), so differential and hierarchical modes all write DHP, a
-   --  non-differential frame, then, for sequential and lossless coding, a differential frame of zero
-   --  residuals; a differential mode with a progressive script fails with Unsupported_Feature.
+   --  non-differential frame, then a differential frame of zero residuals: sequential (SOF5, SOF13),
+   --  progressive with the script's progression (SOF6, SOF14, T.81 J.1) or lossless (SOF7, SOF15); a
+   --  non-differential hierarchical mode with a progressive script writes the progressive frame alone.
    --  @enum Sequential_DCT Huffman-coded DCT (baseline, extended or, with a Progressive script, progressive).
    --  @enum Arithmetic_Sequential_DCT Arithmetic-coded DCT (sequential or, with a Progressive script,
    --  progressive).

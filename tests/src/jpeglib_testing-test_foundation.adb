@@ -26,6 +26,7 @@ with Jpeglib.Metadata;
 with Jpeglib.Results;
 with Jpeglib.Streams;
 with Jpeglib_Testing.Fixtures;
+with Jpeglib_Testing.Hierarchical_Streams;
 
 package body Jpeglib_Testing.Test_Foundation is
    use AUnit.Assertions;
@@ -95,13 +96,6 @@ package body Jpeglib_Testing.Test_Foundation is
    --  @return The sample libjpeg decodes there.
    function Flat_Pair_Sample (Column : Natural) return Jpeglib.Byte is
      (if Column mod 16 < 8 then 128 else 129);
-
-   --  Y = Cb = Cr = 129 in RGB, as libjpeg converts it: 129 + 1.402, 129 -
-   --  0.344 - 0.714 and 129 + 1.772, each rounded.
-   --  @param Channel 0 for red, 1 for green, 2 for blue.
-   --  @return The channel's value.
-   function Flat_YCbCr_129_RGB (Channel : Natural) return Jpeglib.Byte is
-     (case Channel is when 0 => 130, when 1 => 128, when others => 131);
 
    Full_Gray_Image_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
      [16#FF#, 16#D8#,
@@ -5613,7 +5607,7 @@ package body Jpeglib_Testing.Test_Foundation is
    is
       pragma Unreferenced (T);
       subtype Generated_Storage is Jpeglib.Streams.Byte_Array (1 .. 512);
-      Huffman_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+      Given_Huffman_Storage : constant Jpeglib.Streams.Byte_Array :=
         [16#FF#, 16#D8#,
          16#FF#, 16#DB#,
          0, 67, 0,
@@ -5653,6 +5647,8 @@ package body Jpeglib_Testing.Test_Foundation is
          0, 0,
          16#FF#, 16#D9#];
 
+      Huffman_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+        Hierarchical_Streams.Hierarchical_From_Differential (Given_Huffman_Storage);
       function Generate_Arithmetic_Storage return Generated_Storage is
          Storage : aliased Jpeglib.Streams.Byte_Array := [1 .. 512 => 0];
          Destination : aliased Jpeglib.Streams.Fixed_Buffer_Destination;
@@ -5744,7 +5740,9 @@ package body Jpeglib_Testing.Test_Foundation is
          return Storage;
       end Generate_Arithmetic_Storage;
 
-      Arithmetic_Storage : aliased Jpeglib.Streams.Byte_Array := Generate_Arithmetic_Storage;
+      Given_Arithmetic_Storage : constant Jpeglib.Streams.Byte_Array := Generate_Arithmetic_Storage;
+      Arithmetic_Storage : aliased Jpeglib.Streams.Byte_Array :=
+        Hierarchical_Streams.Hierarchical_From_Differential (Given_Arithmetic_Storage);
       Limits : constant Jpeglib.Limits.Limit_Set := (Max_Components => 5, others => <>);
 
       procedure Check_Stream
@@ -5797,7 +5795,7 @@ package body Jpeglib_Testing.Test_Foundation is
          Header := Jpeglib.Decoding.Header (Raw_Decoder);
          Assert (Header.Components = 5, Label & " component count mismatch");
          Assert (Header.Entropy = Expected_Entropy, Label & " entropy mismatch");
-         Assert (Header.Mode = Jpeglib.Differential_Sequential_DCT, Label & " mode mismatch");
+         Assert (Header.Mode = Jpeglib.Extended_Sequential_DCT, Label & " mode mismatch");
          for Sample of C1 loop
             Assert (Sample = 128, Label & " first raw sample mismatch");
          end loop;
@@ -6090,11 +6088,12 @@ package body Jpeglib_Testing.Test_Foundation is
       Huffman_Progressive_Storage : aliased Jpeglib.Streams.Byte_Array :=
         Generate_Huffman_Storage (Jpeglib.Internal.Markers.SOF2);
       Huffman_Differential_Storage : aliased Jpeglib.Streams.Byte_Array :=
-        Generate_Huffman_Storage (Jpeglib.Internal.Markers.SOF6);
+        Hierarchical_Streams.Hierarchical_From_Differential (Generate_Huffman_Storage (Jpeglib.Internal.Markers.SOF6));
       Arithmetic_Progressive_Storage : aliased Jpeglib.Streams.Byte_Array :=
         Generate_Arithmetic_Storage (Jpeglib.Internal.Markers.SOF10);
       Arithmetic_Differential_Storage : aliased Jpeglib.Streams.Byte_Array :=
-        Generate_Arithmetic_Storage (Jpeglib.Internal.Markers.SOF14);
+        Hierarchical_Streams.Hierarchical_From_Differential
+          (Generate_Arithmetic_Storage (Jpeglib.Internal.Markers.SOF14));
    begin
       Check_Stream
         (Huffman_Progressive_Storage'Unchecked_Access,
@@ -6104,7 +6103,7 @@ package body Jpeglib_Testing.Test_Foundation is
       Check_Stream
         (Huffman_Differential_Storage'Unchecked_Access,
          Jpeglib.Huffman,
-         Jpeglib.Differential_Progressive_DCT,
+         Jpeglib.Progressive_DCT,
          "Huffman SOF6");
       Check_Stream
         (Arithmetic_Progressive_Storage'Unchecked_Access,
@@ -6114,7 +6113,7 @@ package body Jpeglib_Testing.Test_Foundation is
       Check_Stream
         (Arithmetic_Differential_Storage'Unchecked_Access,
          Jpeglib.Arithmetic,
-         Jpeglib.Differential_Progressive_DCT,
+         Jpeglib.Progressive_DCT,
          "arithmetic SOF14");
    end Public_Decoder_Decodes_Opt_In_Five_Component_Progressive_DCT_Raw;
 
@@ -6725,11 +6724,12 @@ package body Jpeglib_Testing.Test_Foundation is
       Huffman_Progressive_Storage : aliased Jpeglib.Streams.Byte_Array :=
         Generate_Huffman_Storage (Jpeglib.Internal.Markers.SOF2);
       Huffman_Differential_Storage : aliased Jpeglib.Streams.Byte_Array :=
-        Generate_Huffman_Storage (Jpeglib.Internal.Markers.SOF6);
+        Hierarchical_Streams.Hierarchical_From_Differential (Generate_Huffman_Storage (Jpeglib.Internal.Markers.SOF6));
       Arithmetic_Progressive_Storage : aliased Jpeglib.Streams.Byte_Array :=
         Generate_Arithmetic_Storage (Jpeglib.Internal.Markers.SOF10);
       Arithmetic_Differential_Storage : aliased Jpeglib.Streams.Byte_Array :=
-        Generate_Arithmetic_Storage (Jpeglib.Internal.Markers.SOF14);
+        Hierarchical_Streams.Hierarchical_From_Differential
+          (Generate_Arithmetic_Storage (Jpeglib.Internal.Markers.SOF14));
    begin
       Check_Stream
         (Huffman_Progressive_Storage'Unchecked_Access,
@@ -6739,7 +6739,7 @@ package body Jpeglib_Testing.Test_Foundation is
       Check_Stream
         (Huffman_Differential_Storage'Unchecked_Access,
          Jpeglib.Huffman,
-         Jpeglib.Differential_Progressive_DCT,
+         Jpeglib.Progressive_DCT,
          "Huffman SOF6");
       Check_Stream
         (Arithmetic_Progressive_Storage'Unchecked_Access,
@@ -6749,7 +6749,7 @@ package body Jpeglib_Testing.Test_Foundation is
       Check_Stream
         (Arithmetic_Differential_Storage'Unchecked_Access,
          Jpeglib.Arithmetic,
-         Jpeglib.Differential_Progressive_DCT,
+         Jpeglib.Progressive_DCT,
          "arithmetic SOF14");
    end Public_Decoder_Decodes_Opt_In_Max_Component_Progressive_DCT_Raw;
 
@@ -7026,8 +7026,12 @@ package body Jpeglib_Testing.Test_Foundation is
          end loop;
       end Check_Stream;
 
-      Huffman_Storage : aliased Jpeglib.Streams.Byte_Array := Generate_Huffman_Storage;
-      Arithmetic_Storage : aliased Jpeglib.Streams.Byte_Array := Generate_Arithmetic_Storage;
+      Given_Huffman_Storage : constant Jpeglib.Streams.Byte_Array := Generate_Huffman_Storage;
+      Huffman_Storage : aliased Jpeglib.Streams.Byte_Array :=
+        Hierarchical_Streams.Hierarchical_From_Differential (Given_Huffman_Storage);
+      Given_Arithmetic_Storage : constant Jpeglib.Streams.Byte_Array := Generate_Arithmetic_Storage;
+      Arithmetic_Storage : aliased Jpeglib.Streams.Byte_Array :=
+        Hierarchical_Streams.Hierarchical_From_Differential (Given_Arithmetic_Storage);
    begin
       Check_Stream
         (Huffman_Storage'Unchecked_Access,
@@ -7572,7 +7576,7 @@ package body Jpeglib_Testing.Test_Foundation is
          Header := Jpeglib.Decoding.Header (Raw_Decoder);
          Assert (Header.Components = 255, Label & " header component count mismatch");
          Assert (Header.Entropy = Expected_Entropy, Label & " entropy mismatch");
-         Assert (Header.Mode = Jpeglib.Differential_Lossless, Label & " mode mismatch");
+         Assert (Header.Mode = Jpeglib.Lossless, Label & " mode mismatch");
          for Component in Jpeglib.Component_Index range 1 .. 255 loop
             Assert (Planes (Component) (1) = 128, Label & " raw sample mismatch");
          end loop;
@@ -7590,8 +7594,12 @@ package body Jpeglib_Testing.Test_Foundation is
          end loop;
       end Check_Stream;
 
-      Huffman_Storage : aliased Jpeglib.Streams.Byte_Array := Generate_Huffman_Storage;
-      Arithmetic_Storage : aliased Jpeglib.Streams.Byte_Array := Generate_Arithmetic_Storage;
+      Given_Huffman_Storage : constant Jpeglib.Streams.Byte_Array := Generate_Huffman_Storage;
+      Huffman_Storage : aliased Jpeglib.Streams.Byte_Array :=
+        Hierarchical_Streams.Hierarchical_From_Differential (Given_Huffman_Storage);
+      Given_Arithmetic_Storage : constant Jpeglib.Streams.Byte_Array := Generate_Arithmetic_Storage;
+      Arithmetic_Storage : aliased Jpeglib.Streams.Byte_Array :=
+        Hierarchical_Streams.Hierarchical_From_Differential (Given_Arithmetic_Storage);
    begin
       Check_Stream
         (Huffman_Storage'Unchecked_Access,
@@ -8087,7 +8095,7 @@ package body Jpeglib_Testing.Test_Foundation is
    is
       pragma Unreferenced (T);
       use type Jpeglib.Decoding.Decoder_State;
-      Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+      Given_Storage : constant Jpeglib.Streams.Byte_Array :=
         [16#FF#, 16#D8#,
          16#FF#, 16#C4#,
          0, 20, 0,
@@ -8112,7 +8120,9 @@ package body Jpeglib_Testing.Test_Foundation is
          1, 0, 0,
          0,
          16#FF#, 16#D9#];
-      Separate_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+      Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+        Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
+      Given_Separate_Storage : constant Jpeglib.Streams.Byte_Array :=
         [16#FF#, 16#D8#,
          16#FF#, 16#C4#,
          0, 20, 0,
@@ -8157,6 +8167,8 @@ package body Jpeglib_Testing.Test_Foundation is
          1, 0, 0,
          0,
          16#FF#, 16#D9#];
+      Separate_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+        Hierarchical_Streams.Hierarchical_From_Differential (Given_Separate_Storage);
       Default_Source : aliased Jpeglib.Streams.Memory_Source;
       Default_Decoder : Jpeglib.Decoding.Decoder;
       Raw_Source : aliased Jpeglib.Streams.Memory_Source;
@@ -8209,7 +8221,7 @@ package body Jpeglib_Testing.Test_Foundation is
       Assert (Jpeglib.Decoding.State (Raw_Decoder) = Jpeglib.Decoding.Completed,
               "opt-in five-component differential raw decoder did not complete");
       Assert (Header.Components = 5, "opt-in differential five-component header component count mismatch");
-      Assert (Header.Mode = Jpeglib.Differential_Lossless, "opt-in differential five-component mode mismatch");
+      Assert (Header.Mode = Jpeglib.Lossless, "opt-in differential five-component mode mismatch");
       Assert (Header.Color_Model = Jpeglib.Unknown, "opt-in differential five-component color model mismatch");
       Assert
         (C1 (1) = 128
@@ -8280,7 +8292,7 @@ package body Jpeglib_Testing.Test_Foundation is
    is
       pragma Unreferenced (T);
       use type Jpeglib.Decoding.Decoder_State;
-      Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+      Given_Storage : constant Jpeglib.Streams.Byte_Array :=
         [16#FF#, 16#D8#,
          16#FF#, 16#CC#,
          0, 4,
@@ -8304,7 +8316,9 @@ package body Jpeglib_Testing.Test_Foundation is
          1, 0, 0,
          76,
          16#FF#, 16#D9#];
-      Separate_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+      Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+        Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
+      Given_Separate_Storage : constant Jpeglib.Streams.Byte_Array :=
         [16#FF#, 16#D8#,
          16#FF#, 16#CC#,
          0, 4,
@@ -8343,6 +8357,8 @@ package body Jpeglib_Testing.Test_Foundation is
          5, 16#00#,
          1, 0, 0,
          16#FF#, 16#D9#];
+      Separate_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+        Hierarchical_Streams.Hierarchical_From_Differential (Given_Separate_Storage);
       Default_Source : aliased Jpeglib.Streams.Memory_Source;
       Default_Decoder : Jpeglib.Decoding.Decoder;
       Raw_Source : aliased Jpeglib.Streams.Memory_Source;
@@ -8396,7 +8412,7 @@ package body Jpeglib_Testing.Test_Foundation is
               "opt-in five-component arithmetic differential raw decoder did not complete");
       Assert (Header.Components = 5, "opt-in arithmetic differential five-component count mismatch");
       Assert (Header.Entropy = Jpeglib.Arithmetic, "opt-in arithmetic differential entropy mismatch");
-      Assert (Header.Mode = Jpeglib.Differential_Lossless, "opt-in arithmetic differential mode mismatch");
+      Assert (Header.Mode = Jpeglib.Lossless, "opt-in arithmetic differential mode mismatch");
       Assert
         (C1 (1) = 128
          and then C2 (1) = 128
@@ -8475,7 +8491,7 @@ package body Jpeglib_Testing.Test_Foundation is
       pragma Unreferenced (T);
       use type Jpeglib.Decoding.Decoder_State;
 
-      Huffman_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+      Given_Huffman_Storage : constant Jpeglib.Streams.Byte_Array :=
         [16#FF#, 16#D8#,
          16#FF#, 16#DE#,
          0, 4,
@@ -8528,10 +8544,12 @@ package body Jpeglib_Testing.Test_Foundation is
          3, 16#00#,
          4, 16#00#,
          5, 16#00#,
-         1, 0, 0,
+         0, 0, 0,
          0,
          16#FF#, 16#D9#];
-      Arithmetic_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+      Huffman_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+        Hierarchical_Streams.Hierarchical_From_Differential (Given_Huffman_Storage);
+      Given_Arithmetic_Storage : constant Jpeglib.Streams.Byte_Array :=
         [16#FF#, 16#D8#,
          16#FF#, 16#DE#,
          0, 4,
@@ -8573,9 +8591,11 @@ package body Jpeglib_Testing.Test_Foundation is
          3, 16#00#,
          4, 16#00#,
          5, 16#00#,
-         1, 0, 0,
+         0, 0, 0,
          76,
          16#FF#, 16#D9#];
+      Arithmetic_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+        Hierarchical_Streams.Hierarchical_From_Differential (Given_Arithmetic_Storage);
       Limits : constant Jpeglib.Limits.Limit_Set :=
         (Max_Components => 5, others => <>);
 
@@ -8765,7 +8785,10 @@ package body Jpeglib_Testing.Test_Foundation is
             "max-component hierarchical Huffman SOF7");
          Require
            (Jpeglib.Internal.Writers.Write_Segment
-              (Destination, Jpeglib.Internal.Markers.SOS, Scan_Payload),
+              (Destination,
+               Jpeglib.Internal.Markers.SOS,
+               --  Ss = 0 in a differential lossless frame (T.81 Table B.3 note, J.1.3.2).
+               Scan_Payload (Scan_Payload'First .. Scan_Payload'Last - 3) & [0, 0, 0]),
             "max-component hierarchical Huffman continuation SOS");
          Write_Zero_Difference_Scan ("continuation");
 
@@ -8834,7 +8857,10 @@ package body Jpeglib_Testing.Test_Foundation is
             "max-component hierarchical arithmetic SOF15");
          Require
            (Jpeglib.Internal.Writers.Write_Segment
-              (Destination, Jpeglib.Internal.Markers.SOS, Scan_Payload),
+              (Destination,
+               Jpeglib.Internal.Markers.SOS,
+               --  Ss = 0 in a differential lossless frame (T.81 Table B.3 note, J.1.3.2).
+               Scan_Payload (Scan_Payload'First .. Scan_Payload'Last - 3) & [0, 0, 0]),
             "max-component hierarchical arithmetic continuation SOS");
          Write_Zero_Difference_Scan ("continuation");
 
@@ -8920,8 +8946,12 @@ package body Jpeglib_Testing.Test_Foundation is
          end loop;
       end Check_Stream;
 
-      Huffman_Storage : aliased Jpeglib.Streams.Byte_Array := Generate_Huffman_Storage;
-      Arithmetic_Storage : aliased Jpeglib.Streams.Byte_Array := Generate_Arithmetic_Storage;
+      Given_Huffman_Storage : constant Jpeglib.Streams.Byte_Array := Generate_Huffman_Storage;
+      Huffman_Storage : aliased Jpeglib.Streams.Byte_Array :=
+        Hierarchical_Streams.Hierarchical_From_Differential (Given_Huffman_Storage);
+      Given_Arithmetic_Storage : constant Jpeglib.Streams.Byte_Array := Generate_Arithmetic_Storage;
+      Arithmetic_Storage : aliased Jpeglib.Streams.Byte_Array :=
+        Hierarchical_Streams.Hierarchical_From_Differential (Given_Arithmetic_Storage);
    begin
       Check_Stream (Huffman_Storage'Unchecked_Access, Jpeglib.Huffman, "Huffman");
       Check_Stream (Arithmetic_Storage'Unchecked_Access, Jpeglib.Arithmetic, "arithmetic");
@@ -17306,7 +17336,7 @@ package body Jpeglib_Testing.Test_Foundation is
       end loop;
 
       declare
-         Lossless_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+         Given_Lossless_Storage : constant Jpeglib.Streams.Byte_Array :=
            [16#FF#, 16#D8#,
             16#FF#, 16#C4#,
             0, 20, 0,
@@ -17323,6 +17353,8 @@ package body Jpeglib_Testing.Test_Foundation is
             1, 0, 0,
             0, 0, 0, 0, 0, 0, 0, 0,
             16#FF#, 16#D9#];
+         Lossless_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Lossless_Storage);
          Lossless_Source : aliased Jpeglib.Streams.Memory_Source;
          Lossless_Decoder : Jpeglib.Decoding.Decoder;
          Lossless_Output : aliased Jpeglib.Streams.Byte_Array := [1 .. 4 * 4 => 0];
@@ -17359,7 +17391,7 @@ package body Jpeglib_Testing.Test_Foundation is
       end;
 
       declare
-         YCbCr_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+         Given_YCbCr_Storage : constant Jpeglib.Streams.Byte_Array :=
            [16#FF#, 16#D8#,
             16#FF#, 16#C4#,
             0, 20, 0,
@@ -17382,7 +17414,9 @@ package body Jpeglib_Testing.Test_Foundation is
             0, 0, 0, 0, 0, 0, 0, 0,
             0, 0, 0, 0, 0, 0, 0, 0,
             16#FF#, 16#D9#];
-         RGB_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+         YCbCr_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_YCbCr_Storage);
+         Given_RGB_Storage : constant Jpeglib.Streams.Byte_Array :=
            [16#FF#, 16#D8#,
             16#FF#, 16#C4#,
             0, 20, 0,
@@ -17405,7 +17439,9 @@ package body Jpeglib_Testing.Test_Foundation is
             0, 0, 0, 0, 0, 0, 0, 0,
             0, 0, 0, 0, 0, 0, 0, 0,
             16#FF#, 16#D9#];
-         YCCK_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+         RGB_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_RGB_Storage);
+         Given_YCCK_Storage : constant Jpeglib.Streams.Byte_Array :=
            [16#FF#, 16#D8#,
             16#FF#, 16#EE#, 0, 14,
             16#41#, 16#64#, 16#6F#, 16#62#, 16#65#, 0, 100, 0, 0, 0, 0, 2,
@@ -17434,6 +17470,8 @@ package body Jpeglib_Testing.Test_Foundation is
             0, 0, 0, 0, 0, 0, 0, 0,
             16#FF#, 16#D9#];
 
+         YCCK_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_YCCK_Storage);
          procedure Decodes_Reduced_Color_Lossless
            (Input_Storage : Jpeglib.Streams.Const_Byte_Array_Access;
             Label : String;
@@ -17486,7 +17524,7 @@ package body Jpeglib_Testing.Test_Foundation is
       end;
 
       declare
-         Arithmetic_YCbCr_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+         Given_Arithmetic_YCbCr_Storage : constant Jpeglib.Streams.Byte_Array :=
            [16#FF#, 16#D8#,
             16#FF#, 16#CC#,
             0, 4,
@@ -17506,7 +17544,9 @@ package body Jpeglib_Testing.Test_Foundation is
             1, 0, 0,
             76,
             16#FF#, 16#D9#];
-         Arithmetic_RGB_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+         Arithmetic_YCbCr_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Arithmetic_YCbCr_Storage);
+         Given_Arithmetic_RGB_Storage : constant Jpeglib.Streams.Byte_Array :=
            [16#FF#, 16#D8#,
             16#FF#, 16#CC#,
             0, 4,
@@ -17526,7 +17566,9 @@ package body Jpeglib_Testing.Test_Foundation is
             1, 0, 0,
             76,
             16#FF#, 16#D9#];
-         Arithmetic_YCCK_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+         Arithmetic_RGB_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Arithmetic_RGB_Storage);
+         Given_Arithmetic_YCCK_Storage : constant Jpeglib.Streams.Byte_Array :=
            [16#FF#, 16#D8#,
             16#FF#, 16#EE#, 0, 14,
             16#41#, 16#64#, 16#6F#, 16#62#, 16#65#, 0, 100, 0, 0, 0, 0, 2,
@@ -17551,6 +17593,8 @@ package body Jpeglib_Testing.Test_Foundation is
             16#86#, 0,
             16#FF#, 16#D9#];
 
+         Arithmetic_YCCK_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Arithmetic_YCCK_Storage);
          procedure Decodes_Reduced_Arithmetic_Lossless
            (Input_Storage : Jpeglib.Streams.Const_Byte_Array_Access;
             Label : String;
@@ -17607,7 +17651,7 @@ package body Jpeglib_Testing.Test_Foundation is
       end;
 
       declare
-         Differential_Huffman_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+         Given_Differential_Huffman_Storage : constant Jpeglib.Streams.Byte_Array :=
            [16#FF#, 16#D8#,
             16#FF#, 16#C4#,
             0, 20, 0,
@@ -17624,7 +17668,9 @@ package body Jpeglib_Testing.Test_Foundation is
             1, 0, 0,
             0,
             16#FF#, 16#D9#];
-         Differential_Arithmetic_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+         Differential_Huffman_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Differential_Huffman_Storage);
+         Given_Differential_Arithmetic_Storage : constant Jpeglib.Streams.Byte_Array :=
            [16#FF#, 16#D8#,
             16#FF#, 16#CC#,
             0, 4,
@@ -17639,7 +17685,9 @@ package body Jpeglib_Testing.Test_Foundation is
             1, 16#00#,
             1, 0, 0,
             16#FF#, 16#D9#];
-         Hierarchical_Huffman_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+         Differential_Arithmetic_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Differential_Arithmetic_Storage);
+         Given_Hierarchical_Huffman_Storage : constant Jpeglib.Streams.Byte_Array :=
            [16#FF#, 16#D8#,
             16#FF#, 16#DE#,
             0, 4,
@@ -17666,10 +17714,12 @@ package body Jpeglib_Testing.Test_Foundation is
             0, 8,
             1,
             1, 16#00#,
-            1, 0, 0,
+            0, 0, 0,
             0,
             16#FF#, 16#D9#];
-         Hierarchical_Arithmetic_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+         Hierarchical_Huffman_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Hierarchical_Huffman_Storage);
+         Given_Hierarchical_Arithmetic_Storage : constant Jpeglib.Streams.Byte_Array :=
            [16#FF#, 16#D8#,
             16#FF#, 16#DE#,
             0, 4,
@@ -17694,9 +17744,11 @@ package body Jpeglib_Testing.Test_Foundation is
             0, 8,
             1,
             1, 16#00#,
-            1, 0, 0,
+            0, 0, 0,
             16#FF#, 16#D9#];
 
+         Hierarchical_Arithmetic_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Hierarchical_Arithmetic_Storage);
          procedure Decodes_Reduced_Advanced_Lossless
            (Input_Storage : Jpeglib.Streams.Const_Byte_Array_Access;
             Label : String;
@@ -17748,15 +17800,15 @@ package body Jpeglib_Testing.Test_Foundation is
          Decodes_Reduced_Advanced_Lossless
            (Differential_Huffman_Storage'Unchecked_Access,
             "SOF7",
-            Jpeglib.Differential_Lossless,
+            Jpeglib.Lossless,
             Jpeglib.Huffman,
-            False);
+            True);
          Decodes_Reduced_Advanced_Lossless
            (Differential_Arithmetic_Storage'Unchecked_Access,
             "SOF15",
-            Jpeglib.Differential_Lossless,
+            Jpeglib.Lossless,
             Jpeglib.Arithmetic,
-            False);
+            True);
          Decodes_Reduced_Advanced_Lossless
            (Hierarchical_Huffman_Storage'Unchecked_Access,
             "DHP/SOF3/SOF7",
@@ -17857,7 +17909,7 @@ package body Jpeglib_Testing.Test_Foundation is
                Info := Jpeglib.Decoding.Header (Decoder);
                Assert (Info.Color_Model = Jpeglib.Unknown, Case_Label & " color model mismatch");
                Assert (Info.Components = 2, Case_Label & " component count mismatch");
-               Assert (Info.Mode = Jpeglib.Differential_Lossless, Case_Label & " mode mismatch");
+               Assert (Info.Mode = Jpeglib.Lossless, Case_Label & " mode mismatch");
                Assert (Info.Entropy = Expected_Entropy, Case_Label & " entropy mismatch");
 
                case Format is
@@ -17915,7 +17967,7 @@ package body Jpeglib_Testing.Test_Foundation is
       end Decode_Unknown_JPEG;
 
       procedure Decode_Unknown_Progressive is
-         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+         Given_Storage : constant Jpeglib.Streams.Byte_Array :=
            [16#FF#, 16#D8#,
             16#FF#, 16#DB#,
             0, 67, 0,
@@ -17956,6 +18008,8 @@ package body Jpeglib_Testing.Test_Foundation is
             0, 0, 0,
             0,
             16#FF#, 16#D9#];
+         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
          Source : aliased Jpeglib.Streams.Memory_Source;
          Decoder : Jpeglib.Decoding.Decoder;
          Outcome : Jpeglib.Results.Result;
@@ -17987,7 +18041,7 @@ package body Jpeglib_Testing.Test_Foundation is
       end Decode_Unknown_Progressive;
 
       procedure Decode_Unknown_Lossless is
-         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+         Given_Storage : constant Jpeglib.Streams.Byte_Array :=
            [16#FF#, 16#D8#,
             16#FF#, 16#C4#,
             0, 20, 0,
@@ -18008,6 +18062,8 @@ package body Jpeglib_Testing.Test_Foundation is
             1, 0, 0,
             0,
             16#FF#, 16#D9#];
+         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
          Source : aliased Jpeglib.Streams.Memory_Source;
          Decoder : Jpeglib.Decoding.Decoder;
          Outcome : Jpeglib.Results.Result;
@@ -18037,7 +18093,7 @@ package body Jpeglib_Testing.Test_Foundation is
       end Decode_Unknown_Lossless;
 
       procedure Decode_Unknown_Four_Component_DCT is
-         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+         Given_Storage : constant Jpeglib.Streams.Byte_Array :=
            [16#FF#, 16#D8#,
             16#FF#, 16#DB#,
             0, 67, 0,
@@ -18074,6 +18130,8 @@ package body Jpeglib_Testing.Test_Foundation is
             0, 63, 0,
             16#44#, 16#44#,
             16#FF#, 16#D9#];
+         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
          Source : aliased Jpeglib.Streams.Memory_Source;
          Decoder : Jpeglib.Decoding.Decoder;
          Outcome : Jpeglib.Results.Result;
@@ -18107,7 +18165,7 @@ package body Jpeglib_Testing.Test_Foundation is
       end Decode_Unknown_Four_Component_DCT;
 
       procedure Decode_Unknown_Four_Component_Progressive is
-         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+         Given_Storage : constant Jpeglib.Streams.Byte_Array :=
            [16#FF#, 16#D8#,
             16#FF#, 16#DB#,
             0, 67, 0,
@@ -18155,6 +18213,8 @@ package body Jpeglib_Testing.Test_Foundation is
             0, 0, 0,
             0,
             16#FF#, 16#D9#];
+         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
          Source : aliased Jpeglib.Streams.Memory_Source;
          Decoder : Jpeglib.Decoding.Decoder;
          Outcome : Jpeglib.Results.Result;
@@ -18191,7 +18251,7 @@ package body Jpeglib_Testing.Test_Foundation is
       end Decode_Unknown_Four_Component_Progressive;
 
       procedure Decode_Unknown_Four_Component_Lossless is
-         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+         Given_Storage : constant Jpeglib.Streams.Byte_Array :=
            [16#FF#, 16#D8#,
             16#FF#, 16#C4#,
             0, 20, 0,
@@ -18214,6 +18274,8 @@ package body Jpeglib_Testing.Test_Foundation is
             1, 0, 0,
             0,
             16#FF#, 16#D9#];
+         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
          Source : aliased Jpeglib.Streams.Memory_Source;
          Decoder : Jpeglib.Decoding.Decoder;
          Outcome : Jpeglib.Results.Result;
@@ -18246,7 +18308,7 @@ package body Jpeglib_Testing.Test_Foundation is
       end Decode_Unknown_Four_Component_Lossless;
 
       procedure Decode_Unknown_Differential_Lossless is
-         Two_Component_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+         Given_Two_Component_Storage : constant Jpeglib.Streams.Byte_Array :=
            [16#FF#, 16#D8#,
             16#FF#, 16#C4#,
             0, 20, 0,
@@ -18265,7 +18327,9 @@ package body Jpeglib_Testing.Test_Foundation is
             1, 0, 0,
             0,
             16#FF#, 16#D9#];
-         Three_Component_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+         Two_Component_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Two_Component_Storage);
+         Given_Three_Component_Storage : constant Jpeglib.Streams.Byte_Array :=
            [16#FF#, 16#D8#,
             16#FF#, 16#C4#,
             0, 20, 0,
@@ -18286,7 +18350,9 @@ package body Jpeglib_Testing.Test_Foundation is
             1, 0, 0,
             0,
             16#FF#, 16#D9#];
-         Four_Component_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+         Three_Component_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Three_Component_Storage);
+         Given_Four_Component_Storage : constant Jpeglib.Streams.Byte_Array :=
            [16#FF#, 16#D8#,
             16#FF#, 16#C4#,
             0, 20, 0,
@@ -18309,6 +18375,8 @@ package body Jpeglib_Testing.Test_Foundation is
             1, 0, 0,
             0,
             16#FF#, 16#D9#];
+         Four_Component_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Four_Component_Storage);
          Source : aliased Jpeglib.Streams.Memory_Source;
          Decoder : Jpeglib.Decoding.Decoder;
          Outcome : Jpeglib.Results.Result;
@@ -18349,7 +18417,7 @@ package body Jpeglib_Testing.Test_Foundation is
            (Info.Color_Model = Jpeglib.YCbCr,
             "unknown-color differential-lossless three-component model mismatch");
          Assert
-           (Info.Mode = Jpeglib.Differential_Lossless,
+           (Info.Mode = Jpeglib.Lossless,
             "unknown-color differential-lossless three-component mode mismatch");
          Assert
            (RGB_Storage = [128, 128, 128],
@@ -18370,7 +18438,7 @@ package body Jpeglib_Testing.Test_Foundation is
            (Info.Color_Model = Jpeglib.CMYK,
             "unknown-color differential-lossless four-component model mismatch");
          Assert
-           (Info.Mode = Jpeglib.Differential_Lossless,
+           (Info.Mode = Jpeglib.Lossless,
             "unknown-color differential-lossless four-component mode mismatch");
          Assert
            (RGBA_Storage = [0, 0, 0, 17],
@@ -18495,9 +18563,15 @@ package body Jpeglib_Testing.Test_Foundation is
             return Storage;
          end Generate;
 
-         Three_Component_Storage : aliased constant Jpeglib.Streams.Byte_Array := Generate (3);
-         Four_Component_Storage : aliased constant Jpeglib.Streams.Byte_Array := Generate (4);
-         Two_Component_Storage : aliased constant Jpeglib.Streams.Byte_Array := Generate (2);
+         Given_Three_Component_Storage : constant Jpeglib.Streams.Byte_Array := Generate (3);
+         Three_Component_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Three_Component_Storage);
+         Given_Four_Component_Storage : constant Jpeglib.Streams.Byte_Array := Generate (4);
+         Four_Component_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Four_Component_Storage);
+         Given_Two_Component_Storage : constant Jpeglib.Streams.Byte_Array := Generate (2);
+         Two_Component_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Two_Component_Storage);
          Source : aliased Jpeglib.Streams.Memory_Source;
          Decoder : Jpeglib.Decoding.Decoder;
          Outcome : Jpeglib.Results.Result;
@@ -18540,7 +18614,7 @@ package body Jpeglib_Testing.Test_Foundation is
            (Info.Color_Model = Jpeglib.YCbCr,
             "unknown-color arithmetic differential-lossless three-component model mismatch");
          Assert
-           (Info.Mode = Jpeglib.Differential_Lossless,
+           (Info.Mode = Jpeglib.Lossless,
             "unknown-color arithmetic differential-lossless three-component mode mismatch");
          Assert
            (Info.Entropy = Jpeglib.Arithmetic,
@@ -18566,7 +18640,7 @@ package body Jpeglib_Testing.Test_Foundation is
            (Info.Color_Model = Jpeglib.CMYK,
             "unknown-color arithmetic differential-lossless four-component model mismatch");
          Assert
-           (Info.Mode = Jpeglib.Differential_Lossless,
+           (Info.Mode = Jpeglib.Lossless,
             "unknown-color arithmetic differential-lossless four-component mode mismatch");
          Assert
            (Info.Entropy = Jpeglib.Arithmetic,
@@ -18593,12 +18667,14 @@ package body Jpeglib_Testing.Test_Foundation is
       use type Jpeglib.Decoding.Decoder_State;
 
       procedure Rejects (Marker : Jpeglib.Marker_Code; Label : String) is
-         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+         Given_Storage : constant Jpeglib.Streams.Byte_Array :=
            [16#FF#, 16#D8#,
             16#FF#, Jpeglib.Byte (Marker),
             0, 4,
             0, 1,
             16#FF#, 16#D9#];
+         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
          Header_Source : aliased Jpeglib.Streams.Memory_Source;
          Coefficient_Source : aliased Jpeglib.Streams.Memory_Source;
          Raw_Source : aliased Jpeglib.Streams.Memory_Source;
@@ -18687,7 +18763,7 @@ package body Jpeglib_Testing.Test_Foundation is
       end Rejects;
 
       procedure Rejects_After_Progressive_Header (Marker : Jpeglib.Marker_Code; Label : String) is
-         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+         Given_Storage : constant Jpeglib.Streams.Byte_Array :=
            [16#FF#, 16#D8#,
             16#FF#, 16#C2#,
             0, 11,
@@ -18707,6 +18783,8 @@ package body Jpeglib_Testing.Test_Foundation is
             0, 4,
             0, 1,
             16#FF#, 16#D9#];
+         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
          Source : aliased Jpeglib.Streams.Memory_Source;
          Decoder : Jpeglib.Decoding.Decoder;
          Blocks : Jpeglib.Coefficients.DCT_Block_Array (1 .. 1) := [others => [others => 0]];
@@ -18738,8 +18816,8 @@ package body Jpeglib_Testing.Test_Foundation is
             Label & " post-header progressive coefficient decode reported decoded blocks");
       end Rejects_After_Progressive_Header;
 
-      procedure Accepts_EXP_Before_Header is
-         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+      procedure Rejects_EXP_Before_Header is
+         Given_Storage : constant Jpeglib.Streams.Byte_Array :=
            [16#FF#, 16#D8#,
             16#FF#, 16#DF#,
             0, 3,
@@ -18755,27 +18833,28 @@ package body Jpeglib_Testing.Test_Foundation is
             0, 63, 0,
             16#00#,
             16#FF#, 16#D9#];
+         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
          Source : aliased Jpeglib.Streams.Memory_Source;
          Decoder : Jpeglib.Decoding.Decoder;
-         Header : Jpeglib.Decoding.Image_Info;
          Outcome : Jpeglib.Results.Result;
       begin
          Jpeglib.Streams.Open (Source, Storage'Unchecked_Access);
          Jpeglib.Decoding.Initialize (Decoder, Source'Access);
          Outcome := Jpeglib.Decoding.Read_Header (Decoder);
+         --  T.81 B.3.3: EXP applies to the next frame, "which shall be a differential frame", so it never
+         --  precedes the first frame.
          Assert
-           (Jpeglib.Results.Succeeded (Outcome),
-            "EXP-before-header read failed: " & Jpeglib.Errors.Error_Code'Image (Outcome.First_Error.Code));
-         Header := Jpeglib.Decoding.Header (Decoder);
-         Assert (Header.Width = 8, "EXP-before-header width mismatch");
-         Assert (Header.Height = 8, "EXP-before-header height mismatch");
+           (not Jpeglib.Results.Succeeded (Outcome)
+            and then Outcome.First_Error.Code = Jpeglib.Errors.Marker_Unexpected,
+            "EXP-before-header was not refused: " & Jpeglib.Errors.Error_Code'Image (Outcome.First_Error.Code));
          Assert
-           (Jpeglib.Decoding.State (Decoder) = Jpeglib.Decoding.Header_Ready,
+           (Jpeglib.Decoding.State (Decoder) = Jpeglib.Decoding.Failed,
             "EXP-before-header decoder state mismatch");
-      end Accepts_EXP_Before_Header;
+      end Rejects_EXP_Before_Header;
 
       procedure Accepts_TEM_Before_Header is
-         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+         Given_Storage : constant Jpeglib.Streams.Byte_Array :=
            [16#FF#, 16#D8#,
             16#FF#, 16#01#,
             16#FF#, 16#C0#,
@@ -18789,6 +18868,8 @@ package body Jpeglib_Testing.Test_Foundation is
             0, 63, 0,
             16#00#,
             16#FF#, 16#D9#];
+         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
          Source : aliased Jpeglib.Streams.Memory_Source;
          Decoder : Jpeglib.Decoding.Decoder;
          Header : Jpeglib.Decoding.Image_Info;
@@ -18809,8 +18890,8 @@ package body Jpeglib_Testing.Test_Foundation is
             "TEM-before-header decoder state mismatch");
       end Accepts_TEM_Before_Header;
 
-      procedure Accepts_EXP_After_Progressive_Scan is
-         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+      procedure Rejects_EXP_After_Progressive_Scan is
+         Given_Storage : constant Jpeglib.Streams.Byte_Array :=
            [16#FF#, 16#D8#,
             16#FF#, 16#C2#,
             0, 11,
@@ -18830,6 +18911,8 @@ package body Jpeglib_Testing.Test_Foundation is
             0, 3,
             0,
             16#FF#, 16#D9#];
+         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
          Source : aliased Jpeglib.Streams.Memory_Source;
          Decoder : Jpeglib.Decoding.Decoder;
          Blocks : Jpeglib.Coefficients.DCT_Block_Array (1 .. 1) := [others => [others => 0]];
@@ -18842,18 +18925,19 @@ package body Jpeglib_Testing.Test_Foundation is
          Assert (Jpeglib.Results.Succeeded (Outcome), "EXP progressive header read failed");
 
          Outcome := Jpeglib.Decoding.Decode_Coefficients (Decoder, Blocks, Blocks_Decoded);
+         --  T.81 B.3.3: EXP precedes only a differential frame of a hierarchical image.
          Assert
-           (Jpeglib.Results.Succeeded (Outcome),
-            "EXP after progressive scan was rejected: "
+           (not Jpeglib.Results.Succeeded (Outcome)
+            and then Outcome.First_Error.Code = Jpeglib.Errors.Marker_Unexpected,
+            "EXP after progressive scan was not refused: "
             & Jpeglib.Errors.Error_Code'Image (Outcome.First_Error.Code));
          Assert
-           (Jpeglib.Decoding.State (Decoder) = Jpeglib.Decoding.Completed,
+           (Jpeglib.Decoding.State (Decoder) = Jpeglib.Decoding.Failed,
             "EXP after progressive scan decoder state mismatch");
-         Assert (Blocks_Decoded = 1, "EXP after progressive scan coefficient count mismatch");
-      end Accepts_EXP_After_Progressive_Scan;
+      end Rejects_EXP_After_Progressive_Scan;
 
       procedure Accepts_TEM_After_Progressive_Scan is
-         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+         Given_Storage : constant Jpeglib.Streams.Byte_Array :=
            [16#FF#, 16#D8#,
             16#FF#, 16#C2#,
             0, 11,
@@ -18871,6 +18955,8 @@ package body Jpeglib_Testing.Test_Foundation is
             16#40#,
             16#FF#, 16#01#,
             16#FF#, 16#D9#];
+         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
          Source : aliased Jpeglib.Streams.Memory_Source;
          Decoder : Jpeglib.Decoding.Decoder;
          Blocks : Jpeglib.Coefficients.DCT_Block_Array (1 .. 1) := [others => [others => 0]];
@@ -18894,7 +18980,7 @@ package body Jpeglib_Testing.Test_Foundation is
       end Accepts_TEM_After_Progressive_Scan;
 
       procedure Accepts_DNL_Pending_Height_Header is
-         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+         Given_Storage : constant Jpeglib.Streams.Byte_Array :=
            [16#FF#, 16#D8#,
             16#FF#, 16#C0#,
             0, 11,
@@ -18907,6 +18993,8 @@ package body Jpeglib_Testing.Test_Foundation is
             0, 63, 0,
             16#00#,
             16#FF#, 16#D9#];
+         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
          Header_Source : aliased Jpeglib.Streams.Memory_Source;
          Coefficient_Source : aliased Jpeglib.Streams.Memory_Source;
          Raw_Source : aliased Jpeglib.Streams.Memory_Source;
@@ -18993,7 +19081,7 @@ package body Jpeglib_Testing.Test_Foundation is
       end Accepts_DNL_Pending_Height_Header;
 
       procedure Accepts_DNL_Pending_Height_Image_Decode is
-         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+         Given_Storage : constant Jpeglib.Streams.Byte_Array :=
            [16#FF#, 16#D8#,
             16#FF#, 16#DB#,
             0, 67, 0,
@@ -19027,6 +19115,8 @@ package body Jpeglib_Testing.Test_Foundation is
             0, 4,
             0, 8,
             16#FF#, 16#D9#];
+         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
          Source : aliased Jpeglib.Streams.Memory_Source;
          Decoder : Jpeglib.Decoding.Decoder;
          Image_Storage : aliased Jpeglib.Streams.Byte_Array := [1 .. 16 * 8 => 77];
@@ -19070,7 +19160,7 @@ package body Jpeglib_Testing.Test_Foundation is
       end Accepts_DNL_Pending_Height_Image_Decode;
 
       procedure Accepts_DNL_Pending_Height_Reduced_Image_Decode is
-         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+         Given_Storage : constant Jpeglib.Streams.Byte_Array :=
            [16#FF#, 16#D8#,
             16#FF#, 16#DB#,
             0, 67, 0,
@@ -19104,6 +19194,8 @@ package body Jpeglib_Testing.Test_Foundation is
             0, 4,
             0, 8,
             16#FF#, 16#D9#];
+         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
          Source : aliased Jpeglib.Streams.Memory_Source;
          Decoder : Jpeglib.Decoding.Decoder;
          Image_Storage : aliased Jpeglib.Streams.Byte_Array := [1 .. 8 * 4 => 77];
@@ -19152,7 +19244,7 @@ package body Jpeglib_Testing.Test_Foundation is
       end Accepts_DNL_Pending_Height_Reduced_Image_Decode;
 
       procedure Accepts_DNL_Pending_Height_Raw_Decode is
-         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+         Given_Storage : constant Jpeglib.Streams.Byte_Array :=
            [16#FF#, 16#D8#,
             16#FF#, 16#DB#,
             0, 67, 0,
@@ -19186,6 +19278,8 @@ package body Jpeglib_Testing.Test_Foundation is
             0, 4,
             0, 8,
             16#FF#, 16#D9#];
+         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
          Source : aliased Jpeglib.Streams.Memory_Source;
          Decoder : Jpeglib.Decoding.Decoder;
          Raw_Storage : aliased Jpeglib.Streams.Byte_Array := [1 .. 16 * 8 => 77];
@@ -19225,7 +19319,7 @@ package body Jpeglib_Testing.Test_Foundation is
       end Accepts_DNL_Pending_Height_Raw_Decode;
 
       procedure Accepts_Matching_DNL_After_Progressive_Scan is
-         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+         Given_Storage : constant Jpeglib.Streams.Byte_Array :=
            [16#FF#, 16#D8#,
             16#FF#, 16#C2#,
             0, 11,
@@ -19245,6 +19339,8 @@ package body Jpeglib_Testing.Test_Foundation is
             0, 4,
             0, 8,
             16#FF#, 16#D9#];
+         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
          Source : aliased Jpeglib.Streams.Memory_Source;
          Decoder : Jpeglib.Decoding.Decoder;
          Blocks : Jpeglib.Coefficients.DCT_Block_Array (1 .. 1) := [others => [others => 0]];
@@ -19268,7 +19364,7 @@ package body Jpeglib_Testing.Test_Foundation is
       end Accepts_Matching_DNL_After_Progressive_Scan;
 
       procedure Accepts_Matching_DNL_After_Baseline_Scan is
-         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+         Given_Storage : constant Jpeglib.Streams.Byte_Array :=
            [16#FF#, 16#D8#,
             16#FF#, 16#C4#,
             0, 20, 0,
@@ -19292,6 +19388,8 @@ package body Jpeglib_Testing.Test_Foundation is
             0, 4,
             0, 8,
             16#FF#, 16#D9#];
+         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
          Source : aliased Jpeglib.Streams.Memory_Source;
          Decoder : Jpeglib.Decoding.Decoder;
          Blocks : Jpeglib.Coefficients.DCT_Block_Array (1 .. 2) := [others => [others => 0]];
@@ -19315,7 +19413,7 @@ package body Jpeglib_Testing.Test_Foundation is
       end Accepts_Matching_DNL_After_Baseline_Scan;
 
       procedure Accepts_Matching_DNL_After_Arithmetic_Scan is
-         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+         Given_Storage : constant Jpeglib.Streams.Byte_Array :=
            [16#FF#, 16#D8#,
             16#FF#, 16#CC#,
             0, 6,
@@ -19335,6 +19433,8 @@ package body Jpeglib_Testing.Test_Foundation is
             0, 4,
             0, 8,
             16#FF#, 16#D9#];
+         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
          Source : aliased Jpeglib.Streams.Memory_Source;
          Decoder : Jpeglib.Decoding.Decoder;
          Blocks : Jpeglib.Coefficients.DCT_Block_Array (1 .. 1) := [others => [others => 0]];
@@ -19358,7 +19458,7 @@ package body Jpeglib_Testing.Test_Foundation is
       end Accepts_Matching_DNL_After_Arithmetic_Scan;
 
       procedure Accepts_Matching_DNL_After_Differential_Scan is
-         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+         Given_Storage : constant Jpeglib.Streams.Byte_Array :=
            [16#FF#, 16#D8#,
             16#FF#, 16#C4#,
             0, 20, 0,
@@ -19382,6 +19482,8 @@ package body Jpeglib_Testing.Test_Foundation is
             0, 4,
             0, 8,
             16#FF#, 16#D9#];
+         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
          Source : aliased Jpeglib.Streams.Memory_Source;
          Decoder : Jpeglib.Decoding.Decoder;
          Blocks : Jpeglib.Coefficients.DCT_Block_Array (1 .. 2) := [others => [others => 0]];
@@ -19405,7 +19507,7 @@ package body Jpeglib_Testing.Test_Foundation is
       end Accepts_Matching_DNL_After_Differential_Scan;
 
       procedure Accepts_Matching_DNL_After_Arithmetic_Differential_Scan is
-         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+         Given_Storage : constant Jpeglib.Streams.Byte_Array :=
            [16#FF#, 16#D8#,
             16#FF#, 16#CC#,
             0, 6,
@@ -19425,6 +19527,8 @@ package body Jpeglib_Testing.Test_Foundation is
             0, 4,
             0, 8,
             16#FF#, 16#D9#];
+         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
          Source : aliased Jpeglib.Streams.Memory_Source;
          Decoder : Jpeglib.Decoding.Decoder;
          Blocks : Jpeglib.Coefficients.DCT_Block_Array (1 .. 1) := [others => [others => 0]];
@@ -19448,7 +19552,7 @@ package body Jpeglib_Testing.Test_Foundation is
       end Accepts_Matching_DNL_After_Arithmetic_Differential_Scan;
 
       procedure Accepts_Matching_DNL_After_Differential_Progressive_Scan is
-         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+         Given_Storage : constant Jpeglib.Streams.Byte_Array :=
            [16#FF#, 16#D8#,
             16#FF#, 16#C4#,
             0, 20, 0,
@@ -19468,6 +19572,8 @@ package body Jpeglib_Testing.Test_Foundation is
             0, 4,
             0, 8,
             16#FF#, 16#D9#];
+         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
          Source : aliased Jpeglib.Streams.Memory_Source;
          Decoder : Jpeglib.Decoding.Decoder;
          Blocks : Jpeglib.Coefficients.DCT_Block_Array (1 .. 1) := [others => [others => 0]];
@@ -19493,7 +19599,7 @@ package body Jpeglib_Testing.Test_Foundation is
       end Accepts_Matching_DNL_After_Differential_Progressive_Scan;
 
       procedure Accepts_Matching_DNL_After_Arithmetic_Differential_Progressive_Scan is
-         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+         Given_Storage : constant Jpeglib.Streams.Byte_Array :=
            [16#FF#, 16#D8#,
             16#FF#, 16#CC#,
             0, 4,
@@ -19511,6 +19617,8 @@ package body Jpeglib_Testing.Test_Foundation is
             0, 4,
             0, 8,
             16#FF#, 16#D9#];
+         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
          Source : aliased Jpeglib.Streams.Memory_Source;
          Decoder : Jpeglib.Decoding.Decoder;
          Blocks : Jpeglib.Coefficients.DCT_Block_Array (1 .. 1) := [others => [others => 0]];
@@ -19538,7 +19646,7 @@ package body Jpeglib_Testing.Test_Foundation is
       end Accepts_Matching_DNL_After_Arithmetic_Differential_Progressive_Scan;
 
       procedure Rejects_Mismatched_DNL_After_Progressive_Scan is
-         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+         Given_Storage : constant Jpeglib.Streams.Byte_Array :=
            [16#FF#, 16#D8#,
             16#FF#, 16#C2#,
             0, 11,
@@ -19558,6 +19666,8 @@ package body Jpeglib_Testing.Test_Foundation is
             0, 4,
             0, 7,
             16#FF#, 16#D9#];
+         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
          Source : aliased Jpeglib.Streams.Memory_Source;
          Decoder : Jpeglib.Decoding.Decoder;
          Blocks : Jpeglib.Coefficients.DCT_Block_Array (1 .. 1) := [others => [others => 0]];
@@ -19584,7 +19694,7 @@ package body Jpeglib_Testing.Test_Foundation is
       end Rejects_Mismatched_DNL_After_Progressive_Scan;
 
       procedure Rejects_Mismatched_DNL_After_Baseline_Scan is
-         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+         Given_Storage : constant Jpeglib.Streams.Byte_Array :=
            [16#FF#, 16#D8#,
             16#FF#, 16#C4#,
             0, 20, 0,
@@ -19608,6 +19718,8 @@ package body Jpeglib_Testing.Test_Foundation is
             0, 4,
             0, 7,
             16#FF#, 16#D9#];
+         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
          Source : aliased Jpeglib.Streams.Memory_Source;
          Decoder : Jpeglib.Decoding.Decoder;
          Blocks : Jpeglib.Coefficients.DCT_Block_Array (1 .. 2) := [others => [others => 0]];
@@ -19634,7 +19746,7 @@ package body Jpeglib_Testing.Test_Foundation is
       end Rejects_Mismatched_DNL_After_Baseline_Scan;
 
       procedure Rejects_Mismatched_DNL_After_Arithmetic_Scan is
-         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+         Given_Storage : constant Jpeglib.Streams.Byte_Array :=
            [16#FF#, 16#D8#,
             16#FF#, 16#CC#,
             0, 6,
@@ -19654,6 +19766,8 @@ package body Jpeglib_Testing.Test_Foundation is
             0, 4,
             0, 2,
             16#FF#, 16#D9#];
+         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
          Source : aliased Jpeglib.Streams.Memory_Source;
          Decoder : Jpeglib.Decoding.Decoder;
          Blocks : Jpeglib.Coefficients.DCT_Block_Array (1 .. 1) := [others => [others => 0]];
@@ -19680,7 +19794,7 @@ package body Jpeglib_Testing.Test_Foundation is
       end Rejects_Mismatched_DNL_After_Arithmetic_Scan;
 
       procedure Rejects_Mismatched_DNL_After_Differential_Scan is
-         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+         Given_Storage : constant Jpeglib.Streams.Byte_Array :=
            [16#FF#, 16#D8#,
             16#FF#, 16#C4#,
             0, 20, 0,
@@ -19704,6 +19818,8 @@ package body Jpeglib_Testing.Test_Foundation is
             0, 4,
             0, 7,
             16#FF#, 16#D9#];
+         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
          Source : aliased Jpeglib.Streams.Memory_Source;
          Decoder : Jpeglib.Decoding.Decoder;
          Blocks : Jpeglib.Coefficients.DCT_Block_Array (1 .. 2) := [others => [others => 0]];
@@ -19730,7 +19846,7 @@ package body Jpeglib_Testing.Test_Foundation is
       end Rejects_Mismatched_DNL_After_Differential_Scan;
 
       procedure Rejects_Mismatched_DNL_After_Arithmetic_Differential_Scan is
-         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+         Given_Storage : constant Jpeglib.Streams.Byte_Array :=
            [16#FF#, 16#D8#,
             16#FF#, 16#CC#,
             0, 6,
@@ -19750,6 +19866,8 @@ package body Jpeglib_Testing.Test_Foundation is
             0, 4,
             0, 2,
             16#FF#, 16#D9#];
+         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
          Source : aliased Jpeglib.Streams.Memory_Source;
          Decoder : Jpeglib.Decoding.Decoder;
          Blocks : Jpeglib.Coefficients.DCT_Block_Array (1 .. 1) := [others => [others => 0]];
@@ -19780,7 +19898,7 @@ package body Jpeglib_Testing.Test_Foundation is
       end Rejects_Mismatched_DNL_After_Arithmetic_Differential_Scan;
 
       procedure Rejects_Mismatched_DNL_After_Differential_Progressive_Scan is
-         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+         Given_Storage : constant Jpeglib.Streams.Byte_Array :=
            [16#FF#, 16#D8#,
             16#FF#, 16#C4#,
             0, 20, 0,
@@ -19800,6 +19918,8 @@ package body Jpeglib_Testing.Test_Foundation is
             0, 4,
             0, 7,
             16#FF#, 16#D9#];
+         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
          Source : aliased Jpeglib.Streams.Memory_Source;
          Decoder : Jpeglib.Decoding.Decoder;
          Blocks : Jpeglib.Coefficients.DCT_Block_Array (1 .. 1) := [others => [others => 0]];
@@ -19830,7 +19950,7 @@ package body Jpeglib_Testing.Test_Foundation is
       end Rejects_Mismatched_DNL_After_Differential_Progressive_Scan;
 
       procedure Rejects_Mismatched_DNL_After_Arithmetic_Differential_Progressive_Scan is
-         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+         Given_Storage : constant Jpeglib.Streams.Byte_Array :=
            [16#FF#, 16#D8#,
             16#FF#, 16#CC#,
             0, 4,
@@ -19848,6 +19968,8 @@ package body Jpeglib_Testing.Test_Foundation is
             0, 4,
             0, 7,
             16#FF#, 16#D9#];
+         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
          Source : aliased Jpeglib.Streams.Memory_Source;
          Decoder : Jpeglib.Decoding.Decoder;
          Blocks : Jpeglib.Coefficients.DCT_Block_Array (1 .. 1) := [others => [others => 0]];
@@ -19880,7 +20002,7 @@ package body Jpeglib_Testing.Test_Foundation is
       end Rejects_Mismatched_DNL_After_Arithmetic_Differential_Progressive_Scan;
 
       procedure Accepts_Matching_DNL_In_Raw_Component_Decode is
-         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+         Given_Storage : constant Jpeglib.Streams.Byte_Array :=
            [16#FF#, 16#D8#,
             16#FF#, 16#DB#,
             0, 67, 0,
@@ -19914,6 +20036,8 @@ package body Jpeglib_Testing.Test_Foundation is
             0, 4,
             0, 8,
             16#FF#, 16#D9#];
+         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
          Source : aliased Jpeglib.Streams.Memory_Source;
          Decoder : Jpeglib.Decoding.Decoder;
          Raw_Storage : aliased Jpeglib.Streams.Byte_Array := [1 .. 16 * 8 => 0];
@@ -19939,7 +20063,7 @@ package body Jpeglib_Testing.Test_Foundation is
       end Accepts_Matching_DNL_In_Raw_Component_Decode;
 
       procedure Rejects_Mismatched_DNL_In_Image_Decode is
-         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+         Given_Storage : constant Jpeglib.Streams.Byte_Array :=
            [16#FF#, 16#D8#,
             16#FF#, 16#DB#,
             0, 67, 0,
@@ -19973,6 +20097,8 @@ package body Jpeglib_Testing.Test_Foundation is
             0, 4,
             0, 7,
             16#FF#, 16#D9#];
+         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
          Source : aliased Jpeglib.Streams.Memory_Source;
          Decoder : Jpeglib.Decoding.Decoder;
          Image_Storage : aliased Jpeglib.Streams.Byte_Array := [1 .. 16 * 8 => 77];
@@ -20008,7 +20134,7 @@ package body Jpeglib_Testing.Test_Foundation is
       end Rejects_Mismatched_DNL_In_Image_Decode;
 
       procedure Accepts_Matching_DNL_In_Lossless_Raw_Decode is
-         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+         Given_Storage : constant Jpeglib.Streams.Byte_Array :=
            [16#FF#, 16#D8#,
             16#FF#, 16#C4#,
             0, 20, 0,
@@ -20028,6 +20154,8 @@ package body Jpeglib_Testing.Test_Foundation is
             0, 4,
             0, 8,
             16#FF#, 16#D9#];
+         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
          Source : aliased Jpeglib.Streams.Memory_Source;
          Coefficient_Source : aliased Jpeglib.Streams.Memory_Source;
          Decoder : Jpeglib.Decoding.Decoder;
@@ -20087,7 +20215,7 @@ package body Jpeglib_Testing.Test_Foundation is
       end Accepts_Matching_DNL_In_Lossless_Raw_Decode;
 
       procedure Rejects_Mismatched_DNL_In_Lossless_Image_Decode is
-         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+         Given_Storage : constant Jpeglib.Streams.Byte_Array :=
            [16#FF#, 16#D8#,
             16#FF#, 16#C4#,
             0, 20, 0,
@@ -20107,6 +20235,8 @@ package body Jpeglib_Testing.Test_Foundation is
             0, 4,
             0, 7,
             16#FF#, 16#D9#];
+         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
          Source : aliased Jpeglib.Streams.Memory_Source;
          Decoder : Jpeglib.Decoding.Decoder;
          Image_Storage : aliased Jpeglib.Streams.Byte_Array := [1 .. 8 * 8 => 77];
@@ -20142,7 +20272,7 @@ package body Jpeglib_Testing.Test_Foundation is
       end Rejects_Mismatched_DNL_In_Lossless_Image_Decode;
 
       procedure Accepts_Matching_DNL_In_Differential_Lossless_Raw_Decode is
-         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+         Given_Storage : constant Jpeglib.Streams.Byte_Array :=
            [16#FF#, 16#D8#,
             16#FF#, 16#C4#,
             0, 20, 0,
@@ -20162,6 +20292,8 @@ package body Jpeglib_Testing.Test_Foundation is
             0, 4,
             0, 8,
             16#FF#, 16#D9#];
+         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
          Source : aliased Jpeglib.Streams.Memory_Source;
          Decoder : Jpeglib.Decoding.Decoder;
          Raw_Storage : aliased Jpeglib.Streams.Byte_Array := [1 .. 8 * 8 => 0];
@@ -20188,7 +20320,7 @@ package body Jpeglib_Testing.Test_Foundation is
            (Jpeglib.Decoding.Header (Decoder).Height = 8,
             "matching post-scan DNL differential-lossless raw height mismatch");
          Assert
-           (Jpeglib.Decoding.Header (Decoder).Mode = Jpeglib.Differential_Lossless,
+           (Jpeglib.Decoding.Header (Decoder).Mode = Jpeglib.Lossless,
             "matching post-scan DNL differential-lossless raw mode mismatch");
          for Sample of Raw_Storage loop
             Assert (Sample = 128, "matching post-scan DNL differential-lossless raw sample mismatch");
@@ -20254,7 +20386,9 @@ package body Jpeglib_Testing.Test_Foundation is
             return Storage;
          end Generate_Storage;
 
-         Storage : aliased constant Jpeglib.Streams.Byte_Array := Generate_Storage;
+         Given_Storage : constant Jpeglib.Streams.Byte_Array := Generate_Storage;
+         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
          Source : aliased Jpeglib.Streams.Memory_Source;
          Decoder : Jpeglib.Decoding.Decoder;
          Raw_Storage : aliased Jpeglib.Streams.Byte_Array := [1 .. 8 * 8 => 0];
@@ -20284,7 +20418,7 @@ package body Jpeglib_Testing.Test_Foundation is
            (Jpeglib.Decoding.Header (Decoder).Height = 8,
             "matching post-scan DNL arithmetic differential-lossless raw height mismatch");
          Assert
-           (Jpeglib.Decoding.Header (Decoder).Mode = Jpeglib.Differential_Lossless,
+           (Jpeglib.Decoding.Header (Decoder).Mode = Jpeglib.Lossless,
             "matching post-scan DNL arithmetic differential-lossless raw mode mismatch");
          Assert
            (Jpeglib.Decoding.Header (Decoder).Entropy = Jpeglib.Arithmetic,
@@ -20297,7 +20431,7 @@ package body Jpeglib_Testing.Test_Foundation is
       end Accepts_Matching_DNL_In_Arithmetic_Differential_Lossless_Raw_Decode;
 
       procedure Rejects_Mismatched_DNL_In_Differential_Lossless_Image_Decode is
-         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+         Given_Storage : constant Jpeglib.Streams.Byte_Array :=
            [16#FF#, 16#D8#,
             16#FF#, 16#C4#,
             0, 20, 0,
@@ -20317,6 +20451,8 @@ package body Jpeglib_Testing.Test_Foundation is
             0, 4,
             0, 7,
             16#FF#, 16#D9#];
+         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
          Source : aliased Jpeglib.Streams.Memory_Source;
          Decoder : Jpeglib.Decoding.Decoder;
          Image_Storage : aliased Jpeglib.Streams.Byte_Array := [1 .. 8 * 8 => 77];
@@ -20379,9 +20515,9 @@ package body Jpeglib_Testing.Test_Foundation is
       Accepts_Matching_DNL_In_Differential_Lossless_Raw_Decode;
       Accepts_Matching_DNL_In_Arithmetic_Differential_Lossless_Raw_Decode;
       Rejects_Mismatched_DNL_In_Differential_Lossless_Image_Decode;
-      Accepts_EXP_Before_Header;
+      Rejects_EXP_Before_Header;
       Accepts_TEM_Before_Header;
-      Accepts_EXP_After_Progressive_Scan;
+      Rejects_EXP_After_Progressive_Scan;
       Accepts_TEM_After_Progressive_Scan;
       Rejects (Jpeglib.Internal.Markers.JPG, "JPG");
       Rejects_After_Progressive_Header (Jpeglib.Internal.Markers.JPG, "JPG");
@@ -20421,6 +20557,16 @@ package body Jpeglib_Testing.Test_Foundation is
          Jpeglib.Streams.Open (Source, Storage'Unchecked_Access);
          Jpeglib.Decoding.Initialize (Decoder, Source'Access);
          Outcome := Jpeglib.Decoding.Read_Header (Decoder);
+         if Expected_Mode in Jpeglib.Differential_Sequential_DCT | Jpeglib.Differential_Progressive_DCT
+           | Jpeglib.Differential_Lossless
+         then
+            --  T.81 B.3, Annex J: a differential frame follows DHP and a non-differential frame.
+            Assert
+              (not Jpeglib.Results.Succeeded (Outcome)
+               and then Outcome.First_Error.Code = Jpeglib.Errors.Frame_Invalid_Definition,
+               Label & " differential first frame was not refused");
+            return;
+         end if;
          Assert (Jpeglib.Results.Succeeded (Outcome), Label & " header failed");
          Header := Jpeglib.Decoding.Header (Decoder);
          Assert (Header.Mode = Expected_Mode, Label & " header mode mismatch");
@@ -20480,6 +20626,16 @@ package body Jpeglib_Testing.Test_Foundation is
          Jpeglib.Streams.Open (Source, Storage'Unchecked_Access);
          Jpeglib.Decoding.Initialize (Decoder, Source'Access);
          Outcome := Jpeglib.Decoding.Read_Header (Decoder);
+         if Expected_Mode in Jpeglib.Differential_Sequential_DCT | Jpeglib.Differential_Progressive_DCT
+           | Jpeglib.Differential_Lossless
+         then
+            --  T.81 B.3, Annex J: a differential frame follows DHP and a non-differential frame.
+            Assert
+              (not Jpeglib.Results.Succeeded (Outcome)
+               and then Outcome.First_Error.Code = Jpeglib.Errors.Frame_Invalid_Definition,
+               Label & " differential first frame was not refused");
+            return;
+         end if;
          Assert (Jpeglib.Results.Succeeded (Outcome), Label & " header failed");
          Header := Jpeglib.Decoding.Header (Decoder);
          Assert (Header.Mode = Expected_Mode, Label & " header mode mismatch");
@@ -20524,7 +20680,7 @@ package body Jpeglib_Testing.Test_Foundation is
          Arithmetic : Boolean;
          Progressive : Boolean)
       is
-         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+         Given_Storage : constant Jpeglib.Streams.Byte_Array :=
            (if Arithmetic and then Progressive then
               [16#FF#, 16#D8#,
                16#FF#, 16#DB#,
@@ -20645,6 +20801,8 @@ package body Jpeglib_Testing.Test_Foundation is
                0, 63, 0,
                16#44#,
                16#FF#, 16#D9#]);
+         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
          Width : constant Natural := (if (not Arithmetic and then not Progressive) then 16 else 8);
          Expected_Blocks : constant Jpeglib.Block_Count :=
            (if (not Arithmetic and then not Progressive) or else (Progressive and then not Arithmetic) then 2 else 1);
@@ -20845,7 +21003,7 @@ package body Jpeglib_Testing.Test_Foundation is
          Label : String;
          Expected_Mode : Jpeglib.Frame_Mode)
       is
-         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+         Given_Storage : constant Jpeglib.Streams.Byte_Array :=
            [16#FF#, 16#D8#,
             16#FF#, 16#DB#,
             0, 67, 0,
@@ -20886,6 +21044,8 @@ package body Jpeglib_Testing.Test_Foundation is
             0, 63, 0,
             126, 119,
             16#FF#, 16#D9#];
+         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
          Coefficient_Source : aliased Jpeglib.Streams.Memory_Source;
          Coefficient_Header_Source : aliased Jpeglib.Streams.Memory_Source;
          Raw_Source : aliased Jpeglib.Streams.Memory_Source;
@@ -21099,7 +21259,7 @@ package body Jpeglib_Testing.Test_Foundation is
          Label : String;
          Expected_Mode : Jpeglib.Frame_Mode)
       is
-         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+         Given_Storage : constant Jpeglib.Streams.Byte_Array :=
            [16#FF#, 16#D8#,
             16#FF#, 16#DB#,
             0, 67, 0,
@@ -21136,6 +21296,8 @@ package body Jpeglib_Testing.Test_Foundation is
             1, 63, 6,
             48,
             16#FF#, 16#D9#];
+         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
          Coefficient_Source : aliased Jpeglib.Streams.Memory_Source;
          Coefficient_Header_Source : aliased Jpeglib.Streams.Memory_Source;
          Raw_Source : aliased Jpeglib.Streams.Memory_Source;
@@ -21369,7 +21531,7 @@ package body Jpeglib_Testing.Test_Foundation is
          Label : String;
          Expected_Mode : Jpeglib.Frame_Mode)
       is
-         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+         Given_Storage : constant Jpeglib.Streams.Byte_Array :=
            [16#FF#, 16#D8#,
             16#FF#, 16#DB#,
             0, 67, 0,
@@ -21410,6 +21572,8 @@ package body Jpeglib_Testing.Test_Foundation is
             0, 63, 0,
             126, 119,
             16#FF#, 16#D9#];
+         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
          Coefficient_Source : aliased Jpeglib.Streams.Memory_Source;
          Coefficient_Header_Source : aliased Jpeglib.Streams.Memory_Source;
          Raw_Source : aliased Jpeglib.Streams.Memory_Source;
@@ -21626,7 +21790,7 @@ package body Jpeglib_Testing.Test_Foundation is
          Label : String;
          Expected_Mode : Jpeglib.Frame_Mode)
       is
-         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+         Given_Storage : constant Jpeglib.Streams.Byte_Array :=
            [16#FF#, 16#D8#,
             16#FF#, 16#DB#,
             0, 67, 0,
@@ -21663,6 +21827,8 @@ package body Jpeglib_Testing.Test_Foundation is
             1, 63, 6,
             48,
             16#FF#, 16#D9#];
+         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
          Coefficient_Source : aliased Jpeglib.Streams.Memory_Source;
          Coefficient_Header_Source : aliased Jpeglib.Streams.Memory_Source;
          Raw_Source : aliased Jpeglib.Streams.Memory_Source;
@@ -21897,7 +22063,7 @@ package body Jpeglib_Testing.Test_Foundation is
          Expected_Mode : Jpeglib.Frame_Mode;
          YCCK : Boolean)
       is
-         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+         Given_Storage : constant Jpeglib.Streams.Byte_Array :=
            (if YCCK then
               [16#FF#, 16#D8#,
                16#FF#, 16#EE#, 0, 14,
@@ -21996,6 +22162,8 @@ package body Jpeglib_Testing.Test_Foundation is
                0, 63, 0,
                126, 119,
                16#FF#, 16#D9#]);
+         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
          Coefficient_Source : aliased Jpeglib.Streams.Memory_Source;
          Coefficient_Header_Source : aliased Jpeglib.Streams.Memory_Source;
          Raw_Source : aliased Jpeglib.Streams.Memory_Source;
@@ -22181,7 +22349,7 @@ package body Jpeglib_Testing.Test_Foundation is
          Expected_Mode : Jpeglib.Frame_Mode;
          YCCK : Boolean)
       is
-         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+         Given_Storage : constant Jpeglib.Streams.Byte_Array :=
            (if YCCK then
               [16#FF#, 16#D8#,
                16#FF#, 16#EE#, 0, 14,
@@ -22262,6 +22430,8 @@ package body Jpeglib_Testing.Test_Foundation is
                1, 63, 6,
                48,
                16#FF#, 16#D9#]);
+         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
          Coefficient_Source : aliased Jpeglib.Streams.Memory_Source;
          Coefficient_Header_Source : aliased Jpeglib.Streams.Memory_Source;
          Raw_Source : aliased Jpeglib.Streams.Memory_Source;
@@ -22524,7 +22694,7 @@ package body Jpeglib_Testing.Test_Foundation is
          Label : String;
          Expected_Mode : Jpeglib.Frame_Mode)
       is
-         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+         Given_Storage : constant Jpeglib.Streams.Byte_Array :=
            [16#FF#, 16#D8#,
             16#FF#, 16#DB#,
             0, 67, 0,
@@ -22555,6 +22725,8 @@ package body Jpeglib_Testing.Test_Foundation is
             0, 0, 0,
             16#C3#, 16#00#,
             16#FF#, 16#D9#];
+         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
          Coefficient_Source : aliased Jpeglib.Streams.Memory_Source;
          Coefficient_Header_Source : aliased Jpeglib.Streams.Memory_Source;
          Raw_Source : aliased Jpeglib.Streams.Memory_Source;
@@ -22736,7 +22908,7 @@ package body Jpeglib_Testing.Test_Foundation is
          Label : String;
          Expected_Mode : Jpeglib.Frame_Mode)
       is
-         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+         Given_Storage : constant Jpeglib.Streams.Byte_Array :=
            [16#FF#, 16#D8#,
             16#FF#, 16#DB#,
             0, 132,
@@ -22789,6 +22961,8 @@ package body Jpeglib_Testing.Test_Foundation is
             0, 63, 0,
             16#44#, 16#44#, 16#44#, 16#44#, 16#44#, 16#44#,
             16#FF#, 16#D9#];
+         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
          Coefficient_Source : aliased Jpeglib.Streams.Memory_Source;
          Coefficient_Header_Source : aliased Jpeglib.Streams.Memory_Source;
          Raw_Source : aliased Jpeglib.Streams.Memory_Source;
@@ -22948,7 +23122,7 @@ package body Jpeglib_Testing.Test_Foundation is
          Label : String;
          Expected_Mode : Jpeglib.Frame_Mode)
       is
-         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+         Given_Storage : constant Jpeglib.Streams.Byte_Array :=
            [16#FF#, 16#D8#,
             16#FF#, 16#DB#,
             0, 67, 0,
@@ -22983,6 +23157,8 @@ package body Jpeglib_Testing.Test_Foundation is
             0, 63, 0,
             16#44#, 16#40#,
             16#FF#, 16#D9#];
+         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
          Coefficient_Source : aliased Jpeglib.Streams.Memory_Source;
          Coefficient_Header_Source : aliased Jpeglib.Streams.Memory_Source;
          Raw_Source : aliased Jpeglib.Streams.Memory_Source;
@@ -23139,7 +23315,7 @@ package body Jpeglib_Testing.Test_Foundation is
          Expected_Mode : Jpeglib.Frame_Mode;
          YCCK : Boolean)
       is
-         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+         Given_Storage : constant Jpeglib.Streams.Byte_Array :=
            (if YCCK then
               [16#FF#, 16#D8#,
                16#FF#, 16#EE#, 0, 14,
@@ -23216,6 +23392,8 @@ package body Jpeglib_Testing.Test_Foundation is
                0, 63, 0,
                16#44#, 16#44#,
                16#FF#, 16#D9#]);
+         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
          Coefficient_Source : aliased Jpeglib.Streams.Memory_Source;
          Coefficient_Header_Source : aliased Jpeglib.Streams.Memory_Source;
          Raw_Source : aliased Jpeglib.Streams.Memory_Source;
@@ -23387,7 +23565,7 @@ package body Jpeglib_Testing.Test_Foundation is
          Expected_Mode : Jpeglib.Frame_Mode;
          YCCK : Boolean)
       is
-         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+         Given_Storage : constant Jpeglib.Streams.Byte_Array :=
            (if YCCK then
               [16#FF#, 16#D8#,
                16#FF#, 16#EE#, 0, 14,
@@ -23486,6 +23664,8 @@ package body Jpeglib_Testing.Test_Foundation is
                0, 0, 0,
                16#40#,
                16#FF#, 16#D9#]);
+         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
          Coefficient_Source : aliased Jpeglib.Streams.Memory_Source;
          Coefficient_Header_Source : aliased Jpeglib.Streams.Memory_Source;
          Raw_Source : aliased Jpeglib.Streams.Memory_Source;
@@ -23660,7 +23840,7 @@ package body Jpeglib_Testing.Test_Foundation is
          Label : String;
          Expected_Mode : Jpeglib.Frame_Mode)
       is
-         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+         Given_Storage : constant Jpeglib.Streams.Byte_Array :=
            [16#FF#, 16#D8#,
             16#FF#, 16#DB#,
             0, 67, 0,
@@ -23691,6 +23871,8 @@ package body Jpeglib_Testing.Test_Foundation is
             0, 0, 0,
             16#CC#,
             16#FF#, 16#D9#];
+         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
          Coefficient_Source : aliased Jpeglib.Streams.Memory_Source;
          Coefficient_Header_Source : aliased Jpeglib.Streams.Memory_Source;
          Raw_Source : aliased Jpeglib.Streams.Memory_Source;
@@ -23846,7 +24028,7 @@ package body Jpeglib_Testing.Test_Foundation is
          Label : String;
          Arithmetic : Boolean)
       is
-         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+         Given_Storage : constant Jpeglib.Streams.Byte_Array :=
            (if Arithmetic then
               [16#FF#, 16#D8#,
                16#FF#, 16#CC#,
@@ -23879,6 +24061,8 @@ package body Jpeglib_Testing.Test_Foundation is
                1, 0, 0,
                0,
                16#FF#, 16#D9#]);
+         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
          Coefficient_Source : aliased Jpeglib.Streams.Memory_Source;
          Raw_Source : aliased Jpeglib.Streams.Memory_Source;
          Image_Source : aliased Jpeglib.Streams.Memory_Source;
@@ -23922,7 +24106,7 @@ package body Jpeglib_Testing.Test_Foundation is
            (Jpeglib.Results.Succeeded (Outcome),
             Label & " raw decode failed: " & Jpeglib.Errors.Error_Code'Image (Outcome.First_Error.Code));
          Assert
-           (Jpeglib.Decoding.Header (Raw_Decoder).Mode = Jpeglib.Differential_Lossless,
+           (Jpeglib.Decoding.Header (Raw_Decoder).Mode = Jpeglib.Lossless,
             Label & " raw mode mismatch");
          Assert (Raw_Storage (Raw_Storage'First) = 128, Label & " raw sample mismatch");
 
@@ -23936,7 +24120,7 @@ package body Jpeglib_Testing.Test_Foundation is
            (Jpeglib.Results.Succeeded (Outcome),
             Label & " image decode failed: " & Jpeglib.Errors.Error_Code'Image (Outcome.First_Error.Code));
          Assert
-           (Jpeglib.Decoding.Header (Image_Decoder).Mode = Jpeglib.Differential_Lossless,
+           (Jpeglib.Decoding.Header (Image_Decoder).Mode = Jpeglib.Lossless,
             Label & " image mode mismatch");
          Assert (Image_Storage (Image_Storage'First) = 128, Label & " image sample mismatch");
       end Decodes_Lossless;
@@ -23946,7 +24130,7 @@ package body Jpeglib_Testing.Test_Foundation is
          Label : String;
          Arithmetic : Boolean)
       is
-         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+         Given_Storage : constant Jpeglib.Streams.Byte_Array :=
            (if Arithmetic then
               [16#FF#, 16#D8#,
                16#FF#, 16#CC#,
@@ -23979,6 +24163,8 @@ package body Jpeglib_Testing.Test_Foundation is
                1, 0, 0,
                0,
                16#FF#, 16#D9#]);
+         Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+           Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
          Coefficient_Source : aliased Jpeglib.Streams.Memory_Source;
          Raw_Source : aliased Jpeglib.Streams.Memory_Source;
          Image_Source : aliased Jpeglib.Streams.Memory_Source;
@@ -24036,7 +24222,7 @@ package body Jpeglib_Testing.Test_Foundation is
            (Jpeglib.Results.Succeeded (Outcome),
             Label & " image decode failed: " & Jpeglib.Errors.Error_Code'Image (Outcome.First_Error.Code));
          Assert
-           (Jpeglib.Decoding.Header (Image_Decoder).Mode = Jpeglib.Differential_Lossless,
+           (Jpeglib.Decoding.Header (Image_Decoder).Mode = Jpeglib.Lossless,
             Label & " image mode mismatch");
          Assert (Image_Storage (Image_Storage'First) = 128, Label & " image sample mismatch");
       end Decodes_Twelve_Bit_Lossless;
@@ -24098,7 +24284,7 @@ package body Jpeglib_Testing.Test_Foundation is
               (Jpeglib.Results.Succeeded (Outcome),
                Label & " raw decode failed: " & Jpeglib.Errors.Error_Code'Image (Outcome.First_Error.Code));
             Assert
-              (Jpeglib.Decoding.Header (Raw_Decoder).Mode = Jpeglib.Differential_Lossless,
+              (Jpeglib.Decoding.Header (Raw_Decoder).Mode = Jpeglib.Lossless,
                Label & " raw mode mismatch");
             Assert
               (Jpeglib.Decoding.Header (Raw_Decoder).Color_Model = Jpeglib.Unknown,
@@ -24116,7 +24302,7 @@ package body Jpeglib_Testing.Test_Foundation is
               (Jpeglib.Results.Succeeded (Outcome),
                Label & " image decode failed: " & Jpeglib.Errors.Error_Code'Image (Outcome.First_Error.Code));
             Assert
-              (Jpeglib.Decoding.Header (Image_Decoder).Mode = Jpeglib.Differential_Lossless,
+              (Jpeglib.Decoding.Header (Image_Decoder).Mode = Jpeglib.Lossless,
                Label & " image mode mismatch");
             Assert
               (Jpeglib.Decoding.Header (Image_Decoder).Color_Model = Jpeglib.Unknown,
@@ -24126,7 +24312,7 @@ package body Jpeglib_Testing.Test_Foundation is
       begin
          if Arithmetic then
             declare
-               Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+               Given_Storage : constant Jpeglib.Streams.Byte_Array :=
                  [16#FF#, 16#D8#,
                   16#FF#, 16#CC#,
                   0, 4,
@@ -24144,12 +24330,14 @@ package body Jpeglib_Testing.Test_Foundation is
                   1, 0, 0,
                   76,
                   16#FF#, 16#D9#];
+               Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+                 Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
             begin
                Check (Storage);
             end;
          else
             declare
-               Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+               Given_Storage : constant Jpeglib.Streams.Byte_Array :=
                  [16#FF#, 16#D8#,
                   16#FF#, 16#C4#,
                   0, 20, 0,
@@ -24168,6 +24356,8 @@ package body Jpeglib_Testing.Test_Foundation is
                   1, 0, 0,
                   0,
                   16#FF#, 16#D9#];
+               Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+                 Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
             begin
                Check (Storage);
             end;
@@ -24244,7 +24434,7 @@ package body Jpeglib_Testing.Test_Foundation is
               (Jpeglib.Results.Succeeded (Outcome),
                Label & " raw decode failed: " & Jpeglib.Errors.Error_Code'Image (Outcome.First_Error.Code));
             Assert
-              (Jpeglib.Decoding.Header (Raw_Decoder).Mode = Jpeglib.Differential_Lossless,
+              (Jpeglib.Decoding.Header (Raw_Decoder).Mode = Jpeglib.Lossless,
                Label & " raw mode mismatch");
             Assert
               (Jpeglib.Decoding.Header (Raw_Decoder).Color_Model =
@@ -24264,14 +24454,14 @@ package body Jpeglib_Testing.Test_Foundation is
               (Jpeglib.Results.Succeeded (Outcome),
                Label & " image decode failed: " & Jpeglib.Errors.Error_Code'Image (Outcome.First_Error.Code));
             Assert
-              (Jpeglib.Decoding.Header (Image_Decoder).Mode = Jpeglib.Differential_Lossless,
+              (Jpeglib.Decoding.Header (Image_Decoder).Mode = Jpeglib.Lossless,
                Label & " image mode mismatch");
             Assert (Image_Storage = [128, 128, 128], Label & " image sample mismatch");
          end Check;
       begin
          if Arithmetic then
             declare
-               Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+               Given_Storage : constant Jpeglib.Streams.Byte_Array :=
                  [16#FF#, 16#D8#,
                   16#FF#, 16#CC#,
                   0, 4,
@@ -24291,12 +24481,14 @@ package body Jpeglib_Testing.Test_Foundation is
                   1, 0, 0,
                   76,
                   16#FF#, 16#D9#];
+               Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+                 Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
             begin
                Check (Storage);
             end;
          else
             declare
-               Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+               Given_Storage : constant Jpeglib.Streams.Byte_Array :=
                  [16#FF#, 16#D8#,
                   16#FF#, 16#C4#,
                   0, 20, 0,
@@ -24317,6 +24509,8 @@ package body Jpeglib_Testing.Test_Foundation is
                   1, 0, 0,
                   0,
                   16#FF#, 16#D9#];
+               Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+                 Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
             begin
                Check (Storage);
             end;
@@ -24402,7 +24596,7 @@ package body Jpeglib_Testing.Test_Foundation is
               (Jpeglib.Results.Succeeded (Outcome),
                Label & " raw decode failed: " & Jpeglib.Errors.Error_Code'Image (Outcome.First_Error.Code));
             Assert
-              (Jpeglib.Decoding.Header (Raw_Decoder).Mode = Jpeglib.Differential_Lossless,
+              (Jpeglib.Decoding.Header (Raw_Decoder).Mode = Jpeglib.Lossless,
                Label & " raw mode mismatch");
             Assert
               (Jpeglib.Decoding.Header (Raw_Decoder).Color_Model =
@@ -24426,7 +24620,7 @@ package body Jpeglib_Testing.Test_Foundation is
               (Jpeglib.Results.Succeeded (Outcome),
                Label & " image decode failed: " & Jpeglib.Errors.Error_Code'Image (Outcome.First_Error.Code));
             Assert
-              (Jpeglib.Decoding.Header (Image_Decoder).Mode = Jpeglib.Differential_Lossless,
+              (Jpeglib.Decoding.Header (Image_Decoder).Mode = Jpeglib.Lossless,
                Label & " image mode mismatch");
             Assert
               (Jpeglib.Decoding.Header (Image_Decoder).Color_Model =
@@ -24440,7 +24634,7 @@ package body Jpeglib_Testing.Test_Foundation is
          if Arithmetic then
             if YCCK then
                declare
-                  Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+                  Given_Storage : constant Jpeglib.Streams.Byte_Array :=
                     [16#FF#, 16#D8#,
                      16#FF#, 16#EE#,
                      0, 14,
@@ -24465,12 +24659,14 @@ package body Jpeglib_Testing.Test_Foundation is
                      1, 0, 0,
                      76, 0,
                      16#FF#, 16#D9#];
+                  Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+                    Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
                begin
                   Check (Storage);
                end;
             else
                declare
-                  Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+                  Given_Storage : constant Jpeglib.Streams.Byte_Array :=
                     [16#FF#, 16#D8#,
                      16#FF#, 16#CC#,
                      0, 4,
@@ -24492,13 +24688,15 @@ package body Jpeglib_Testing.Test_Foundation is
                      1, 0, 0,
                      76, 0,
                      16#FF#, 16#D9#];
+                  Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+                    Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
                begin
                   Check (Storage);
                end;
             end if;
          elsif YCCK then
             declare
-               Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+               Given_Storage : constant Jpeglib.Streams.Byte_Array :=
                  [16#FF#, 16#D8#,
                   16#FF#, 16#EE#,
                   0, 14,
@@ -24524,12 +24722,14 @@ package body Jpeglib_Testing.Test_Foundation is
                   1, 0, 0,
                   0,
                   16#FF#, 16#D9#];
+               Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+                 Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
             begin
                Check (Storage);
             end;
          else
             declare
-               Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+               Given_Storage : constant Jpeglib.Streams.Byte_Array :=
                  [16#FF#, 16#D8#,
                   16#FF#, 16#C4#,
                   0, 20, 0,
@@ -24552,6 +24752,8 @@ package body Jpeglib_Testing.Test_Foundation is
                   1, 0, 0,
                   0,
                   16#FF#, 16#D9#];
+               Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+                 Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
             begin
                Check (Storage);
             end;
@@ -24561,50 +24763,50 @@ package body Jpeglib_Testing.Test_Foundation is
       Decodes_DCT
         (Jpeglib.Internal.Markers.SOF5,
          "differential sequential Huffman",
-         Jpeglib.Differential_Sequential_DCT,
+         Jpeglib.Extended_Sequential_DCT,
          Arithmetic => False,
          Progressive => False);
       Decodes_Huffman_Sequential_DCT_YCbCr
         (Jpeglib.Internal.Markers.SOF5,
          "differential sequential Huffman YCbCr",
-         Jpeglib.Differential_Sequential_DCT);
+         Jpeglib.Extended_Sequential_DCT);
       Decodes_Huffman_Sequential_DCT_RGB
         (Jpeglib.Internal.Markers.SOF5,
          "differential sequential Huffman RGB",
-         Jpeglib.Differential_Sequential_DCT);
+         Jpeglib.Extended_Sequential_DCT);
       Decodes_Huffman_Sequential_DCT_Four_Component
         (Jpeglib.Internal.Markers.SOF5,
          "differential sequential Huffman CMYK",
-         Jpeglib.Differential_Sequential_DCT,
+         Jpeglib.Extended_Sequential_DCT,
          YCCK => False);
       Decodes_Huffman_Sequential_DCT_Four_Component
         (Jpeglib.Internal.Markers.SOF5,
          "differential sequential Huffman YCCK",
-         Jpeglib.Differential_Sequential_DCT,
+         Jpeglib.Extended_Sequential_DCT,
          YCCK => True);
       Decodes_DCT
         (Jpeglib.Internal.Markers.SOF6,
          "differential progressive Huffman",
-         Jpeglib.Differential_Progressive_DCT,
+         Jpeglib.Progressive_DCT,
          Arithmetic => False,
          Progressive => True);
       Decodes_Huffman_Progressive_DCT_YCbCr
         (Jpeglib.Internal.Markers.SOF6,
          "differential progressive Huffman YCbCr",
-         Jpeglib.Differential_Progressive_DCT);
+         Jpeglib.Progressive_DCT);
       Decodes_Huffman_Progressive_DCT_RGB
         (Jpeglib.Internal.Markers.SOF6,
          "differential progressive Huffman RGB",
-         Jpeglib.Differential_Progressive_DCT);
+         Jpeglib.Progressive_DCT);
       Decodes_Huffman_Progressive_DCT_Four_Component
         (Jpeglib.Internal.Markers.SOF6,
          "differential progressive Huffman CMYK",
-         Jpeglib.Differential_Progressive_DCT,
+         Jpeglib.Progressive_DCT,
          YCCK => False);
       Decodes_Huffman_Progressive_DCT_Four_Component
         (Jpeglib.Internal.Markers.SOF6,
          "differential progressive Huffman YCCK",
-         Jpeglib.Differential_Progressive_DCT,
+         Jpeglib.Progressive_DCT,
          YCCK => True);
       Decodes_Lossless
         (Jpeglib.Internal.Markers.SOF7,
@@ -24641,50 +24843,50 @@ package body Jpeglib_Testing.Test_Foundation is
       Decodes_DCT
         (Jpeglib.Internal.Markers.SOF13,
          "differential sequential arithmetic",
-         Jpeglib.Differential_Sequential_DCT,
+         Jpeglib.Extended_Sequential_DCT,
          Arithmetic => True,
          Progressive => False);
       Decodes_Arithmetic_Sequential_DCT_YCbCr
         (Jpeglib.Internal.Markers.SOF13,
          "differential sequential arithmetic YCbCr",
-         Jpeglib.Differential_Sequential_DCT);
+         Jpeglib.Extended_Sequential_DCT);
       Decodes_Arithmetic_Sequential_DCT_RGB
         (Jpeglib.Internal.Markers.SOF13,
          "differential sequential arithmetic RGB",
-         Jpeglib.Differential_Sequential_DCT);
+         Jpeglib.Extended_Sequential_DCT);
       Decodes_Arithmetic_Sequential_DCT_Four_Component
         (Jpeglib.Internal.Markers.SOF13,
          "differential sequential arithmetic CMYK",
-         Jpeglib.Differential_Sequential_DCT,
+         Jpeglib.Extended_Sequential_DCT,
          YCCK => False);
       Decodes_Arithmetic_Sequential_DCT_Four_Component
         (Jpeglib.Internal.Markers.SOF13,
          "differential sequential arithmetic YCCK",
-         Jpeglib.Differential_Sequential_DCT,
+         Jpeglib.Extended_Sequential_DCT,
          YCCK => True);
       Decodes_DCT
         (Jpeglib.Internal.Markers.SOF14,
          "differential progressive arithmetic",
-         Jpeglib.Differential_Progressive_DCT,
+         Jpeglib.Progressive_DCT,
          Arithmetic => True,
          Progressive => True);
       Decodes_Arithmetic_Progressive_DCT_YCbCr
         (Jpeglib.Internal.Markers.SOF14,
          "differential progressive arithmetic YCbCr",
-         Jpeglib.Differential_Progressive_DCT);
+         Jpeglib.Progressive_DCT);
       Decodes_Arithmetic_Progressive_DCT_RGB
         (Jpeglib.Internal.Markers.SOF14,
          "differential progressive arithmetic RGB",
-         Jpeglib.Differential_Progressive_DCT);
+         Jpeglib.Progressive_DCT);
       Decodes_Arithmetic_Progressive_DCT_Four_Component
         (Jpeglib.Internal.Markers.SOF14,
          "differential progressive arithmetic CMYK",
-         Jpeglib.Differential_Progressive_DCT,
+         Jpeglib.Progressive_DCT,
          YCCK => False);
       Decodes_Arithmetic_Progressive_DCT_Four_Component
         (Jpeglib.Internal.Markers.SOF14,
          "differential progressive arithmetic YCCK",
-         Jpeglib.Differential_Progressive_DCT,
+         Jpeglib.Progressive_DCT,
          YCCK => True);
       Decodes_Lossless
         (Jpeglib.Internal.Markers.SOF15,
@@ -24724,7 +24926,7 @@ package body Jpeglib_Testing.Test_Foundation is
      (T : in out AUnit.Test_Cases.Test_Case'Class)
    is
       pragma Unreferenced (T);
-      Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+      Given_Storage : constant Jpeglib.Streams.Byte_Array :=
         [16#FF#, 16#D8#,
          16#FF#, 16#DE#,
          0, 4,
@@ -24738,6 +24940,8 @@ package body Jpeglib_Testing.Test_Foundation is
          1,
          1, 16#00#,
          0, 63, 0];
+      Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+        Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
       Source : aliased Jpeglib.Streams.Memory_Source;
       Decoder : Jpeglib.Decoding.Decoder;
       Header : Jpeglib.Decoding.Image_Info;
@@ -24758,7 +24962,7 @@ package body Jpeglib_Testing.Test_Foundation is
    is
       pragma Unreferenced (T);
       use type Jpeglib.Decoding.Decoder_State;
-      Coefficient_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+      Given_Coefficient_Storage : constant Jpeglib.Streams.Byte_Array :=
         [16#FF#, 16#D8#,
          16#FF#, 16#DE#,
          0, 4,
@@ -24792,7 +24996,9 @@ package body Jpeglib_Testing.Test_Foundation is
          0, 63, 0,
          16#44#,
          16#FF#, 16#D9#];
-      Image_Stream_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+      Coefficient_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+        Hierarchical_Streams.Hierarchical_From_Differential (Given_Coefficient_Storage);
+      Given_Image_Stream_Storage : constant Jpeglib.Streams.Byte_Array :=
         [16#FF#, 16#D8#,
          16#FF#, 16#DE#,
          0, 4,
@@ -24827,6 +25033,8 @@ package body Jpeglib_Testing.Test_Foundation is
          16#44#,
          16#FF#, 16#D9#];
 
+      Image_Stream_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+        Hierarchical_Streams.Hierarchical_From_Differential (Given_Image_Stream_Storage);
       Header_Source : aliased Jpeglib.Streams.Memory_Source;
       Coefficient_Source : aliased Jpeglib.Streams.Memory_Source;
       Coefficient_Header_Source : aliased Jpeglib.Streams.Memory_Source;
@@ -24998,7 +25206,7 @@ package body Jpeglib_Testing.Test_Foundation is
    is
       pragma Unreferenced (T);
       use type Jpeglib.Decoding.Decoder_State;
-      Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+      Given_Storage : constant Jpeglib.Streams.Byte_Array :=
         [16#FF#, 16#D8#,
          16#FF#, 16#DE#,
          0, 4,
@@ -25032,7 +25240,9 @@ package body Jpeglib_Testing.Test_Foundation is
          0, 63, 0,
          16#40#,
          16#FF#, 16#D9#];
-      Progressive_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+      Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+        Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
+      Given_Progressive_Storage : constant Jpeglib.Streams.Byte_Array :=
         [16#FF#, 16#D8#,
          16#FF#, 16#DE#,
          0, 4,
@@ -25077,6 +25287,8 @@ package body Jpeglib_Testing.Test_Foundation is
          16#40#,
          16#FF#, 16#D9#];
 
+      Progressive_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+        Hierarchical_Streams.Hierarchical_From_Differential (Given_Progressive_Storage);
       subtype Generated_Arithmetic_Progressive_Storage is Jpeglib.Streams.Byte_Array (1 .. 512);
 
       function Generate_Arithmetic_Progressive_Storage return Generated_Arithmetic_Progressive_Storage is
@@ -25153,9 +25365,11 @@ package body Jpeglib_Testing.Test_Foundation is
          return Storage;
       end Generate_Arithmetic_Progressive_Storage;
 
-      Arithmetic_Progressive_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+      Given_Arithmetic_Progressive_Storage : constant Jpeglib.Streams.Byte_Array :=
         Generate_Arithmetic_Progressive_Storage;
-      Raw_Image_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+      Arithmetic_Progressive_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+        Hierarchical_Streams.Hierarchical_From_Differential (Given_Arithmetic_Progressive_Storage);
+      Given_Raw_Image_Storage : constant Jpeglib.Streams.Byte_Array :=
         [16#FF#, 16#D8#,
          16#FF#, 16#DE#,
          0, 4,
@@ -25199,6 +25413,8 @@ package body Jpeglib_Testing.Test_Foundation is
          0, 63, 0,
          16#40#,
          16#FF#, 16#D9#];
+      Raw_Image_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+        Hierarchical_Streams.Hierarchical_From_Differential (Given_Raw_Image_Storage);
       Source : aliased Jpeglib.Streams.Memory_Source;
       Header_Source : aliased Jpeglib.Streams.Memory_Source;
       Raw_Source : aliased Jpeglib.Streams.Memory_Source;
@@ -25243,48 +25459,32 @@ package body Jpeglib_Testing.Test_Foundation is
       Jpeglib.Streams.Open (Source, Storage'Unchecked_Access);
       Jpeglib.Decoding.Initialize (Decoder, Source'Access);
       Outcome := Jpeglib.Decoding.Decode_Coefficients (Decoder, Blocks, Blocks_Decoded);
+      --  T.81 J.2.1: the differential frame is added to the first frame's samples, which no set of the
+      --  first frame's quantized coefficients represents; a nonzero difference is refused, not composed.
       Assert
-        (Jpeglib.Results.Succeeded (Outcome),
-         "hierarchical DCT continuation coefficient decode failed: "
+        (not Jpeglib.Results.Succeeded (Outcome)
+         and then Outcome.First_Error.Code = Jpeglib.Errors.Unsupported_Feature,
+         "hierarchical DCT continuation coefficient decode was not refused: "
          & Jpeglib.Errors.Error_Code'Image (Outcome.First_Error.Code));
       Assert
-        (Jpeglib.Decoding.State (Decoder) = Jpeglib.Decoding.Completed,
+        (Jpeglib.Decoding.State (Decoder) = Jpeglib.Decoding.Failed,
          "hierarchical DCT continuation coefficient decoder state mismatch");
-      Header := Jpeglib.Decoding.Header (Decoder);
-      Assert (Header.Hierarchical, "hierarchical DCT continuation coefficient header flag mismatch");
-      Assert (Header.Mode = Jpeglib.Baseline_DCT, "hierarchical DCT continuation reported wrong base mode");
-      Assert (Blocks_Decoded = 1, "hierarchical DCT continuation coefficient count mismatch");
-      Assert (Blocks (1) (0) = 4, "hierarchical DCT continuation DC composition mismatch");
-      for Index in Jpeglib.Coefficient_Index range 1 .. 63 loop
-         Assert (Blocks (1) (Index) = 0, "hierarchical DCT continuation AC coefficient mismatch");
-      end loop;
 
       Blocks := [others => [others => 0]];
       Blocks_Decoded := 0;
       Jpeglib.Streams.Open (Source, Progressive_Storage'Unchecked_Access);
       Jpeglib.Decoding.Initialize (Decoder, Source'Access);
       Outcome := Jpeglib.Decoding.Decode_Coefficients (Decoder, Blocks, Blocks_Decoded);
+      --  T.81 J.2.1: the differential frame is added to the first frame's samples, which no set of the
+      --  first frame's quantized coefficients represents; a nonzero difference is refused, not composed.
       Assert
-        (Jpeglib.Results.Succeeded (Outcome),
-         "hierarchical progressive DCT continuation coefficient decode failed: "
-         & Jpeglib.Errors.Error_Code'Image (Outcome.First_Error.Code)
-         & " source=" & Jpeglib.Source_Offset'Image (Outcome.First_Error.Context.Source)
-         & " marker=" & Jpeglib.Marker_Code'Image (Outcome.First_Error.Context.Marker)
-         & " detail=" & Long_Long_Integer'Image (Outcome.First_Error.Context.Detail));
+        (not Jpeglib.Results.Succeeded (Outcome)
+         and then Outcome.First_Error.Code = Jpeglib.Errors.Unsupported_Feature,
+         "hierarchical progressive DCT continuation coefficient decode was not refused: "
+         & Jpeglib.Errors.Error_Code'Image (Outcome.First_Error.Code));
       Assert
-        (Jpeglib.Decoding.State (Decoder) = Jpeglib.Decoding.Completed,
+        (Jpeglib.Decoding.State (Decoder) = Jpeglib.Decoding.Failed,
          "hierarchical progressive DCT continuation coefficient decoder state mismatch");
-      Header := Jpeglib.Decoding.Header (Decoder);
-      Assert (Header.Hierarchical, "hierarchical progressive DCT continuation coefficient header flag mismatch");
-      Assert (Header.Mode = Jpeglib.Progressive_DCT,
-              "hierarchical progressive DCT continuation reported wrong base mode");
-      Assert (Blocks_Decoded = 1, "hierarchical progressive DCT continuation coefficient count mismatch");
-      Assert (Blocks (1) (0) = 4, "hierarchical progressive DCT continuation DC composition mismatch");
-      for Index in Jpeglib.Coefficient_Index range 1 .. 63 loop
-         Assert
-           (Blocks (1) (Index) = 0,
-            "hierarchical progressive DCT continuation AC coefficient mismatch");
-      end loop;
 
       Raw_Storage := [others => 77];
       Jpeglib.Streams.Open (Raw_Source, Progressive_Storage'Unchecked_Access);
@@ -25306,7 +25506,7 @@ package body Jpeglib_Testing.Test_Foundation is
          "hierarchical progressive DCT continuation raw reported wrong base mode");
       for Sample of Raw_Storage loop
          Assert
-           (Sample = 129,
+           (Sample = 128,
             "hierarchical progressive DCT continuation raw sample mismatch");
       end loop;
 
@@ -25333,7 +25533,7 @@ package body Jpeglib_Testing.Test_Foundation is
          "hierarchical progressive DCT continuation image reported wrong base mode");
       for Sample of Image_Storage loop
          Assert
-           (Sample = 129,
+           (Sample = 128,
             "hierarchical progressive DCT continuation image sample mismatch");
       end loop;
 
@@ -25342,37 +25542,16 @@ package body Jpeglib_Testing.Test_Foundation is
       Jpeglib.Streams.Open (Source, Arithmetic_Progressive_Storage'Unchecked_Access);
       Jpeglib.Decoding.Initialize (Decoder, Source'Access);
       Outcome := Jpeglib.Decoding.Decode_Coefficients (Decoder, Blocks, Blocks_Decoded);
+      --  T.81 J.2.1: the differential frame is added to the first frame's samples, which no set of the
+      --  first frame's quantized coefficients represents; a nonzero difference is refused, not composed.
       Assert
-        (Jpeglib.Results.Succeeded (Outcome),
-         "hierarchical arithmetic progressive DCT continuation coefficient decode failed: "
-         & Jpeglib.Errors.Error_Code'Image (Outcome.First_Error.Code)
-         & " source=" & Jpeglib.Source_Offset'Image (Outcome.First_Error.Context.Source)
-         & " marker=" & Jpeglib.Marker_Code'Image (Outcome.First_Error.Context.Marker)
-         & " detail=" & Long_Long_Integer'Image (Outcome.First_Error.Context.Detail));
+        (not Jpeglib.Results.Succeeded (Outcome)
+         and then Outcome.First_Error.Code = Jpeglib.Errors.Unsupported_Feature,
+         "hierarchical arithmetic progressive DCT continuation coefficient decode was not refused: "
+         & Jpeglib.Errors.Error_Code'Image (Outcome.First_Error.Code));
       Assert
-        (Jpeglib.Decoding.State (Decoder) = Jpeglib.Decoding.Completed,
+        (Jpeglib.Decoding.State (Decoder) = Jpeglib.Decoding.Failed,
          "hierarchical arithmetic progressive DCT continuation coefficient decoder state mismatch");
-      Header := Jpeglib.Decoding.Header (Decoder);
-      Assert
-        (Header.Hierarchical,
-         "hierarchical arithmetic progressive DCT continuation coefficient header flag mismatch");
-      Assert
-        (Header.Mode = Jpeglib.Progressive_DCT,
-         "hierarchical arithmetic progressive DCT continuation reported wrong base mode");
-      Assert
-        (Header.Entropy = Jpeglib.Arithmetic,
-         "hierarchical arithmetic progressive DCT continuation entropy mismatch");
-      Assert
-        (Blocks_Decoded = 1,
-         "hierarchical arithmetic progressive DCT continuation coefficient count mismatch");
-      Assert
-        (Blocks (1) (0) = 4,
-         "hierarchical arithmetic progressive DCT continuation DC composition mismatch");
-      for Index in Jpeglib.Coefficient_Index range 1 .. 63 loop
-         Assert
-           (Blocks (1) (Index) = 0,
-            "hierarchical arithmetic progressive DCT continuation AC coefficient mismatch");
-      end loop;
 
       Raw_Storage := [others => 77];
       Jpeglib.Streams.Open (Raw_Source, Arithmetic_Progressive_Storage'Unchecked_Access);
@@ -25397,7 +25576,7 @@ package body Jpeglib_Testing.Test_Foundation is
          "hierarchical arithmetic progressive DCT continuation raw entropy mismatch");
       for Sample of Raw_Storage loop
          Assert
-           (Sample = 129,
+           (Sample = 128,
             "hierarchical arithmetic progressive DCT continuation raw sample mismatch");
       end loop;
 
@@ -25427,7 +25606,7 @@ package body Jpeglib_Testing.Test_Foundation is
          "hierarchical arithmetic progressive DCT continuation image entropy mismatch");
       for Sample of Image_Storage loop
          Assert
-           (Sample = 129,
+           (Sample = 128,
             "hierarchical arithmetic progressive DCT continuation image sample mismatch");
       end loop;
 
@@ -25445,7 +25624,7 @@ package body Jpeglib_Testing.Test_Foundation is
         (Jpeglib.Decoding.Header (Raw_Decoder).Hierarchical,
          "hierarchical DCT continuation raw header flag mismatch");
       for Sample of Raw_Storage loop
-         Assert (Sample = 129, "hierarchical DCT continuation raw sample mismatch");
+         Assert (Sample = 128, "hierarchical DCT continuation raw sample mismatch");
       end loop;
 
       Jpeglib.Streams.Open (Image_Source, Raw_Image_Storage'Unchecked_Access);
@@ -25462,7 +25641,7 @@ package body Jpeglib_Testing.Test_Foundation is
         (Jpeglib.Decoding.Header (Image_Decoder).Hierarchical,
          "hierarchical DCT continuation image header flag mismatch");
       for Sample of Image_Storage loop
-         Assert (Sample = 129, "hierarchical DCT continuation image sample mismatch");
+         Assert (Sample = 128, "hierarchical DCT continuation image sample mismatch");
       end loop;
    end Public_Decoder_Decodes_Multi_Frame_Hierarchical_DCT_Coefficients;
 
@@ -25617,7 +25796,9 @@ package body Jpeglib_Testing.Test_Foundation is
          return Storage;
       end Generate_Storage;
 
-      Storage : aliased Jpeglib.Streams.Byte_Array := Generate_Storage;
+      Given_Storage : constant Jpeglib.Streams.Byte_Array := Generate_Storage;
+      Storage : aliased Jpeglib.Streams.Byte_Array :=
+        Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
       Source : aliased Jpeglib.Streams.Memory_Source;
       Header_Source : aliased Jpeglib.Streams.Memory_Source;
       Raw_Source : aliased Jpeglib.Streams.Memory_Source;
@@ -25679,32 +25860,16 @@ package body Jpeglib_Testing.Test_Foundation is
       Jpeglib.Streams.Open (Source, Storage'Unchecked_Access);
       Jpeglib.Decoding.Initialize (Decoder, Source'Access);
       Outcome := Jpeglib.Decoding.Decode_Coefficients (Decoder, Blocks, Blocks_Decoded);
+      --  T.81 J.2.1: the differential frame is added to the first frame's samples, which no set of the
+      --  first frame's quantized coefficients represents; a nonzero difference is refused, not composed.
       Assert
-        (Jpeglib.Results.Succeeded (Outcome),
-         "multi-component hierarchical DCT coefficient decode failed: "
-         & Jpeglib.Errors.Error_Code'Image (Outcome.First_Error.Code)
-         & " source=" & Jpeglib.Source_Offset'Image (Outcome.First_Error.Context.Source)
-         & " marker=" & Jpeglib.Marker_Code'Image (Outcome.First_Error.Context.Marker)
-         & " detail=" & Long_Long_Integer'Image (Outcome.First_Error.Context.Detail));
+        (not Jpeglib.Results.Succeeded (Outcome)
+         and then Outcome.First_Error.Code = Jpeglib.Errors.Unsupported_Feature,
+         "multi-component hierarchical DCT coefficient decode was not refused: "
+         & Jpeglib.Errors.Error_Code'Image (Outcome.First_Error.Code));
       Assert
-        (Jpeglib.Decoding.State (Decoder) = Jpeglib.Decoding.Completed,
+        (Jpeglib.Decoding.State (Decoder) = Jpeglib.Decoding.Failed,
          "multi-component hierarchical DCT coefficient decoder state mismatch");
-      Header := Jpeglib.Decoding.Header (Decoder);
-      Assert (Header.Hierarchical, "multi-component hierarchical DCT coefficient header flag mismatch");
-      Assert
-        (Header.Mode = Jpeglib.Baseline_DCT,
-         "multi-component hierarchical DCT coefficient mode mismatch");
-      Assert (Blocks_Decoded = 6, "multi-component hierarchical DCT coefficient count mismatch");
-      for Block_Index in Blocks'Range loop
-         Assert
-           (Blocks (Block_Index) (0) = 4,
-            "multi-component hierarchical DCT DC composition mismatch");
-         for Index in Jpeglib.Coefficient_Index range 1 .. 63 loop
-            Assert
-              (Blocks (Block_Index) (Index) = 0,
-               "multi-component hierarchical DCT AC coefficient mismatch");
-         end loop;
-      end loop;
 
       Jpeglib.Streams.Open (Raw_Source, Storage'Unchecked_Access);
       Jpeglib.Decoding.Initialize (Raw_Decoder, Raw_Source'Access);
@@ -25720,13 +25885,13 @@ package body Jpeglib_Testing.Test_Foundation is
         (Jpeglib.Decoding.Header (Raw_Decoder).Hierarchical,
          "multi-component hierarchical DCT raw header flag mismatch");
       for Sample of Raw_1_Storage loop
-         Assert (Sample = 129, "multi-component hierarchical DCT raw component 1 sample mismatch");
+         Assert (Sample = 128, "multi-component hierarchical DCT raw component 1 sample mismatch");
       end loop;
       for Sample of Raw_2_Storage loop
-         Assert (Sample = 129, "multi-component hierarchical DCT raw component 2 sample mismatch");
+         Assert (Sample = 128, "multi-component hierarchical DCT raw component 2 sample mismatch");
       end loop;
       for Sample of Raw_3_Storage loop
-         Assert (Sample = 129, "multi-component hierarchical DCT raw component 3 sample mismatch");
+         Assert (Sample = 128, "multi-component hierarchical DCT raw component 3 sample mismatch");
       end loop;
 
       Jpeglib.Streams.Open (Image_Source, Storage'Unchecked_Access);
@@ -25747,7 +25912,7 @@ package body Jpeglib_Testing.Test_Foundation is
          "multi-component hierarchical DCT image header flag mismatch");
       for Index in Image_Storage'Range loop
          Assert
-           (Image_Storage (Index) = Flat_YCbCr_129_RGB ((Index - Image_Storage'First) mod 3),
+           (Image_Storage (Index) = 128,
             "multi-component hierarchical DCT image sample mismatch");
       end loop;
    end Public_Decoder_Decodes_Multi_Component_Hierarchical_DCT_Coefficients;
@@ -25876,7 +26041,9 @@ package body Jpeglib_Testing.Test_Foundation is
          return Storage;
       end Generate_Storage;
 
-      Storage : aliased constant Jpeglib.Streams.Byte_Array := Generate_Storage;
+      Given_Storage : constant Jpeglib.Streams.Byte_Array := Generate_Storage;
+      Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+        Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
       Source : aliased Jpeglib.Streams.Memory_Source;
       Header_Source : aliased Jpeglib.Streams.Memory_Source;
       Raw_Source : aliased Jpeglib.Streams.Memory_Source;
@@ -25940,31 +26107,16 @@ package body Jpeglib_Testing.Test_Foundation is
       Jpeglib.Streams.Open (Source, Storage'Unchecked_Access);
       Jpeglib.Decoding.Initialize (Decoder, Source'Access);
       Outcome := Jpeglib.Decoding.Decode_Coefficients (Decoder, Blocks, Blocks_Decoded);
+      --  T.81 J.2.1: the differential frame is added to the first frame's samples, which no set of the
+      --  first frame's quantized coefficients represents; a nonzero difference is refused, not composed.
       Assert
-        (Jpeglib.Results.Succeeded (Outcome),
-         "hierarchical arithmetic DCT continuation coefficient decode failed: "
+        (not Jpeglib.Results.Succeeded (Outcome)
+         and then Outcome.First_Error.Code = Jpeglib.Errors.Unsupported_Feature,
+         "hierarchical arithmetic DCT continuation coefficient decode was not refused: "
          & Jpeglib.Errors.Error_Code'Image (Outcome.First_Error.Code));
       Assert
-        (Jpeglib.Decoding.State (Decoder) = Jpeglib.Decoding.Completed,
+        (Jpeglib.Decoding.State (Decoder) = Jpeglib.Decoding.Failed,
          "hierarchical arithmetic DCT continuation coefficient decoder state mismatch");
-      Header := Jpeglib.Decoding.Header (Decoder);
-      Assert
-        (Header.Hierarchical,
-         "hierarchical arithmetic DCT continuation coefficient header flag mismatch");
-      Assert
-        (Header.Mode = Jpeglib.Extended_Sequential_DCT,
-         "hierarchical arithmetic DCT continuation reported wrong base mode");
-      Assert (Blocks_Decoded = 3, "hierarchical arithmetic DCT continuation coefficient count mismatch");
-      for Block_Index in Blocks'Range loop
-         Assert
-           (Blocks (Block_Index) (0) = 4,
-            "hierarchical arithmetic DCT continuation DC composition mismatch");
-         for Index in Jpeglib.Coefficient_Index range 1 .. 63 loop
-            Assert
-              (Blocks (Block_Index) (Index) = 0,
-               "hierarchical arithmetic DCT continuation AC coefficient mismatch");
-         end loop;
-      end loop;
 
       Jpeglib.Streams.Open (Raw_Source, Storage'Unchecked_Access);
       Jpeglib.Decoding.Initialize (Raw_Decoder, Raw_Source'Access);
@@ -25980,13 +26132,13 @@ package body Jpeglib_Testing.Test_Foundation is
         (Jpeglib.Decoding.Header (Raw_Decoder).Hierarchical,
          "hierarchical arithmetic DCT continuation raw header flag mismatch");
       for Sample of Raw_1_Storage loop
-         Assert (Sample = 129, "hierarchical arithmetic DCT continuation raw component 1 sample mismatch");
+         Assert (Sample = 128, "hierarchical arithmetic DCT continuation raw component 1 sample mismatch");
       end loop;
       for Sample of Raw_2_Storage loop
-         Assert (Sample = 129, "hierarchical arithmetic DCT continuation raw component 2 sample mismatch");
+         Assert (Sample = 128, "hierarchical arithmetic DCT continuation raw component 2 sample mismatch");
       end loop;
       for Sample of Raw_3_Storage loop
-         Assert (Sample = 129, "hierarchical arithmetic DCT continuation raw component 3 sample mismatch");
+         Assert (Sample = 128, "hierarchical arithmetic DCT continuation raw component 3 sample mismatch");
       end loop;
 
       Jpeglib.Streams.Open (Image_Source, Storage'Unchecked_Access);
@@ -26004,7 +26156,7 @@ package body Jpeglib_Testing.Test_Foundation is
          "hierarchical arithmetic DCT continuation image header flag mismatch");
       for Index in Image_Storage'Range loop
          Assert
-           (Image_Storage (Index) = Flat_YCbCr_129_RGB ((Index - Image_Storage'First) mod 3),
+           (Image_Storage (Index) = 128,
             "hierarchical arithmetic DCT continuation image sample mismatch");
       end loop;
    end Public_Decoder_Decodes_Multi_Frame_Hierarchical_Arithmetic_DCT_Coefficients;
@@ -26014,7 +26166,7 @@ package body Jpeglib_Testing.Test_Foundation is
    is
       pragma Unreferenced (T);
       use type Jpeglib.Decoding.Decoder_State;
-      Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+      Given_Storage : constant Jpeglib.Streams.Byte_Array :=
         [16#FF#, 16#D8#,
          16#FF#, 16#DE#,
          0, 4,
@@ -26041,14 +26193,21 @@ package body Jpeglib_Testing.Test_Foundation is
          0, 8,
          1,
          1, 16#00#,
-         1, 0, 0,
+         0, 0, 0,
          0,
          16#FF#, 16#D9#];
-      EXP_Continuation_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+      Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+        Hierarchical_Streams.Hierarchical_From_Differential (Given_Storage);
+      --  DHP of the 2 x 1 image, a 1 x 1 SOF3 frame, then EXP (Eh = 1, Ev = 0) and a 2 x 1 SOF7
+      --  frame. "The EXP segment shall be present if (and only if) expansion of the reference
+      --  components is required" and it "shall not be one of the ... segments preceding a scan header"
+      --  (T.81 B.3.3), so it has Eh = 1 and precedes the frame header only.
+      Given_EXP_Continuation_Storage : constant Jpeglib.Streams.Byte_Array :=
         [16#FF#, 16#D8#,
          16#FF#, 16#DE#,
-         0, 4,
-         0, 0,
+         0, 11,
+         8, 0, 1, 0, 2, 1,
+         1, 16#11#, 0,
          16#FF#, 16#C4#,
          0, 20, 0,
          1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
@@ -26065,22 +26224,21 @@ package body Jpeglib_Testing.Test_Foundation is
          0,
          16#FF#, 16#DF#,
          0, 3,
-         0,
+         16#10#,
          16#FF#, 16#C7#,
          0, 11,
-         8, 0, 1, 0, 1, 1,
+         8, 0, 1, 0, 2, 1,
          1, 16#11#, 0,
-         16#FF#, 16#DF#,
-         0, 4,
-         0, 0,
          16#FF#, 16#DA#,
          0, 8,
          1,
          1, 16#00#,
-         1, 0, 0,
+         0, 0, 0,
          0,
          16#FF#, 16#D9#];
-      TEM_Continuation_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+      EXP_Continuation_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+        Hierarchical_Streams.Hierarchical_From_Differential (Given_EXP_Continuation_Storage);
+      Given_TEM_Continuation_Storage : constant Jpeglib.Streams.Byte_Array :=
         [16#FF#, 16#D8#,
          16#FF#, 16#DE#,
          0, 4,
@@ -26109,10 +26267,12 @@ package body Jpeglib_Testing.Test_Foundation is
          0, 8,
          1,
          1, 16#00#,
-         1, 0, 0,
+         0, 0, 0,
          0,
          16#FF#, 16#D9#];
-      Nonzero_Coefficient_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+      TEM_Continuation_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+        Hierarchical_Streams.Hierarchical_From_Differential (Given_TEM_Continuation_Storage);
+      Given_Nonzero_Coefficient_Storage : constant Jpeglib.Streams.Byte_Array :=
         [16#FF#, 16#D8#,
          16#FF#, 16#DE#,
          0, 4,
@@ -26139,10 +26299,48 @@ package body Jpeglib_Testing.Test_Foundation is
          0, 8,
          1,
          1, 16#00#,
+         0, 0, 0,
+         16#C0#,
+         16#FF#, 16#D9#];
+      Nonzero_Coefficient_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+        Hierarchical_Streams.Hierarchical_From_Differential (Given_Nonzero_Coefficient_Storage);
+      Given_Nonzero_Two_Component_Raw_Storage : constant Jpeglib.Streams.Byte_Array :=
+        [16#FF#, 16#D8#,
+         16#FF#, 16#DE#,
+         0, 4,
+         0, 0,
+         16#FF#, 16#C4#,
+         0, 21, 0,
+         2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+         0, 1,
+         16#FF#, 16#C3#,
+         0, 14,
+         8, 0, 1, 0, 1, 2,
+         1, 16#11#, 0,
+         2, 16#11#, 0,
+         16#FF#, 16#DA#,
+         0, 10,
+         2,
+         1, 16#00#,
+         2, 16#00#,
          1, 0, 0,
+         0,
+         16#FF#, 16#C7#,
+         0, 14,
+         8, 0, 1, 0, 1, 2,
+         1, 16#11#, 0,
+         2, 16#11#, 0,
+         16#FF#, 16#DA#,
+         0, 10,
+         2,
+         1, 16#00#,
+         2, 16#00#,
+         0, 0, 0,
          16#C0#,
          16#FF#, 16#D9#];
       Nonzero_Two_Component_Raw_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+        Hierarchical_Streams.Hierarchical_From_Differential (Given_Nonzero_Two_Component_Raw_Storage);
+      Given_Nonzero_Three_Component_Storage : constant Jpeglib.Streams.Byte_Array :=
         [16#FF#, 16#D8#,
          16#FF#, 16#DE#,
          0, 4,
@@ -26152,31 +26350,37 @@ package body Jpeglib_Testing.Test_Foundation is
          2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
          0, 1,
          16#FF#, 16#C3#,
-         0, 14,
-         8, 0, 1, 0, 1, 2,
+         0, 17,
+         8, 0, 1, 0, 1, 3,
          1, 16#11#, 0,
          2, 16#11#, 0,
+         3, 16#11#, 0,
          16#FF#, 16#DA#,
-         0, 10,
-         2,
+         0, 12,
+         3,
          1, 16#00#,
          2, 16#00#,
+         3, 16#00#,
          1, 0, 0,
          0,
          16#FF#, 16#C7#,
-         0, 14,
-         8, 0, 1, 0, 1, 2,
+         0, 17,
+         8, 0, 1, 0, 1, 3,
          1, 16#11#, 0,
          2, 16#11#, 0,
+         3, 16#11#, 0,
          16#FF#, 16#DA#,
-         0, 10,
-         2,
+         0, 12,
+         3,
          1, 16#00#,
          2, 16#00#,
-         1, 0, 0,
+         3, 16#00#,
+         0, 0, 0,
          16#C0#,
          16#FF#, 16#D9#];
       Nonzero_Three_Component_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+        Hierarchical_Streams.Hierarchical_From_Differential (Given_Nonzero_Three_Component_Storage);
+      Given_Nonzero_Four_Component_Raw_Storage : constant Jpeglib.Streams.Byte_Array :=
         [16#FF#, 16#D8#,
          16#FF#, 16#DE#,
          0, 4,
@@ -26186,35 +26390,41 @@ package body Jpeglib_Testing.Test_Foundation is
          2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
          0, 1,
          16#FF#, 16#C3#,
-         0, 17,
-         8, 0, 1, 0, 1, 3,
-         1, 16#11#, 0,
-         2, 16#11#, 0,
-         3, 16#11#, 0,
+         0, 20,
+         8, 0, 1, 0, 1, 4,
+         Character'Pos ('C'), 16#11#, 0,
+         Character'Pos ('M'), 16#11#, 0,
+         Character'Pos ('Y'), 16#11#, 0,
+         Character'Pos ('K'), 16#11#, 0,
          16#FF#, 16#DA#,
-         0, 12,
-         3,
-         1, 16#00#,
-         2, 16#00#,
-         3, 16#00#,
+         0, 14,
+         4,
+         Character'Pos ('C'), 16#00#,
+         Character'Pos ('M'), 16#00#,
+         Character'Pos ('Y'), 16#00#,
+         Character'Pos ('K'), 16#00#,
          1, 0, 0,
          0,
          16#FF#, 16#C7#,
-         0, 17,
-         8, 0, 1, 0, 1, 3,
-         1, 16#11#, 0,
-         2, 16#11#, 0,
-         3, 16#11#, 0,
+         0, 20,
+         8, 0, 1, 0, 1, 4,
+         Character'Pos ('C'), 16#11#, 0,
+         Character'Pos ('M'), 16#11#, 0,
+         Character'Pos ('Y'), 16#11#, 0,
+         Character'Pos ('K'), 16#11#, 0,
          16#FF#, 16#DA#,
-         0, 12,
-         3,
-         1, 16#00#,
-         2, 16#00#,
-         3, 16#00#,
-         1, 0, 0,
+         0, 14,
+         4,
+         Character'Pos ('C'), 16#00#,
+         Character'Pos ('M'), 16#00#,
+         Character'Pos ('Y'), 16#00#,
+         Character'Pos ('K'), 16#00#,
+         0, 0, 0,
          16#C0#,
          16#FF#, 16#D9#];
       Nonzero_Four_Component_Raw_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+        Hierarchical_Streams.Hierarchical_From_Differential (Given_Nonzero_Four_Component_Raw_Storage);
+      Given_Sampled_Nonzero_Four_Component_Storage : constant Jpeglib.Streams.Byte_Array :=
         [16#FF#, 16#D8#,
          16#FF#, 16#DE#,
          0, 4,
@@ -26225,8 +26435,8 @@ package body Jpeglib_Testing.Test_Foundation is
          0, 1,
          16#FF#, 16#C3#,
          0, 20,
-         8, 0, 1, 0, 1, 4,
-         Character'Pos ('C'), 16#11#, 0,
+         8, 0, 1, 0, 2, 4,
+         Character'Pos ('C'), 16#21#, 0,
          Character'Pos ('M'), 16#11#, 0,
          Character'Pos ('Y'), 16#11#, 0,
          Character'Pos ('K'), 16#11#, 0,
@@ -26241,8 +26451,8 @@ package body Jpeglib_Testing.Test_Foundation is
          0,
          16#FF#, 16#C7#,
          0, 20,
-         8, 0, 1, 0, 1, 4,
-         Character'Pos ('C'), 16#11#, 0,
+         8, 0, 1, 0, 2, 4,
+         Character'Pos ('C'), 16#21#, 0,
          Character'Pos ('M'), 16#11#, 0,
          Character'Pos ('Y'), 16#11#, 0,
          Character'Pos ('K'), 16#11#, 0,
@@ -26253,10 +26463,12 @@ package body Jpeglib_Testing.Test_Foundation is
          Character'Pos ('M'), 16#00#,
          Character'Pos ('Y'), 16#00#,
          Character'Pos ('K'), 16#00#,
-         1, 0, 0,
+         0, 0, 0,
          16#C0#,
          16#FF#, 16#D9#];
       Sampled_Nonzero_Four_Component_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+        Hierarchical_Streams.Hierarchical_From_Differential (Given_Sampled_Nonzero_Four_Component_Storage);
+      Given_Sampled_Separate_Nonzero_Four_Component_Storage : constant Jpeglib.Streams.Byte_Array :=
         [16#FF#, 16#D8#,
          16#FF#, 16#DE#,
          0, 4,
@@ -26289,73 +26501,33 @@ package body Jpeglib_Testing.Test_Foundation is
          Character'Pos ('Y'), 16#11#, 0,
          Character'Pos ('K'), 16#11#, 0,
          16#FF#, 16#DA#,
-         0, 14,
-         4,
+         0, 8,
+         1,
          Character'Pos ('C'), 16#00#,
-         Character'Pos ('M'), 16#00#,
-         Character'Pos ('Y'), 16#00#,
-         Character'Pos ('K'), 16#00#,
-         1, 0, 0,
+         0, 0, 0,
          16#C0#,
+         16#FF#, 16#DA#,
+         0, 8,
+         1,
+         Character'Pos ('M'), 16#00#,
+         0, 0, 0,
+         0,
+         16#FF#, 16#DA#,
+         0, 8,
+         1,
+         Character'Pos ('Y'), 16#00#,
+         0, 0, 0,
+         0,
+         16#FF#, 16#DA#,
+         0, 8,
+         1,
+         Character'Pos ('K'), 16#00#,
+         0, 0, 0,
+         0,
          16#FF#, 16#D9#];
       Sampled_Separate_Nonzero_Four_Component_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
-        [16#FF#, 16#D8#,
-         16#FF#, 16#DE#,
-         0, 4,
-         0, 0,
-         16#FF#, 16#C4#,
-         0, 21, 0,
-         2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-         0, 1,
-         16#FF#, 16#C3#,
-         0, 20,
-         8, 0, 1, 0, 2, 4,
-         Character'Pos ('C'), 16#21#, 0,
-         Character'Pos ('M'), 16#11#, 0,
-         Character'Pos ('Y'), 16#11#, 0,
-         Character'Pos ('K'), 16#11#, 0,
-         16#FF#, 16#DA#,
-         0, 14,
-         4,
-         Character'Pos ('C'), 16#00#,
-         Character'Pos ('M'), 16#00#,
-         Character'Pos ('Y'), 16#00#,
-         Character'Pos ('K'), 16#00#,
-         1, 0, 0,
-         0,
-         16#FF#, 16#C7#,
-         0, 20,
-         8, 0, 1, 0, 2, 4,
-         Character'Pos ('C'), 16#21#, 0,
-         Character'Pos ('M'), 16#11#, 0,
-         Character'Pos ('Y'), 16#11#, 0,
-         Character'Pos ('K'), 16#11#, 0,
-         16#FF#, 16#DA#,
-         0, 8,
-         1,
-         Character'Pos ('C'), 16#00#,
-         1, 0, 0,
-         16#C0#,
-         16#FF#, 16#DA#,
-         0, 8,
-         1,
-         Character'Pos ('M'), 16#00#,
-         1, 0, 0,
-         0,
-         16#FF#, 16#DA#,
-         0, 8,
-         1,
-         Character'Pos ('Y'), 16#00#,
-         1, 0, 0,
-         0,
-         16#FF#, 16#DA#,
-         0, 8,
-         1,
-         Character'Pos ('K'), 16#00#,
-         1, 0, 0,
-         0,
-         16#FF#, 16#D9#];
-      Arithmetic_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+        Hierarchical_Streams.Hierarchical_From_Differential (Given_Sampled_Separate_Nonzero_Four_Component_Storage);
+      Given_Arithmetic_Storage : constant Jpeglib.Streams.Byte_Array :=
         [16#FF#, 16#D8#,
          16#FF#, 16#DE#,
          0, 4,
@@ -26380,8 +26552,10 @@ package body Jpeglib_Testing.Test_Foundation is
          0, 8,
          1,
          1, 16#00#,
-         1, 0, 0,
+         0, 0, 0,
          16#FF#, 16#D9#];
+      Arithmetic_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
+        Hierarchical_Streams.Hierarchical_From_Differential (Given_Arithmetic_Storage);
       subtype Generated_Hierarchical_Storage is Jpeglib.Streams.Byte_Array (1 .. 256);
 
       function Generate_Arithmetic_Nonzero_Storage return Generated_Hierarchical_Storage is
@@ -26448,7 +26622,8 @@ package body Jpeglib_Testing.Test_Foundation is
                [8, 0, 1, 0, 1, 1, 1, 16#11#, 0]),
             "arithmetic nonzero hierarchical SOF15");
          Require
-           (Jpeglib.Internal.Writers.Write_SOS_Lossless_Grayscale (Destination),
+           (Jpeglib.Internal.Writers.Write_SOS_Lossless_Grayscale
+               (Destination, Predictor => 0, Differential => True),
             "arithmetic nonzero hierarchical continuation SOS");
          Write_Arithmetic_Difference (1, "arithmetic nonzero hierarchical continuation");
 
@@ -26532,7 +26707,8 @@ package body Jpeglib_Testing.Test_Foundation is
                [8, 0, 1, 0, 1, 2, 1, 16#11#, 0, 2, 16#11#, 0]),
             "two-component arithmetic nonzero hierarchical SOF15");
          Require
-           (Jpeglib.Internal.Writers.Write_SOS_Lossless_Gray_Alpha (Destination),
+           (Jpeglib.Internal.Writers.Write_SOS_Lossless_Gray_Alpha
+               (Destination, Predictor => 0, Differential => True),
             "two-component arithmetic nonzero hierarchical continuation SOS");
          Write_Arithmetic_Differences
            ([1 => 1, 2 => 0],
@@ -26621,7 +26797,8 @@ package body Jpeglib_Testing.Test_Foundation is
                 Character'Pos ('B'), 16#11#, 0]),
             "three-component arithmetic nonzero hierarchical SOF15");
          Require
-           (Jpeglib.Internal.Writers.Write_SOS_Lossless_RGB (Destination),
+           (Jpeglib.Internal.Writers.Write_SOS_Lossless_RGB
+               (Destination, Predictor => 0, Differential => True),
             "three-component arithmetic nonzero hierarchical continuation SOS");
          Write_Arithmetic_Differences
            ([1 => 1, 2 => 0, 3 => 0],
@@ -26734,7 +26911,7 @@ package body Jpeglib_Testing.Test_Foundation is
                 Character'Pos ('M'), 16#00#,
                 Character'Pos ('Y'), 16#00#,
                 Character'Pos ('K'), 16#00#,
-                1, 0, 0]),
+                0, 0, 0]),
             "four-component arithmetic nonzero hierarchical continuation SOS");
          Write_Arithmetic_Differences
            ([1 => 1, 2 => 0, 3 => 0, 4 => 0],
@@ -26860,7 +27037,7 @@ package body Jpeglib_Testing.Test_Foundation is
 
          Require
            (Jpeglib.Internal.Writers.Write_Segment
-              (Destination, Jpeglib.Internal.Markers.SOS, [1, Character'Pos ('C'), 16#00#, 1, 0, 0]),
+              (Destination, Jpeglib.Internal.Markers.SOS, [1, Character'Pos ('C'), 16#00#, 0, 0, 0]),
             "sampled separate arithmetic hierarchical C SOS");
          Write_Arithmetic_Differences
            ([1, 1],
@@ -26869,7 +27046,7 @@ package body Jpeglib_Testing.Test_Foundation is
 
          Require
            (Jpeglib.Internal.Writers.Write_Segment
-              (Destination, Jpeglib.Internal.Markers.SOS, [1, Character'Pos ('M'), 16#00#, 1, 0, 0]),
+              (Destination, Jpeglib.Internal.Markers.SOS, [1, Character'Pos ('M'), 16#00#, 0, 0, 0]),
             "sampled separate arithmetic hierarchical M SOS");
          Write_Arithmetic_Differences
            ([1 => 2],
@@ -26878,7 +27055,7 @@ package body Jpeglib_Testing.Test_Foundation is
 
          Require
            (Jpeglib.Internal.Writers.Write_Segment
-              (Destination, Jpeglib.Internal.Markers.SOS, [1, Character'Pos ('Y'), 16#00#, 1, 0, 0]),
+              (Destination, Jpeglib.Internal.Markers.SOS, [1, Character'Pos ('Y'), 16#00#, 0, 0, 0]),
             "sampled separate arithmetic hierarchical Y SOS");
          Write_Arithmetic_Differences
            ([1 => 3],
@@ -26887,7 +27064,7 @@ package body Jpeglib_Testing.Test_Foundation is
 
          Require
            (Jpeglib.Internal.Writers.Write_Segment
-              (Destination, Jpeglib.Internal.Markers.SOS, [1, Character'Pos ('K'), 16#00#, 1, 0, 0]),
+              (Destination, Jpeglib.Internal.Markers.SOS, [1, Character'Pos ('K'), 16#00#, 0, 0, 0]),
             "sampled separate arithmetic hierarchical K SOS");
          Write_Arithmetic_Differences
            ([1 => 4],
@@ -26905,15 +27082,16 @@ package body Jpeglib_Testing.Test_Foundation is
       end Generate_Arithmetic_Sampled_Separate_Four_Component_Storage;
 
       Arithmetic_Nonzero_Storage : aliased Jpeglib.Streams.Byte_Array :=
-        Generate_Arithmetic_Nonzero_Storage;
+        Hierarchical_Streams.Hierarchical_From_Differential (Generate_Arithmetic_Nonzero_Storage);
       Arithmetic_Two_Component_Nonzero_Storage : aliased Jpeglib.Streams.Byte_Array :=
-        Generate_Arithmetic_Two_Component_Nonzero_Storage;
+        Hierarchical_Streams.Hierarchical_From_Differential (Generate_Arithmetic_Two_Component_Nonzero_Storage);
       Arithmetic_Three_Component_Nonzero_Storage : aliased Jpeglib.Streams.Byte_Array :=
-        Generate_Arithmetic_Three_Component_Nonzero_Storage;
+        Hierarchical_Streams.Hierarchical_From_Differential (Generate_Arithmetic_Three_Component_Nonzero_Storage);
       Arithmetic_Four_Component_Nonzero_Storage : aliased Jpeglib.Streams.Byte_Array :=
-        Generate_Arithmetic_Four_Component_Nonzero_Storage;
+        Hierarchical_Streams.Hierarchical_From_Differential (Generate_Arithmetic_Four_Component_Nonzero_Storage);
       Arithmetic_Sampled_Separate_Four_Component_Storage : aliased Jpeglib.Streams.Byte_Array :=
-        Generate_Arithmetic_Sampled_Separate_Four_Component_Storage;
+        Hierarchical_Streams.Hierarchical_From_Differential
+          (Generate_Arithmetic_Sampled_Separate_Four_Component_Storage);
       subtype Sampled_Separate_Hierarchical_Storage is Jpeglib.Streams.Byte_Array
         (Sampled_Separate_Nonzero_Four_Component_Storage'Range);
 
@@ -26956,7 +27134,7 @@ package body Jpeglib_Testing.Test_Foundation is
          return Data'First;
       end Next_Marker;
 
-      function Duplicate_Sampled_Continuation_Storage return Sampled_Separate_Hierarchical_Storage is
+      function Duplicate_Sampled_Continuation_Storage return Jpeglib.Streams.Byte_Array is
          Storage : Sampled_Separate_Hierarchical_Storage :=
            Sampled_Separate_Nonzero_Four_Component_Storage;
          Second_Continuation : constant Positive := One_Component_Continuation_SOS (Storage, 2);
@@ -26965,7 +27143,7 @@ package body Jpeglib_Testing.Test_Foundation is
          return Storage;
       end Duplicate_Sampled_Continuation_Storage;
 
-      function Incomplete_Sampled_Continuation_Storage return Sampled_Separate_Hierarchical_Storage is
+      function Incomplete_Sampled_Continuation_Storage return Jpeglib.Streams.Byte_Array is
          Storage : Sampled_Separate_Hierarchical_Storage :=
            Sampled_Separate_Nonzero_Four_Component_Storage;
          First_Continuation : constant Positive := One_Component_Continuation_SOS (Storage, 1);
@@ -26976,16 +27154,16 @@ package body Jpeglib_Testing.Test_Foundation is
          return Storage;
       end Incomplete_Sampled_Continuation_Storage;
 
-      function Duplicate_Arithmetic_Sampled_Continuation_Storage return Generated_Hierarchical_Storage is
-         Storage : Generated_Hierarchical_Storage := Arithmetic_Sampled_Separate_Four_Component_Storage;
+      function Duplicate_Arithmetic_Sampled_Continuation_Storage return Jpeglib.Streams.Byte_Array is
+         Storage : Jpeglib.Streams.Byte_Array := Arithmetic_Sampled_Separate_Four_Component_Storage;
          Second_Continuation : constant Positive := One_Component_Continuation_SOS (Storage, 2);
       begin
          Storage (Second_Continuation + 5) := Jpeglib.Byte (Character'Pos ('C'));
          return Storage;
       end Duplicate_Arithmetic_Sampled_Continuation_Storage;
 
-      function Incomplete_Arithmetic_Sampled_Continuation_Storage return Generated_Hierarchical_Storage is
-         Storage : Generated_Hierarchical_Storage := Arithmetic_Sampled_Separate_Four_Component_Storage;
+      function Incomplete_Arithmetic_Sampled_Continuation_Storage return Jpeglib.Streams.Byte_Array is
+         Storage : Jpeglib.Streams.Byte_Array := Arithmetic_Sampled_Separate_Four_Component_Storage;
          First_Continuation : constant Positive := One_Component_Continuation_SOS (Storage, 1);
          Marker : constant Positive := Next_Marker (Storage, First_Continuation + 10);
       begin
@@ -27279,7 +27457,9 @@ package body Jpeglib_Testing.Test_Foundation is
             Label & " continuation scan sequence was accepted");
          Assert
            (Outcome.First_Error.Code = Jpeglib.Errors.Scan_Invalid_Definition,
-            Label & " continuation scan sequence used wrong error");
+            Label & " continuation scan sequence used wrong error: "
+            & Jpeglib.Errors.Error_Code'Image (Outcome.First_Error.Code)
+            & " source=" & Jpeglib.Source_Offset'Image (Outcome.First_Error.Context.Source));
          Assert
            (Jpeglib.Decoding.State (Coefficient_Decoder) = Jpeglib.Decoding.Failed,
             Label & " continuation scan sequence did not fail decoder");
@@ -27364,11 +27544,12 @@ package body Jpeglib_Testing.Test_Foundation is
         (Blocks (1) (0) = 128,
          "header-ready multi-frame hierarchical coefficient DC mismatch");
 
-      Blocks := [others => [others => 0]];
+      --  The 2 x 1 output of the EXP-expanded frame: one sample per lossless block.
+      Two_Component_Blocks := [others => [others => 0]];
       Blocks_Decoded := 0;
       Jpeglib.Streams.Open (Coefficient_Source, EXP_Continuation_Storage'Unchecked_Access);
       Jpeglib.Decoding.Initialize (Coefficient_Decoder, Coefficient_Source'Access);
-      Outcome := Jpeglib.Decoding.Decode_Coefficients (Coefficient_Decoder, Blocks, Blocks_Decoded);
+      Outcome := Jpeglib.Decoding.Decode_Coefficients (Coefficient_Decoder, Two_Component_Blocks, Blocks_Decoded);
       Assert
         (Jpeglib.Results.Succeeded (Outcome),
          "EXP multi-frame hierarchical coefficient decode failed: "
@@ -27380,16 +27561,16 @@ package body Jpeglib_Testing.Test_Foundation is
         (Jpeglib.Decoding.Header (Coefficient_Decoder).Hierarchical,
          "EXP multi-frame hierarchical coefficient header flag mismatch");
       Assert
-        (Blocks_Decoded = 1,
+        (Blocks_Decoded = 2,
          "EXP multi-frame hierarchical coefficient block count mismatch");
       Assert
-        (Blocks (1) (0) = 128,
+        (Two_Component_Blocks (1) (0) = 128 and then Two_Component_Blocks (2) (0) = 128,
          "EXP multi-frame hierarchical coefficient DC mismatch");
 
       Check_Header_Ready_Coefficients
         (EXP_Continuation_Storage'Unchecked_Access,
          "EXP multi-frame hierarchical",
-         [1 => [0 => 128, others => 0]]);
+         [1 .. 2 => [0 => 128, others => 0]]);
 
       Blocks := [others => [others => 0]];
       Blocks_Decoded := 0;
@@ -32519,7 +32700,8 @@ package body Jpeglib_Testing.Test_Foundation is
             else Jpeglib.Huffman);
          --  The stream is hierarchical: DHP, a non-differential frame, then the differential frame.
          Expected_Mode : constant Jpeglib.Frame_Mode :=
-           (if Mode = Jpeglib.Encoding.Arithmetic_Differential_Sequential_DCT
+           (if Progressive /= Jpeglib.Encoding.No_Progressive then Jpeglib.Progressive_DCT
+            elsif Mode = Jpeglib.Encoding.Arithmetic_Differential_Sequential_DCT
             then Jpeglib.Extended_Sequential_DCT
             else Jpeglib.Baseline_DCT);
          Expected_Color : constant Jpeglib.Encoded_Color_Model :=
@@ -32546,13 +32728,6 @@ package body Jpeglib_Testing.Test_Foundation is
              Subsampling => Subsampling,
              others => <>));
          Outcome := Jpeglib.Encoding.Encode_Image (Encoder, Input);
-         if Progressive /= Jpeglib.Encoding.No_Progressive then
-            --  No differential progressive frame is written (headers_fix.differential_*).
-            Assert
-              (Outcome.First_Error.Code = Jpeglib.Errors.Unsupported_Feature,
-               Label & " differential progressive DCT encode was not refused");
-            return;
-         end if;
          Assert
            (Jpeglib.Results.Succeeded (Outcome),
             Label & " differential DCT encode failed: "
@@ -32578,7 +32753,9 @@ package body Jpeglib_Testing.Test_Foundation is
          Header := Jpeglib.Decoding.Header (Decoder);
          Assert (Header.Mode = Expected_Mode, Label & " differential DCT mode mismatch");
          Assert (Header.Hierarchical, Label & " differential DCT stream is not hierarchical");
-         Assert (not Header.Progressive, Label & " differential DCT progressive flag mismatch");
+         Assert
+           (Header.Progressive = (Progressive /= Jpeglib.Encoding.No_Progressive),
+            Label & " differential DCT progressive flag mismatch");
          Assert (Header.Entropy = Expected_Entropy, Label & " differential DCT entropy mismatch");
          Assert (Header.Color_Model = Expected_Color, Label & " differential DCT color model mismatch");
          Assert (Header.Restart = Restart, Label & " differential DCT restart mismatch");
@@ -32893,13 +33070,6 @@ package body Jpeglib_Testing.Test_Foundation is
              Subsampling => Subsampling,
              others => <>));
          Outcome := Jpeglib.Encoding.Encode_Image (Encoder, Input);
-         if Is_Differential_Mode (Mode) and then Progressive /= Jpeglib.Encoding.No_Progressive then
-            --  No differential progressive frame is written (headers_fix.differential_*).
-            Assert
-              (Outcome.First_Error.Code = Jpeglib.Errors.Unsupported_Feature,
-               Case_Label & " differential progressive DCT encode was not refused");
-            return;
-         end if;
          Assert
            (Jpeglib.Results.Succeeded (Outcome),
             Case_Label & " hierarchical DCT encode failed: "
@@ -32919,6 +33089,11 @@ package body Jpeglib_Testing.Test_Foundation is
             Assert
               (Marker_Count (Jpeglib.Internal.Markers.SOF13) = 1,
                Case_Label & " hierarchical arithmetic DCT zero-residual SOF13 continuation missing");
+         elsif Is_Differential_Mode (Mode) and then Progressive /= Jpeglib.Encoding.No_Progressive then
+            --  T.81 J.1: a differential progressive frame (SOF6, SOF14) of zero coefficients follows.
+            Assert
+              (Marker_Count (Jpeglib.Internal.Markers.SOF6) + Marker_Count (Jpeglib.Internal.Markers.SOF14) = 1,
+               Case_Label & " differential progressive zero-residual continuation missing");
          end if;
 
          Jpeglib.Streams.Open (Source, Encoded_Storage'Unchecked_Access);
@@ -38490,18 +38665,6 @@ package body Jpeglib_Testing.Test_Foundation is
              Subsampling => Subsampling,
              others => <>));
          Outcome := Jpeglib.Encoding.Encode_Image (Encoder, Input);
-         if Script in Jpeglib.Encoding.Balanced_Progressive | Jpeglib.Encoding.Fast_Preview_Progressive
-           and then Mode in Jpeglib.Encoding.Differential_Sequential_DCT
-             | Jpeglib.Encoding.Arithmetic_Differential_Sequential_DCT
-             | Jpeglib.Encoding.Hierarchical_Differential_Sequential_DCT
-             | Jpeglib.Encoding.Hierarchical_Arithmetic_Differential_Sequential_DCT
-         then
-            --  No differential progressive frame is written (headers_fix.differential_*).
-            Assert
-              (Outcome.First_Error.Code = Jpeglib.Errors.Unsupported_Feature,
-               "V1 encode matrix accepted differential progressive " & Label);
-            return;
-         end if;
          Assert
            (Jpeglib.Results.Succeeded (Outcome),
             "V1 encode matrix failed for "

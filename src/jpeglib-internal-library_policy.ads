@@ -128,8 +128,8 @@ package Jpeglib.Internal.Library_Policy is
    --  Al = 0 (Table B.3); for Progressive_DCT and Differential_Progressive_DCT, True when the scan is a DC
    --  scan (Ss = Se = 0) or a one-component AC scan (1 <= Ss <= Se <= 63, Ns = 1; G.1.1.1.1), and Ah is 0
    --  (a first scan) or Al + 1 (a refinement scan; G.1.1.1.2), and Ah and Al are at most 13 (Table B.3); for
-   --  Lossless and Differential_Lossless, True when Ss (the predictor) is in 1 .. 7, or 0 in a
-   --  Differential_Lossless frame (Table H.1: selection 0 is only for differential hierarchical coding), Se = 0,
+   --  Lossless, True when Ss (the predictor) is in 1 .. 7, and for Differential_Lossless when Ss is 0 (Table B.3
+   --  note b; J.1.3.2: "The prediction selection parameter in the scan header shall be set to zero"), Se = 0,
    --  Ah = 0 and Al (the point transform Pt, A.4) is below P, so that every sample keeps a bit; False for
    --  Unsupported_Frame.
    function Scan_Header_Is_Legal
@@ -159,7 +159,7 @@ package Jpeglib.Internal.Library_Policy is
              and then (Successive_High = 0
                        or else Natural (Successive_High) = Natural (Successive_Low) + 1),
            when Lossless | Differential_Lossless =>
-             (Spectral_Start in 1 .. 7 or else (Mode = Differential_Lossless and then Spectral_Start = 0))
+             (if Mode = Differential_Lossless then Spectral_Start = 0 else Spectral_Start in 1 .. 7)
              and then Spectral_End = 0
              and then Successive_High = 0
              and then Natural (Successive_Low) < Natural (Precision),

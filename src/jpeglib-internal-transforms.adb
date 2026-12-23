@@ -324,19 +324,18 @@ package body Jpeglib.Internal.Transforms is
       Output (At_Position (4)) := Descale (Tmp13 - Tmp0, Shift);
    end Inverse_8;
 
-   function Reconstruct_Block_Values
+   --  The inverse DCT of a block without level shift or clamping (T.81 A.3.3), as libjpeg's integer
+   --  transform computes it.
+   function Inverse_Transform
      (Block : Dequantized_Block;
-      Precision : Sample_Precision := 8) return Sample_Value_Block
+      Precision : Sample_Precision) return Work_Block
    is
       --  libjpeg keeps two extra bits of precision between the passes for
       --  8-bit samples and one for 12-bit samples.
       Pass1_Bits : constant Natural := (if Precision = 8 then 2 else 1);
-      Level_Shift : constant Wide_Coefficient := 2 ** (Natural (Precision) - 1);
-      Max_Sample : constant Wide_Coefficient := 2 ** Natural (Precision) - 1;
       Input : Work_Block;
       Work : Work_Block := [others => 0];
       Output : Work_Block := [others => 0];
-      Result : Sample_Value_Block;
       Value : Wide_Coefficient;
    begin
       for Index in Coefficient_Index loop
@@ -377,6 +376,19 @@ package body Jpeglib.Internal.Transforms is
          end;
       end loop;
 
+      return Output;
+   end Inverse_Transform;
+
+   function Reconstruct_Block_Values
+     (Block : Dequantized_Block;
+      Precision : Sample_Precision := 8) return Sample_Value_Block
+   is
+      Level_Shift : constant Wide_Coefficient := 2 ** (Natural (Precision) - 1);
+      Max_Sample : constant Wide_Coefficient := 2 ** Natural (Precision) - 1;
+      Output : constant Work_Block := Inverse_Transform (Block, Precision);
+      Result : Sample_Value_Block;
+      Value : Wide_Coefficient;
+   begin
       for Index in Coefficient_Index loop
          Value := Output (Index) + Level_Shift;
          if Value < 0 then
@@ -390,6 +402,24 @@ package body Jpeglib.Internal.Transforms is
 
       return Result;
    end Reconstruct_Block_Values;
+
+   function Reconstruct_Difference
+     (Block : Dequantized_Block;
+      Precision : Sample_Precision := 8) return Difference_Block
+   is
+      Output : constant Work_Block := Inverse_Transform (Block, Precision);
+      Result : Difference_Block;
+   begin
+      for Index in Coefficient_Index loop
+         Result (Index) := Output (Index);
+      end loop;
+      return Result;
+   end Reconstruct_Difference;
+
+   function To_Output_Byte
+     (Value : Sample_Value;
+      Precision : Sample_Precision := 8) return Byte is
+     (Scale_To_Output_Byte (Dequantized_Coefficient (Value), Precision));
 
    function Reconstruct_Block
      (Block : Dequantized_Block;

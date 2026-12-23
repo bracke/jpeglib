@@ -299,337 +299,92 @@ package body Jpeglib.Decoding is
            Decode_Options.Raw_Byte_Order);
    end Raw_Sample_At;
 
-   function Compose_Hierarchical_DCT_Continuation
+   --  Decodes a DCT frame's coefficients into Blocks, whatever its process and entropy coding.
+   function Decode_DCT_Coefficients
+     (Header : Internal.Decoder.Header_Result;
+      Input : not null access Streams.Source'Class;
+      Blocks : in out Jpeglib.Coefficients.DCT_Block_Array) return Internal.Decoder.Coefficient_Result is
+     (if Internal.Frames.Mode (Header.Frame) in Progressive_DCT | Differential_Progressive_DCT then
+        Internal.Decoder.Decode_Progressive_Coefficients (Header, Input, Blocks)
+      elsif Header.Entropy = Entropy_Mode'Val (1) then
+        Internal.Decoder.Decode_Arithmetic_Coefficients (Header, Input, Blocks)
+      else
+        Internal.Decoder.Decode_Baseline_Coefficients (Header, Input, Blocks));
+
+   --  The frames after the first of a DCT image whose first frame Base_Result decoded. For a hierarchical
+   --  image, the differential frames are decoded (T.81 Annex J); when Planes is null, they must leave the
+   --  first frame unchanged (no EXP, every coefficient zero), for callers that only use its coefficients;
+   --  otherwise Planes receives the reconstruction of the first frame from Blocks and then of every
+   --  later frame. A non-hierarchical image must end at EOI.
+   --  @param Object The decoder; its Saved_Header becomes the header after the last frame, with the first
+   --  frame and its first scan.
+   --  @param Base_Result The first frame's coefficient result, its Ending_Marker the marker after it.
+   --  @param First_Header The header the first frame was decoded from: its first scan says how its blocks
+   --  are stored.
+   --  @param Blocks The first frame's coefficients.
+   --  @param Held_Bytes The bytes the caller holds meanwhile, Blocks included.
+   --  @param Planes The reconstruction to compose, or null.
+   --  @return Success, or the failure of Decoder_Continuations.Decode_Continuation or of setting Planes.
+   function Decode_DCT_Continuation
      (Object : in out Decoder;
       Base_Result : Internal.Decoder.Coefficient_Result;
-      Blocks : in out Jpeglib.Coefficients.DCT_Block_Array) return Results.Result
+      First_Header : Internal.Decoder.Header_Result;
+      Blocks : Jpeglib.Coefficients.DCT_Block_Array;
+      Held_Bytes : Byte_Count;
+      Planes : access Reconstruction'Class) return Results.Result
    is
-      Base_Frame : constant Internal.Frames.Frame := Object.Saved_Header.Frame;
-      Continuation_Header : Internal.Decoder.Header_Result := Base_Result.Header;
-      Continuation_Result : Internal.Decoder.Coefficient_Result;
-      Required : constant Block_Count := Internal.Frames.Total_Blocks (Base_Frame);
-
-      --  The blocks the components' samples reach, without the MCU padding.
-      function Unpadded_Blocks return Block_Count is
-         Total : Block_Count := 0;
-         Item : Internal.Frames.Frame_Component;
-      begin
-         for Index in Component_Index range 1 .. Component_Index (Internal.Frames.Components (Base_Frame)) loop
-            Item := Internal.Frames.Component (Base_Frame, Index);
-            Total := Total + Block_Count (Item.Block_Columns) * Block_Count (Item.Block_Rows);
-         end loop;
-         return Total;
-      end Unpadded_Blocks;
-
-      function Continuation_Mode return Frame_Mode is
-      begin
-         if Base_Result.Ending_Marker = Internal.Markers.SOF5
-           or else Base_Result.Ending_Marker = Internal.Markers.SOF13
-         then
-            return Differential_Sequential_DCT;
-         elsif Base_Result.Ending_Marker = Internal.Markers.SOF6
-           or else Base_Result.Ending_Marker = Internal.Markers.SOF14
-         then
-            return Differential_Progressive_DCT;
-         else
-            return Unsupported_Frame;
-         end if;
-      end Continuation_Mode;
-
-      function Continuation_Entropy return Entropy_Mode is
-        (if Base_Result.Ending_Marker in Internal.Markers.SOF13 | Internal.Markers.SOF14
-         then Arithmetic
-         else Huffman);
-
-      function Frame_Matches_Base return Boolean is
-         Base_Component : Internal.Frames.Frame_Component;
-         Diff_Component : Internal.Frames.Frame_Component;
-      begin
-         if Internal.Frames.Width (Continuation_Header.Frame) /= Internal.Frames.Width (Base_Frame)
-           or else Internal.Frames.Height (Continuation_Header.Frame) /= Internal.Frames.Height (Base_Frame)
-           or else Internal.Frames.Precision (Continuation_Header.Frame) /= Internal.Frames.Precision (Base_Frame)
-           or else Internal.Frames.Components (Continuation_Header.Frame) /= Internal.Frames.Components (Base_Frame)
-         then
-            return False;
-         end if;
-
-         for Index in Component_Index range 1 .. Component_Index (Internal.Frames.Components (Base_Frame)) loop
-            Base_Component := Internal.Frames.Component (Base_Frame, Index);
-            Diff_Component := Internal.Frames.Component (Continuation_Header.Frame, Index);
-            if Diff_Component.Identifier /= Base_Component.Identifier
-              or else Diff_Component.Horizontal_Sampling /= Base_Component.Horizontal_Sampling
-              or else Diff_Component.Vertical_Sampling /= Base_Component.Vertical_Sampling
-              or else Diff_Component.Component_Width /= Base_Component.Component_Width
-              or else Diff_Component.Component_Height /= Base_Component.Component_Height
-            then
-               return False;
-            end if;
-         end loop;
-
-         return True;
-      end Frame_Matches_Base;
-
-      function Parse_Continuation_Frame return Results.Result is
-         Mode : constant Frame_Mode := Continuation_Mode;
-         Segment : Internal.Segments.Segment_Reader :=
-           Internal.Segments.Open (Object.Input, Base_Result.Ending_Marker, Base_Result.Ending_Source);
-         Outcome : Results.Result := Internal.Segments.Status (Segment);
-      begin
-         if Mode = Unsupported_Frame then
-            return
-              Results.Failure
-                (Errors.Make
-                   (Errors.Unsupported_Feature,
-                    (Source => Base_Result.Ending_Source,
-                     Marker => Base_Result.Ending_Marker,
-                     others => <>)));
-         elsif Results.Succeeded (Outcome) then
-            declare
-               Previous : constant Internal.Frames.Frame := Continuation_Header.Frame;
-            begin
-               Continuation_Header.Frame := Internal.Frames.Parse_SOF (Segment, Mode);
-               Internal.Frames.Inherit_Limits (Continuation_Header.Frame, Previous);
-            end;
-            Outcome := Internal.Frames.Status (Continuation_Header.Frame);
-         end if;
-
-         if Results.Succeeded (Outcome) and then not Frame_Matches_Base then
-            return
-              Results.Failure
-                (Errors.Make
-                   (Errors.Frame_Invalid_Definition,
-                    (Source => Base_Result.Ending_Source,
-                     Marker => Base_Result.Ending_Marker,
-                     others => <>)));
-         end if;
-
-         Continuation_Header.Entropy := Continuation_Entropy;
-         Continuation_Header.Saw_SOS := False;
-         return Outcome;
-      end Parse_Continuation_Frame;
-
-      function Read_Continuation_Scan return Results.Result is
-         Marker : Internal.Markers.Marker_Result := Internal.Markers.Read_Next (Object.Input.all);
-         DRI : Internal.Restarts.DRI_Result;
-      begin
-         loop
-            if not Results.Succeeded (Marker.Outcome) then
-               return Marker.Outcome;
-            elsif Marker.Marker = Internal.Markers.EOI then
-               return Results.Failure (Errors.Invalid_State);
-            elsif Internal.Markers.Is_Restart (Marker.Marker)
-              or else Marker.Marker = Internal.Markers.SOI
-              or else Internal.Markers.Is_Frame (Marker.Marker)
-            then
-               return
-                 Results.Failure
-                   (Errors.Make
-                      (Errors.Marker_Unexpected,
-                       (Source => Marker.Source, Marker => Marker.Marker, others => <>)));
-            elsif Marker.Marker = Internal.Markers.TEM then
-               null;
-            elsif Marker.Marker = Internal.Markers.DQT then
-               declare
-                  Segment : Internal.Segments.Segment_Reader :=
-                    Internal.Segments.Open (Object.Input, Marker.Marker, Marker.Source);
-                  Outcome : Results.Result := Internal.Segments.Status (Segment);
-               begin
-                  if Results.Succeeded (Outcome) then
-                     Outcome :=
-                       Internal.Quantization.Parse_DQT
-                         (Continuation_Header.Quantization_State, Segment);
-                  end if;
-                  if not Results.Succeeded (Outcome) then
-                     return Outcome;
-                  end if;
-               end;
-            elsif Marker.Marker = Internal.Markers.DHT then
-               declare
-                  Segment : Internal.Segments.Segment_Reader :=
-                    Internal.Segments.Open (Object.Input, Marker.Marker, Marker.Source);
-                  Outcome : Results.Result := Internal.Segments.Status (Segment);
-               begin
-                  if Results.Succeeded (Outcome) then
-                     Outcome := Internal.Huffman.Parse_DHT (Continuation_Header.Huffman_State, Segment);
-                  end if;
-                  if not Results.Succeeded (Outcome) then
-                     return Outcome;
-                  end if;
-               end;
-            elsif Marker.Marker = Internal.Markers.DAC then
-               declare
-                  Segment : Internal.Segments.Segment_Reader :=
-                    Internal.Segments.Open (Object.Input, Marker.Marker, Marker.Source);
-                  Outcome : Results.Result := Internal.Segments.Status (Segment);
-               begin
-                  if Results.Succeeded (Outcome) then
-                     Outcome :=
-                       Internal.Arithmetic.Parse_DAC
-                         (Continuation_Header.Arithmetic_State, Segment);
-                  end if;
-                  if not Results.Succeeded (Outcome) then
-                     return Outcome;
-                  end if;
-               end;
-            elsif Marker.Marker = Internal.Markers.DRI then
-               declare
-                  Segment : Internal.Segments.Segment_Reader :=
-                    Internal.Segments.Open (Object.Input, Marker.Marker, Marker.Source);
-                  Outcome : Results.Result := Internal.Segments.Status (Segment);
-               begin
-                  if Results.Succeeded (Outcome) then
-                     DRI := Internal.Restarts.Read_DRI (Segment);
-                     Outcome := DRI.Outcome;
-                     Continuation_Header.Restart := DRI.Interval;
-                  end if;
-                  if not Results.Succeeded (Outcome) then
-                     return Outcome;
-                  end if;
-               end;
-            elsif Marker.Marker = Internal.Markers.SOS then
-               declare
-                  Segment : Internal.Segments.Segment_Reader :=
-                    Internal.Segments.Open (Object.Input, Marker.Marker, Marker.Source);
-                  Outcome : Results.Result := Internal.Segments.Status (Segment);
-               begin
-                  if Results.Succeeded (Outcome) then
-                      Continuation_Header.Scan :=
-                        Internal.Scans.Parse_SOS
-                          (Continuation_Header.Frame,
-                           Segment,
-                          Progressive =>
-                            Internal.Frames.Mode (Continuation_Header.Frame)
-                              in Progressive_DCT | Differential_Progressive_DCT);
-                     Outcome := Internal.Scans.Status (Continuation_Header.Scan);
-                     if Results.Succeeded (Outcome) then
-                        Internal.Frames.Count_Scan (Continuation_Header.Frame, Outcome);
-                     end if;
-                  end if;
-                  Continuation_Header.Saw_SOS := Results.Succeeded (Outcome);
-                  return Outcome;
-               end;
-            elsif Internal.Markers.Is_Reserved (Marker.Marker) then
-               return
-                 Results.Failure
-                   (Errors.Make
-                      (Errors.Unsupported_Feature,
-                       (Source => Marker.Source, Marker => Marker.Marker, others => <>)));
-            elsif Internal.Markers.Has_Length (Marker.Marker) then
-               declare
-                  Segment : Internal.Segments.Segment_Reader :=
-                    Internal.Segments.Open (Object.Input, Marker.Marker, Marker.Source);
-                  Outcome : Results.Result := Internal.Segments.Status (Segment);
-               begin
-                  if Results.Succeeded (Outcome) then
-                     Outcome := Internal.Segments.Skip_Remaining (Segment);
-                  end if;
-                  if not Results.Succeeded (Outcome) then
-                     return Outcome;
-                  end if;
-               end;
-            else
-               return
-                 Results.Failure
-                   (Errors.Make
-                      (Errors.Marker_Unexpected,
-                       (Source => Marker.Source, Marker => Marker.Marker, others => <>)));
-            end if;
-
-            Marker := Internal.Markers.Read_Next (Object.Input.all);
-         end loop;
-      end Read_Continuation_Scan;
+      Header : Internal.Decoder.Header_Result := Base_Result.Header;
+      --  Copied before Object.Saved_Header, which First_Header may be, changes.
+      First_Scan : constant Internal.Scans.Scan := First_Header.Scan;
+      Outcome : Results.Result := Results.Success;
+      Progressive : constant Boolean :=
+        Internal.Frames.Mode (First_Header.Frame) in Progressive_DCT | Differential_Progressive_DCT;
    begin
-      if not Object.Saved_Header.Hierarchical
-        or else Base_Result.Ending_Marker not in
-          Internal.Markers.SOF5 | Internal.Markers.SOF6 |
-          Internal.Markers.SOF13 | Internal.Markers.SOF14
-      then
-         return Results.Success;
-      elsif Required = 0 or else Block_Count (Blocks'Length) < Required then
-         return
-           Results.Failure
-             (Errors.Make
-                (Errors.Output_Limit_Exceeded,
-                 (Detail => Long_Long_Integer (Required), others => <>)));
+      if Planes /= null and then Base_Result.Header.Hierarchical then
+         Outcome :=
+           Set_From_Blocks
+             (Planes.all,
+              Base_Result.Header.Frame,
+              Base_Result.Frame_Quantization_State,
+              Blocks,
+              Separate_Order => Progressive or else Internal.Scans.Components (First_Header.Scan) = 1,
+              Padded_Order => Progressive and then First_Header.Entropy = Arithmetic,
+              Available_Bytes =>
+                (if Held_Bytes > Object.Decode_Limits.Max_Allocation_Bytes then 0
+                 else Object.Decode_Limits.Max_Allocation_Bytes - Held_Bytes));
       end if;
 
-      declare
-         Continuation_Blocks_Room : Jpeglib.Internal.Block_Heap.Holder (Natural (Required));
-         Continuation_Blocks : Jpeglib.Coefficients.DCT_Block_Array renames Continuation_Blocks_Room.Data.all;
-         Outcome : Results.Result := Parse_Continuation_Frame;
-      begin
-         if Results.Succeeded (Outcome) then
-            Outcome := Read_Continuation_Scan;
-         end if;
+      if Results.Succeeded (Outcome) then
+         Outcome :=
+           Decode_Continuation
+             (Header,
+              Object.Input,
+              (Outcome => Results.Success, Source => Base_Result.Ending_Source, Marker => Base_Result.Ending_Marker),
+              Object.Decode_Limits,
+              Held_Bytes,
+              Planes);
+      end if;
 
-         if Results.Succeeded (Outcome) then
-            if Internal.Frames.Mode (Continuation_Header.Frame) in
-              Progressive_DCT | Differential_Progressive_DCT
-            then
-               Continuation_Result :=
-                 Internal.Decoder.Decode_Progressive_Coefficients
-                   (Continuation_Header, Object.Input, Continuation_Blocks);
-            elsif Continuation_Header.Entropy = Arithmetic then
-               Continuation_Result :=
-                 Internal.Decoder.Decode_Arithmetic_Coefficients
-                   (Continuation_Header, Object.Input, Continuation_Blocks);
-            else
-               Continuation_Result :=
-                 Internal.Decoder.Decode_Baseline_Coefficients
-                   (Continuation_Header, Object.Input, Continuation_Blocks);
-            end if;
-            Outcome := Continuation_Result.Outcome;
-         end if;
-
-         if not Results.Succeeded (Outcome) then
-            return Outcome;
-         elsif Continuation_Result.Blocks_Decoded /= Required
-           and then Continuation_Result.Blocks_Decoded /= Unpadded_Blocks
-         then
-            --  Every block, of the MCUs or, with a scan per component, of
-            --  the components (T.81 A.2.2), must have been decoded.
-            return Results.Failure (Errors.Invalid_State);
-         end if;
-
-         for Block_Index in 1 .. Natural (Required) loop
-            for Coefficient in Jpeglib.Coefficient_Index loop
-               declare
-                  Sum : constant Long_Long_Integer :=
-                    Long_Long_Integer (Blocks (Block_Index) (Coefficient))
-                    + Long_Long_Integer (Continuation_Blocks (Block_Index) (Coefficient));
-               begin
-                  if Sum not in
-                    Long_Long_Integer (Jpeglib.Coefficients.Quantized_Coefficient'First)
-                      .. Long_Long_Integer (Jpeglib.Coefficients.Quantized_Coefficient'Last)
-                  then
-                     return
-                       Results.Failure
-                         (Errors.Make
-                            (Errors.Coefficient_Invalid_Encoding,
-                             (Detail => Sum, others => <>)));
-                  end if;
-
-                  Blocks (Block_Index) (Coefficient) :=
-                    Jpeglib.Coefficients.Quantized_Coefficient (Integer (Sum));
-               end;
-            end loop;
-         end loop;
-
-         Object.Saved_Header := Base_Result.Header;
+      if Results.Succeeded (Outcome) then
+         Object.Saved_Header := Header;
+         Object.Saved_Header.Scan := First_Scan;
          Object.Saved_Header.Saw_SOS := False;
-         return Results.Success;
-      end;
-   end Compose_Hierarchical_DCT_Continuation;
+      end if;
+      return Outcome;
+   end Decode_DCT_Continuation;
 
-   --  The public header of Header_Result, with Coefficient_Blocks set to Coefficient_Count.
+   --  The public header of Header_Result, with Coefficient_Blocks set to Coefficient_Count. The size is
+   --  the image's: for a hierarchical image, the DHP segment's (T.81 B.3.2); the mode is the first frame's.
    function To_Image_Info
      (Header_Result : Internal.Decoder.Header_Result;
-      Coefficient_Count : Block_Count) return Image_Info is
+      Coefficient_Count : Block_Count) return Image_Info
+   is
+      Image : constant Internal.Frames.Frame := Internal.Decoder.Image_Frame (Header_Result);
    begin
       return
-        (Width => Internal.Frames.Width (Header_Result.Frame),
-         Height => Internal.Frames.Height (Header_Result.Frame),
-         Height_Defined => Internal.Frames.Height_Defined (Header_Result.Frame),
+        (Width => Internal.Frames.Width (Image),
+         Height => Internal.Frames.Height (Image),
+         Height_Defined => Internal.Frames.Height_Defined (Image),
          Precision => Internal.Frames.Precision (Header_Result.Frame),
          Mode => Internal.Frames.Mode (Header_Result.Frame),
          Entropy => Header_Result.Entropy,
@@ -676,7 +431,8 @@ package body Jpeglib.Decoding is
    end Fail_With;
 
    --  Sets Object.Header_Info from Header_Result. Coefficient_Blocks is 0 while the height is not defined,
-   --  the lossless sample count for a lossless frame and the padded block count otherwise.
+   --  the lossless sample count of the image for a lossless frame and the padded block count of the first
+   --  frame otherwise (the coefficients Decode_Coefficients gives are the first frame's).
    --  @param Object The decoder; it fails with the outcome when the sample count cannot be formed.
    --  @param Header_Result The header to describe.
    --  @return Success, or the failure of Decoding_Support.Lossless_Sample_Count.
@@ -690,7 +446,8 @@ package body Jpeglib.Decoding is
       if not Internal.Frames.Height_Defined (Header_Result.Frame) then
          Count := 0;
       elsif Internal.Frames.Mode (Header_Result.Frame) in Lossless | Differential_Lossless then
-         Lossless_Count := Internal.Decoding_Support.Lossless_Sample_Count (Header_Result.Frame);
+         Lossless_Count :=
+           Internal.Decoding_Support.Lossless_Sample_Count (Internal.Decoder.Image_Frame (Header_Result));
          if not Results.Succeeded (Lossless_Count.Outcome) then
             Fail_With (Object, Lossless_Count.Outcome.First_Error);
             return Results.Failure (Object.First_Error);
@@ -836,15 +593,18 @@ package body Jpeglib.Decoding is
       return Results.Failure (Object.First_Error);
    end Settle;
 
-   --  Decodes the coefficients of the frame into Blocks. For a lossless frame with Deliver set, the
-   --  reconstructed samples are passed to Deliver instead, and Blocks (which may then be empty) is unused.
+   --  Decodes the coefficients of the frame into Blocks. For a lossless frame with Deliver set, Deliver is
+   --  given a function reading the image's final samples instead (of the last frame for a hierarchical
+   --  image, at the image size of its DHP segment), and Blocks (which may then be empty) is unused.
    --  Charged is working memory the caller already holds for this decode; the lossless samples are counted
    --  with it against Max_Allocation_Bytes.
    function Decode_Coefficients_Work
      (Object : in out Decoder;
       Blocks : in out Jpeglib.Coefficients.DCT_Block_Array;
       Blocks_Decoded : out Block_Count;
-      Deliver : access procedure (Samples : Lossless_Sample_Array) := null;
+      Deliver : access procedure
+        (Sample : not null access function
+           (Component : Component_Index; Column : Natural; Row : Natural) return Natural) := null;
       Charged : Byte_Count := 0) return Results.Result
    is
       Result : Internal.Decoder.Coefficient_Result;
@@ -922,8 +682,10 @@ package body Jpeglib.Decoding is
          use type Internal.Bit_Streams.Entropy_Bits;
          use type Internal.Bit_Streams.Entropy_Byte_Kind;
          Header : Internal.Decoder.Header_Result renames Object.Saved_Header;
+         --  The image's samples: for a hierarchical image, of the size the DHP segment gives.
+         Image : constant Internal.Frames.Frame := Internal.Decoder.Image_Frame (Header);
          Sample_Count : constant Internal.Decoding_Support.Sample_Count_Result :=
-           Internal.Decoding_Support.Lossless_Sample_Count (Header.Frame);
+           Internal.Decoding_Support.Lossless_Sample_Count (Image);
          Required : constant Block_Count := Sample_Count.Samples;
          Component_Total : constant Component_Index := Component_Index (Internal.Frames.Components (Header.Frame));
          type Component_Decoded_Array is array (Component_Index range <>) of Boolean;
@@ -1011,6 +773,18 @@ package body Jpeglib.Decoding is
          Room : Internal.Lossless_Heap.Sample_Holder
            (Component_Total, (if Results.Succeeded (Plan.Outcome) then Plan.Largest else 0));
          Samples : Lossless_Sample_Array renames Room.Data.all;
+
+         --  The reconstruction of a hierarchical image, frame by frame (T.81 J.2.1).
+         Planes : aliased Reconstruction;
+
+         --  Working memory already held while a hierarchical image is reconstructed: the coefficient blocks,
+         --  what the caller charged, and the lossless samples above. The planes get what is left of
+         --  Max_Allocation_Bytes.
+         Held_Bytes : constant Byte_Count :=
+           Byte_Count (Blocks'Length) * 64 * 4 + Charged
+           + (if Results.Succeeded (Plan.Outcome)
+              then Byte_Count (Component_Total) * Internal.Lossless_Heap.Sample_Bytes * Byte_Count (Plan.Largest)
+              else 0);
          Component_Decoded : Component_Decoded_Array (1 .. Component_Total) := [others => False];
          Component : Internal.Frames.Frame_Component;
          Next_Block : Positive := Blocks'First;
@@ -1192,6 +966,20 @@ package body Jpeglib.Decoding is
 
          procedure Store_Blocks is
          begin
+            if Header.Hierarchical then
+               for Index in Component_Index range 1 .. Component_Total loop
+                  for Row in 0 .. Natural (Internal.Frames.Component (Image, Index).Component_Height) - 1 loop
+                     for Column in 0 .. Natural (Internal.Frames.Component (Image, Index).Component_Width) - 1 loop
+                        Blocks (Next_Block) := [others => 0];
+                        Blocks (Next_Block) (0) :=
+                          Jpeglib.Coefficients.Quantized_Coefficient (Sample (Planes, Index, Column, Row));
+                        Next_Block := Next_Block + 1;
+                     end loop;
+                  end loop;
+               end loop;
+               return;
+            end if;
+
             for Index in Component_Index range 1 .. Component_Total loop
                for Offset in Natural range 0 .. Component_Sample_Count (Index) - 1 loop
                   Blocks (Next_Block) := [others => 0];
@@ -1212,8 +1000,30 @@ package body Jpeglib.Decoding is
                return Results.Failure (Missing_DNL_Error (Ending.Marker));
             end if;
 
-            return Decode_Hierarchical_Lossless_Continuation
-              (Header, Object.Input, Ending, Room.Data);
+            if Header.Hierarchical then
+               declare
+                  Outcome : constant Results.Result :=
+                    Set_From_Lossless
+                      (Planes,
+                       Header.Frame,
+                       Samples,
+                       Available_Bytes =>
+                         (if Held_Bytes > Object.Decode_Limits.Max_Allocation_Bytes then 0
+                          else Object.Decode_Limits.Max_Allocation_Bytes - Held_Bytes));
+               begin
+                  if not Results.Succeeded (Outcome) then
+                     return Outcome;
+                  end if;
+               end;
+            end if;
+
+            return Decode_Lossless_Continuation
+              (Header,
+               Object.Input,
+               Ending,
+               Object.Decode_Limits,
+               Held_Bytes,
+               Planes'Access);
          end Check_Ending;
 
          function Parse_Following_Lossless_Scan
@@ -1687,7 +1497,15 @@ package body Jpeglib.Decoding is
          if Deliver = null then
             Store_Blocks;
          else
-            Deliver (Samples);
+            declare
+               --  The final sample of a component of the image: the reconstruction of a hierarchical image,
+               --  otherwise the decoded sample.
+               function Final_Sample (Component : Component_Index; Column : Natural; Row : Natural) return Natural is
+                 (if Header.Hierarchical then Natural (Sample (Planes, Component, Column, Row))
+                  else Stored (Component, Column, Row));
+            begin
+               Deliver (Final_Sample'Access);
+            end;
          end if;
          Object.Saved_Header.Saw_SOS := False;
          declare
@@ -1742,13 +1560,7 @@ package body Jpeglib.Decoding is
       end if;
 
       Object.Current_State := Decoding;
-      if Internal.Frames.Mode (Object.Saved_Header.Frame) in Progressive_DCT | Differential_Progressive_DCT then
-         Result := Internal.Decoder.Decode_Progressive_Coefficients (Object.Saved_Header, Object.Input, Blocks);
-      elsif Object.Saved_Header.Entropy = Entropy_Mode'Val (1) then
-         Result := Internal.Decoder.Decode_Arithmetic_Coefficients (Object.Saved_Header, Object.Input, Blocks);
-      else
-         Result := Internal.Decoder.Decode_Baseline_Coefficients (Object.Saved_Header, Object.Input, Blocks);
-      end if;
+      Result := Decode_DCT_Coefficients (Object.Saved_Header, Object.Input, Blocks);
 
       if not Results.Succeeded (Result.Outcome) then
          if not Errors.Is_Fatal (Object.First_Error) then
@@ -1756,14 +1568,17 @@ package body Jpeglib.Decoding is
          end if;
          Object.Current_State := Failed;
          return Results.Failure (Object.First_Error);
-      elsif Height_Provisionally_Defined and then Result.Ending_Marker /= Internal.Markers.DNL then
+      elsif Height_Provisionally_Defined and then not Result.DNL_Seen then
          Fail_With (Object, Missing_DNL_Error (Result.Ending_Marker));
          return Results.Failure (Object.First_Error);
       end if;
 
+      --  The quantized coefficients are those of the first frame: a hierarchical image's later frames are
+      --  composed in the sample domain (T.81 J.2.1), so they must leave it unchanged.
       declare
          Continuation_Outcome : constant Results.Result :=
-           Compose_Hierarchical_DCT_Continuation (Object, Result, Blocks);
+           Decode_DCT_Continuation
+             (Object, Result, Object.Saved_Header, Blocks, Byte_Count (Blocks'Length) * 64 * 4, null);
       begin
          if not Results.Succeeded (Continuation_Outcome) then
             Fail_With (Object, Continuation_Outcome.First_Error);
@@ -1771,8 +1586,7 @@ package body Jpeglib.Decoding is
          end if;
       end;
 
-      Object.Saved_Header := Result.Header;
-      Header_Outcome := Store_Header_Info (Object, Result.Header);
+      Header_Outcome := Store_Header_Info (Object, Object.Saved_Header);
       if not Results.Succeeded (Header_Outcome) then
          return Header_Outcome;
       end if;
@@ -1792,6 +1606,8 @@ package body Jpeglib.Decoding is
       Header_Outcome : Results.Result;
       Header : Internal.Decoder.Header_Result;
       Required_Blocks : Block_Count;
+      --  The reconstruction of a hierarchical DCT image, frame by frame (T.81 J.2.1).
+      Planes : aliased Reconstruction;
 
       function Coefficient_Bytes (Blocks : Block_Count) return Byte_Count is
         (Byte_Count (Blocks) * 64 * 4);
@@ -1990,13 +1806,14 @@ package body Jpeglib.Decoding is
            Internal.Frames.Component (Header.Frame, Component_Index_Value);
          Table : constant Internal.Quantization.Quantization_Table :=
            Internal.Quantization.Table (Header.Quantization_State, Component.Quantization_Table);
-         Dequantized : constant Internal.Transforms.Dequantized_Block :=
-           Internal.Transforms.Dequantize (Blocks (Block_Number), Table);
-         Samples : constant Internal.Transforms.Sample_Value_Block :=
-           Internal.Transforms.Reconstruct_Block_Values
-             (Dequantized, Internal.Frames.Precision (Header.Frame));
          Placement : constant Internal.Sampling.Block_Placement :=
            Internal.Sampling.Placement (Header.Frame, Component_Index_Value, MCU_C, MCU_R, H, V);
+         Samples : constant Internal.Transforms.Sample_Value_Block :=
+           (if Object.Saved_Header.Hierarchical
+            then Block_Sample_Values (Planes, Component_Index_Value, Placement)
+            else Internal.Transforms.Reconstruct_Block_Values
+                   (Internal.Transforms.Dequantize (Blocks (Block_Number), Table),
+                    Internal.Frames.Precision (Header.Frame)));
          Target : Raw_Component_View renames Components (Component_Index_Value);
       begin
          if Placement.Visible_Width > 0 and then Placement.Visible_Height > 0 then
@@ -2089,14 +1906,20 @@ package body Jpeglib.Decoding is
          Blocks_Decoded : Block_Count := 0;
          No_Blocks : Jpeglib.Coefficients.DCT_Block_Array (1 .. 0);
 
-         procedure Store_Samples (Samples : Lossless_Sample_Array) is
+         --  The image's frame: for a hierarchical image, of the size its DHP segment gives.
+         Image : constant Internal.Frames.Frame := Internal.Decoder.Image_Frame (Header);
+
+         procedure Store_Samples
+           (Sample : not null access function
+              (Component : Component_Index; Column : Natural; Row : Natural) return Natural)
+         is
          begin
             for Component_Index_Value in Component_Index range
-              1 .. Component_Index (Internal.Frames.Components (Header.Frame))
+              1 .. Component_Index (Internal.Frames.Components (Image))
             loop
                declare
                   Component : constant Internal.Frames.Frame_Component :=
-                    Internal.Frames.Component (Header.Frame, Component_Index_Value);
+                    Internal.Frames.Component (Image, Component_Index_Value);
                   Width : constant Natural := Natural (Component.Component_Width);
                   Target : Raw_Component_View renames Components (Component_Index_Value);
                begin
@@ -2106,7 +1929,7 @@ package body Jpeglib.Decoding is
                           (Target,
                            Row,
                            Column,
-                           Samples (Component_Index_Value, Samples'First (2) + Row * Width + Column));
+                           Sample (Component_Index_Value, Column, Row));
                      end loop;
                   end loop;
                end;
@@ -2154,6 +1977,10 @@ package body Jpeglib.Decoding is
          end if;
       end if;
 
+      --  The components have the size of the image, which for a hierarchical image the DHP segment gives;
+      --  the frames are decoded from Object.Saved_Header.
+      Header.Frame := Internal.Decoder.Image_Frame (Object.Saved_Header);
+
       if Internal.Frames.Mode (Header.Frame)
                 not in Baseline_DCT | Extended_Sequential_DCT | Progressive_DCT |
                        Differential_Sequential_DCT | Differential_Progressive_DCT |
@@ -2186,7 +2013,11 @@ package body Jpeglib.Decoding is
          return Results.Failure (Object.First_Error);
       end if;
 
-      Required_Blocks := Internal.Frames.Total_Blocks (Header.Frame);
+      --  Blocks for the first frame and, of a hierarchical image, for the image's size, which the
+      --  reconstruction is stored by.
+      Required_Blocks :=
+        Block_Count'Max
+          (Internal.Frames.Total_Blocks (Header.Frame), Internal.Frames.Total_Blocks (Object.Saved_Header.Frame));
       if Coefficient_Bytes (Required_Blocks) > Object.Decode_Limits.Max_Coefficient_Bytes
         or else Coefficient_Bytes (Required_Blocks) + Component_Plane_Bytes > Object.Decode_Limits.Max_Allocation_Bytes
       then
@@ -2200,13 +2031,9 @@ package body Jpeglib.Decoding is
       begin
          Object.Current_State := Decoding;
          declare
+            First_Header : constant Internal.Decoder.Header_Result := Object.Saved_Header;
             Result : constant Internal.Decoder.Coefficient_Result :=
-              (if Internal.Frames.Mode (Header.Frame) in Progressive_DCT | Differential_Progressive_DCT then
-                 Internal.Decoder.Decode_Progressive_Coefficients (Header, Object.Input, Blocks)
-               elsif Header.Entropy = Entropy_Mode'Val (1) then
-                 Internal.Decoder.Decode_Arithmetic_Coefficients (Header, Object.Input, Blocks)
-               else
-                 Internal.Decoder.Decode_Baseline_Coefficients (Header, Object.Input, Blocks));
+              Decode_DCT_Coefficients (First_Header, Object.Input, Blocks);
          begin
             if not Results.Succeeded (Result.Outcome) then
                Fail_With (Object, Result.Outcome.First_Error);
@@ -2215,7 +2042,13 @@ package body Jpeglib.Decoding is
 
             declare
                Continuation_Outcome : constant Results.Result :=
-                 Compose_Hierarchical_DCT_Continuation (Object, Result, Blocks);
+                 Decode_DCT_Continuation
+                   (Object,
+                    Result,
+                    First_Header,
+                    Blocks,
+                    Coefficient_Bytes (Required_Blocks) + Component_Plane_Bytes,
+                    Planes'Access);
             begin
                if not Results.Succeeded (Continuation_Outcome) then
                   Fail_With (Object, Continuation_Outcome.First_Error);
@@ -2223,8 +2056,7 @@ package body Jpeglib.Decoding is
                end if;
             end;
 
-            Object.Saved_Header := Result.Header;
-            Header_Outcome := Store_Header_Info (Object, Result.Header);
+            Header_Outcome := Store_Header_Info (Object, Object.Saved_Header);
             if not Results.Succeeded (Header_Outcome) then
                return Header_Outcome;
             end if;
@@ -2256,6 +2088,8 @@ package body Jpeglib.Decoding is
 
       Header_Outcome : Results.Result;
       Header : Internal.Decoder.Header_Result;
+      --  The reconstruction of a hierarchical DCT image, frame by frame (T.81 J.2.1).
+      Planes : aliased Reconstruction;
       Frame_Component : Internal.Frames.Frame_Component;
       Table : Internal.Quantization.Quantization_Table;
       Required_Blocks : Block_Count;
@@ -2515,9 +2349,37 @@ package body Jpeglib.Decoding is
          end if;
       end Write_CMYK_Pixel;
 
+      --  The 8-bit samples of a block: its inverse DCT or, for a hierarchical image, whose frames are
+      --  composed in the sample domain (T.81 J.2.1), the reconstruction's samples at its placement.
+      function Full_Samples
+        (Block : Jpeglib.Coefficients.DCT_Block;
+         Block_Table : Internal.Quantization.Quantization_Table;
+         Component : Component_Index;
+         Placement : Internal.Sampling.Block_Placement) return Internal.Transforms.Sample_Block is
+        (if Header.Hierarchical
+         then Block_Samples (Planes, Component, Placement, Internal.Frames.Precision (Header.Frame))
+         else Internal.Transforms.Reconstruct_Block
+                (Internal.Transforms.Dequantize (Block, Block_Table), Internal.Frames.Precision (Header.Frame)));
+
+      --  Full_Samples at a reduced size of Columns x Rows samples.
+      function Reduced_Samples
+        (Block : Jpeglib.Coefficients.DCT_Block;
+         Block_Table : Internal.Quantization.Quantization_Table;
+         Component : Component_Index;
+         Placement : Internal.Sampling.Block_Placement;
+         Columns : Internal.Transforms.Reduced_Side;
+         Rows : Internal.Transforms.Reduced_Side) return Internal.Transforms.Sample_Block is
+        (if Header.Hierarchical
+         then Reduced_Block_Samples
+                (Planes, Component, Placement, Columns, Rows, Internal.Frames.Precision (Header.Frame))
+         else Internal.Transforms.Reconstruct_Reduced
+                (Internal.Transforms.Dequantize_Low (Block, Block_Table, Columns, Rows),
+                 Columns,
+                 Rows,
+                 Internal.Frames.Precision (Header.Frame)));
+
       procedure Write_Grayscale_Blocks (Blocks : Jpeglib.Coefficients.DCT_Block_Array) is
          Block_Number : Positive := Blocks'First;
-         Dequantized : Internal.Transforms.Dequantized_Block;
          Samples : Internal.Transforms.Sample_Block;
          Placement : Internal.Sampling.Block_Placement;
       begin
@@ -2529,17 +2391,11 @@ package body Jpeglib.Decoding is
                    (Header.Frame, 1, MCU_C, MCU_R, Horizontal_Block => 0, Vertical_Block => 0);
 
                if Reduction_Factor > 1 then
-                  Dequantized :=
-                    Internal.Transforms.Dequantize_Low
-                      (Blocks (Block_Number), Table, 8 / Reduction_Factor, 8 / Reduction_Factor);
                   --  Only the samples wanted are worked out: the block at
                   --  its reduced size, one sample to each pixel written.
                   Samples :=
-                    Internal.Transforms.Reconstruct_Reduced
-                      (Dequantized,
-                       8 / Reduction_Factor,
-                       8 / Reduction_Factor,
-                       Internal.Frames.Precision (Header.Frame));
+                    Reduced_Samples
+                      (Blocks (Block_Number), Table, 1, Placement, 8 / Reduction_Factor, 8 / Reduction_Factor);
                   for Y in Natural range 0 .. Reduced_Dimension (Natural (Placement.Visible_Height)) - 1 loop
                      for X in Natural range 0 .. Reduced_Dimension (Natural (Placement.Visible_Width)) - 1 loop
                         Write_Gray_Pixel
@@ -2549,10 +2405,7 @@ package body Jpeglib.Decoding is
                      end loop;
                   end loop;
                else
-                  Dequantized := Internal.Transforms.Dequantize (Blocks (Block_Number), Table);
-                  Samples :=
-                    Internal.Transforms.Reconstruct_Block
-                      (Dequantized, Internal.Frames.Precision (Header.Frame));
+                  Samples := Full_Samples (Blocks (Block_Number), Table, 1, Placement);
                end if;
 
                if Reduction_Factor = 1 and then Placement.Visible_Width > 0 and then Placement.Visible_Height > 0 then
@@ -2600,7 +2453,6 @@ package body Jpeglib.Decoding is
          C1_Component : constant Internal.Frames.Frame_Component := Internal.Frames.Component (Header.Frame, 1);
          C2_Component : constant Internal.Frames.Frame_Component := Internal.Frames.Component (Header.Frame, 2);
          Component : Internal.Frames.Frame_Component;
-         Dequantized : Internal.Transforms.Dequantized_Block;
          Samples : Internal.Transforms.Sample_Block;
          Placement : Internal.Sampling.Block_Placement;
          Block_Number : Positive := Blocks'First;
@@ -2616,13 +2468,10 @@ package body Jpeglib.Decoding is
          begin
             Component := Internal.Frames.Component (Header.Frame, Component_Index_Value);
             Table := Internal.Quantization.Table (Header.Quantization_State, Component.Quantization_Table);
-            Dequantized := Internal.Transforms.Dequantize (Blocks (Block_Number), Table);
-            Samples :=
-              Internal.Transforms.Reconstruct_Block
-                (Dequantized, Internal.Frames.Precision (Header.Frame));
             Placement :=
               Internal.Sampling.Placement
                 (Header.Frame, Component_Index_Value, MCU_C, MCU_R, H, V);
+            Samples := Full_Samples (Blocks (Block_Number), Table, Component_Index_Value, Placement);
             Store_Block_In_Plane (Target, Target_Width, Placement, Samples);
             Block_Number := Block_Number + 1;
          end Store_Component_Block;
@@ -2768,7 +2617,6 @@ package body Jpeglib.Decoding is
          Width : constant Natural := Natural (Internal.Frames.Width (Header.Frame));
          Height : constant Natural := Natural (Internal.Frames.Height (Header.Frame));
          Component : Internal.Frames.Frame_Component;
-         Dequantized : Internal.Transforms.Dequantized_Block;
          Samples : Internal.Transforms.Sample_Block;
          Placement : Internal.Sampling.Block_Placement;
          Block_Number : Positive := Blocks'First;
@@ -2831,11 +2679,9 @@ package body Jpeglib.Decoding is
                     + (Natural (Placement.Row) / Down) * Reduced_Width
                     + Natural (Placement.Column) / Across;
                begin
-                  Dequantized :=
-                    Internal.Transforms.Dequantize_Low (Blocks (Block_Number), Table, 8 / Across, 8 / Down);
                   Samples :=
-                    Internal.Transforms.Reconstruct_Reduced
-                      (Dequantized, 8 / Across, 8 / Down, Internal.Frames.Precision (Header.Frame));
+                    Reduced_Samples
+                      (Blocks (Block_Number), Table, Component_Index_Value, Placement, 8 / Across, 8 / Down);
                   for Y in Natural range 0 .. Part (Natural (Placement.Visible_Height), Down) - 1 loop
                      for X in Natural range 0 .. Part (Natural (Placement.Visible_Width), Across) - 1 loop
                         Target (First + Y * Reduced_Width + X) := Samples (Coefficient_Index (Y * 8 + X));
@@ -2843,10 +2689,7 @@ package body Jpeglib.Decoding is
                   end loop;
                end;
             else
-               Dequantized := Internal.Transforms.Dequantize (Blocks (Block_Number), Table);
-               Samples :=
-                 Internal.Transforms.Reconstruct_Block
-                   (Dequantized, Internal.Frames.Precision (Header.Frame));
+               Samples := Full_Samples (Blocks (Block_Number), Table, Component_Index_Value, Placement);
                Store_Block_In_Plane (Target, Target_Width, Placement, Samples);
             end if;
             Block_Number := Block_Number + 1;
@@ -3693,6 +3536,9 @@ package body Jpeglib.Decoding is
          end if;
       end if;
 
+      --  The output has the size of the image, which for a hierarchical image the DHP segment gives; the
+      --  frames are decoded from Object.Saved_Header.
+      Header.Frame := Internal.Decoder.Image_Frame (Object.Saved_Header);
       Components := Internal.Frames.Components (Header.Frame);
       Header_Color_Model := Internal.Decoding_Support.Infer_Color_Model (Header);
       --  A model the caller names overrides the inference when it has the
@@ -3807,7 +3653,11 @@ package body Jpeglib.Decoding is
          return Results.Failure (Object.First_Error);
       end if;
 
-      Required_Blocks := Internal.Frames.Total_Blocks (Header.Frame);
+      --  Blocks for the first frame and, of a hierarchical image, for the image's size, which the
+      --  reconstruction is written by.
+      Required_Blocks :=
+        Block_Count'Max
+          (Internal.Frames.Total_Blocks (Header.Frame), Internal.Frames.Total_Blocks (Object.Saved_Header.Frame));
       if Coefficient_Bytes (Required_Blocks) > Object.Decode_Limits.Max_Coefficient_Bytes
         or else Coefficient_Bytes (Required_Blocks) + Component_Plane_Bytes > Object.Decode_Limits.Max_Allocation_Bytes
       then
@@ -3826,13 +3676,9 @@ package body Jpeglib.Decoding is
       begin
          Object.Current_State := Decoding;
          declare
+            First_Header : constant Internal.Decoder.Header_Result := Object.Saved_Header;
             Result : constant Internal.Decoder.Coefficient_Result :=
-              (if Internal.Frames.Mode (Header.Frame) in Progressive_DCT | Differential_Progressive_DCT then
-                 Internal.Decoder.Decode_Progressive_Coefficients (Header, Object.Input, Blocks)
-               elsif Header.Entropy = Entropy_Mode'Val (1) then
-                 Internal.Decoder.Decode_Arithmetic_Coefficients (Header, Object.Input, Blocks)
-               else
-                 Internal.Decoder.Decode_Baseline_Coefficients (Header, Object.Input, Blocks));
+              Decode_DCT_Coefficients (First_Header, Object.Input, Blocks);
          begin
             if not Results.Succeeded (Result.Outcome) then
                Fail_With (Object, Result.Outcome.First_Error);
@@ -3841,7 +3687,13 @@ package body Jpeglib.Decoding is
 
             declare
                Continuation_Outcome : constant Results.Result :=
-                 Compose_Hierarchical_DCT_Continuation (Object, Result, Blocks);
+                 Decode_DCT_Continuation
+                   (Object,
+                    Result,
+                    First_Header,
+                    Blocks,
+                    Coefficient_Bytes (Required_Blocks) + Component_Plane_Bytes,
+                    Planes'Access);
             begin
                if not Results.Succeeded (Continuation_Outcome) then
                   Fail_With (Object, Continuation_Outcome.First_Error);
@@ -3849,8 +3701,7 @@ package body Jpeglib.Decoding is
                end if;
             end;
 
-            Object.Saved_Header := Result.Header;
-            Header_Outcome := Store_Header_Info (Object, Result.Header);
+            Header_Outcome := Store_Header_Info (Object, Object.Saved_Header);
             if not Results.Succeeded (Header_Outcome) then
                return Header_Outcome;
             end if;
@@ -3908,7 +3759,6 @@ package body Jpeglib.Decoding is
                Width : constant Natural := Natural (Internal.Frames.Width (Header.Frame));
                Height : constant Natural := Natural (Internal.Frames.Height (Header.Frame));
                Component : Internal.Frames.Frame_Component;
-               Dequantized : Internal.Transforms.Dequantized_Block;
                Samples : Internal.Transforms.Sample_Block;
                Placement : Internal.Sampling.Block_Placement;
                Block_Number : Positive := Blocks'First;
@@ -3936,13 +3786,10 @@ package body Jpeglib.Decoding is
                begin
                   Component := Internal.Frames.Component (Header.Frame, Component_Index_Value);
                   Table := Internal.Quantization.Table (Header.Quantization_State, Component.Quantization_Table);
-                  Dequantized := Internal.Transforms.Dequantize (Blocks (Block_Number), Table);
-                  Samples :=
-                    Internal.Transforms.Reconstruct_Block
-                      (Dequantized, Internal.Frames.Precision (Header.Frame));
                   Placement :=
                     Internal.Sampling.Placement
                       (Header.Frame, Component_Index_Value, MCU_C, MCU_R, H, V);
+                  Samples := Full_Samples (Blocks (Block_Number), Table, Component_Index_Value, Placement);
                   Store_Block_In_Plane (Target, Target_Width, Placement, Samples);
                   Block_Number := Block_Number + 1;
                end Store_Component_Block;

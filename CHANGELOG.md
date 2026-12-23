@@ -2,13 +2,60 @@
 
 ## 0.1.0-dev
 
+- Hierarchical decoding (T.81 Annex J) reconstructs images in the sample
+  domain. It reads any number of differential frames, each with any number
+  of sequential, progressive or lossless scans; EXP upsampling uses the
+  J.1.1.2 filter; differences are added modulo 2^16, DCT differences without
+  level shift and with DC unpredicted, lossless differences unpredicted and
+  multiplied by 2^Pt. Separate scans and padding samples follow A.2.2 and
+  A.2.4, lossless restart intervals must be whole MCU rows, each frame uses
+  the quantization tables of its own scans, and every limit applies across
+  all frames. A differential first frame, a DHP with Tq other than 0, a
+  misplaced or repeated EXP, and a lossless scan header with the wrong Ss (0
+  in differential frames, 1 to 7 otherwise) are rejected; differential
+  lossless streams written by earlier jpeglib versions, which carried
+  predictor 1, no longer decode. The encoder writes Ss = 0 in differential
+  lossless scans and, for a differential mode with a progressive script
+  (including the Photo and Small_File presets), a zero-coefficient SOF6 or
+  SOF14 frame after the progressive one instead of failing. Coefficient
+  output of a hierarchical DCT image whose differential frames are not all
+  zero is `Unsupported_Feature`.
+- `Optimize_Huffman`, and the Photo, Graphic and Small_File presets that set
+  it, now take effect for grey+alpha and CMYK/YCCK Huffman DCT encodes,
+  sequential and progressive; it was ignored there. All components share one
+  DC and one AC table, as the frame declares, built with one DC prediction
+  per component reset at every restart, refinement scans counted and, in
+  hierarchical and differential encodes, the zero-residual frame included;
+  grey and YCbCr sequential differential encodes now count that frame too
+  (they failed with `Huffman_Invalid_Definition` on a picture with no zero
+  DC difference). The one-component progressive scan-header writers refuse
+  sequential scans (`Scan_Invalid_Definition`); arithmetic sequential
+  encoders write theirs through a new sequential writer, with unchanged
+  bytes. The progressive point-transform helpers no longer turn an
+  arithmetic failure into a coded zero.
+- Lossless decoding (T.81 Annex H) accepts every precision P = 2 .. 16 of
+  Table B.2 and point transforms up to 15 (Table B.3), including the
+  difference 32768 (SSSS = 16, no extra bits). `Sample_Precision` is now 2
+  .. 16, `Successive_Approximation_Value` 0 .. 15 (DCT scans still refuse Ah
+  or Al above 13) and `Raw_Sample_Value` 0 .. 65535; raw output uses one
+  byte per sample up to 8 bits and two above, and `Raw_Sample_At` and
+  `Try_Raw_Sample_At` reject a stored value above 2 ** P - 1. `Decode_Image`
+  rescales lossless samples to 8 bits, rounding S x 255 / (2 ** P - 1) to
+  nearest, whatever the raw precision options. Reconstructed samples are
+  held on the heap, not the stack, and `Decode_Image` and
+  `Decode_Raw_Components` no longer go through a 256-byte coefficient block
+  per sample: a 4096 x 4096 grey picture, which failed
+  `Max_Coefficient_Bytes`, decodes under the default limits in a task with a
+  1 MiB stack. The samples, with `Decode_Image`'s planes, count against
+  `Max_Allocation_Bytes` (`Output_Limit_Exceeded`). A sample count beyond
+  Natural is `Integer_Overflow` instead of an escaping Constraint_Error, and
+  a DNL-implied height beyond `Image_Height` is `Pixel_Count_Exceeded`
+  instead of `Unsupported_Feature`.
 - Encoder headers now conform to T.81. DHP carries the frame-header
   syntax (B.3.2). Differential modes produce hierarchical streams: DHP, a
   non-differential frame, then a zero-residual differential frame (Annex
-  J); a differential mode with a progressive script, including the Photo
-  and Small_File presets, is refused with `Unsupported_Feature`, and the
-  decoded header reports the first frame's mode. JFIF APP0 is written only
-  for grey and YCbCr; RGB and CMYK get an Adobe APP14 with transform 0,
+  J), and the decoded header reports the first frame's mode. JFIF APP0 is
+  written only for grey and YCbCr; RGB and CMYK get an Adobe APP14 with transform 0,
   YCCK transform 2, right after SOI, and grey+alpha no application segment.
   12-bit streams may carry 16-bit DQT tables (B.2.4.1). `Library_Policy`
   states the scan and frame rules once and the SOS and frame writers check

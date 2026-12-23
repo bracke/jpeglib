@@ -1085,7 +1085,8 @@ package body Jpeglib.Internal.Coefficients is
       Predictors : in out Predictor_Array;
       Blocks : in out Block_Array;
       Next_Block : in out Natural;
-      Cache : Boolean := True) return Boolean
+      Cache : Boolean := True;
+      Differential : Boolean := False) return Boolean
    is
       Block : Jpeglib.Coefficients.DCT_Block;
       Failure : Block_Failure;
@@ -1125,6 +1126,11 @@ package body Jpeglib.Internal.Coefficients is
          Compiled.Compiled := Cache;
       end if;
 
+      if Differential then
+         --  T.81 J.2.3.1: in a differential frame "the DC coefficient of the DCT is decoded directly -
+         --  without prediction".
+         Predictors (Scan_Component.Frame_Component) := 0;
+      end if;
       Decode_Baseline_Block_Into
         (Bits, Compiled.DC, Compiled.AC, Predictors (Scan_Component.Frame_Component), Block, Failure, Source, Detail);
       if Failure /= No_Failure then
@@ -1472,6 +1478,10 @@ package body Jpeglib.Internal.Coefficients is
                Slot.Compiled := Scan_Index <= Compiled'Last;
             end if;
 
+            if Frames.Mode (Frame) = Differential_Progressive_DCT then
+               --  T.81 J.2.3.1: the DC coefficient of a differential frame is decoded without prediction.
+               Predictors (Item.Frame_Component) := 0;
+            end if;
             Decode_DC_First_Into (Bits, Slot.DC, Predictors (Item.Frame_Component), Al, Block, Failure, Source, Detail);
          end if;
 
@@ -1746,7 +1756,8 @@ package body Jpeglib.Internal.Coefficients is
          for Row in 1 .. Natural (Frame_Component.Block_Rows) loop
             for Column in 1 .. Natural (Frame_Component.Block_Columns) loop
                if not Decode_Component_Block
-                   (Bits, Tables, Scan_Component, Compiled (1), Predictors, Blocks, Next_Block)
+                   (Bits, Tables, Scan_Component, Compiled (1), Predictors, Blocks, Next_Block,
+                    Differential => Frames.Mode (Frame) = Differential_Sequential_DCT)
                then
                   Result.Outcome := Bit_Streams.Failure (Bits);
                   return Result;
@@ -1786,7 +1797,8 @@ package body Jpeglib.Internal.Coefficients is
                              Predictors,
                              Blocks,
                              Next_Block,
-                             Cache => Scan_Index <= Compiled'Last)
+                             Cache => Scan_Index <= Compiled'Last,
+                             Differential => Frames.Mode (Frame) = Differential_Sequential_DCT)
                         then
                            Result.Outcome := Bit_Streams.Failure (Bits);
                            return Result;
@@ -1880,8 +1892,10 @@ package body Jpeglib.Internal.Coefficients is
             return Invalid (Detail => Long_Long_Integer (Next_Block));
          end if;
 
+         --  T.81 J.2.3.1: the DC coefficient of a differential frame is decoded without prediction.
          Arithmetic_Predictor :=
-           Arithmetic.DC_Difference (Predictors (Component_Item.Frame_Component));
+           (if Frames.Mode (Frame) in Differential_Sequential_DCT | Differential_Progressive_DCT then 0
+            else Arithmetic.DC_Difference (Predictors (Component_Item.Frame_Component)));
          Block :=
            Arithmetic.Decode_DC_EOB_Block
              (Decoder,
@@ -2094,7 +2108,10 @@ package body Jpeglib.Internal.Coefficients is
             return False;
          end if;
 
-         Arithmetic_Predictor := Arithmetic.DC_Difference (Predictors (Component));
+         --  T.81 J.2.3.1: the DC coefficient of a differential frame is decoded without prediction.
+         Arithmetic_Predictor :=
+           (if Frames.Mode (Frame) = Differential_Sequential_DCT then 0
+            else Arithmetic.DC_Difference (Predictors (Component)));
          Arithmetic.Decode_Sequential_Block_Into
            (Decoder,
             DC_Stats (Scan_Components (Scan_Index).DC_Table),
@@ -2312,7 +2329,10 @@ package body Jpeglib.Internal.Coefficients is
             return False;
          end if;
 
-         Arithmetic_Predictor := Arithmetic.DC_Difference (Predictors (Scan_Component.Frame_Component));
+         --  T.81 J.2.3.1: the DC coefficient of a differential frame is decoded without prediction.
+         Arithmetic_Predictor :=
+           (if Frames.Mode (Frame) = Differential_Progressive_DCT then 0
+            else Arithmetic.DC_Difference (Predictors (Scan_Component.Frame_Component)));
          Arithmetic.Decode_DC_Difference_Into
            (Decoder,
             DC_Stats (Scan_Component.DC_Table),

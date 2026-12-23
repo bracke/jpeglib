@@ -27,7 +27,8 @@ package Jpeglib.Internal.Scans is
    --  @param Frame The frame header; a failed frame makes the scan fail with the frame's status.
    --  @param Segment The SOS segment; it must be consumed exactly.
    --  @param Progressive Whether the frame is progressive (Ss, Se, Ah and Al checked as in G.1.1.1).
-   --  @param Lossless Whether the frame is lossless (Ss is the predictor 1 .. 7, Se is 0).
+   --  @param Lossless Whether the frame is lossless: Se is 0, and Ss is the predictor 1 .. 7, or 0 in a
+   --  differential lossless frame (T.81 Table B.3, note b).
    --  @return The scan; Status reports Scan_Invalid_Definition for an invalid component count, an unknown
    --  or repeated component, a table destination above 3, parameters invalid for the process or trailing
    --  bytes, or the failure of reading the segment.
