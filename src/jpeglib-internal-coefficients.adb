@@ -794,6 +794,11 @@ package body Jpeglib.Internal.Coefficients is
       Amplitude : Amplitude_Result;
       Outcome : Results.Result;
    begin
+      if Interfaces."=" (Difference, 32_768) then
+         --  T.81 H.1.2.2, Table H.2: SSSS = 16 codes 32768 alone, and "no extra bits are appended".
+         return Huffman.Encode (DC_Table, Bits, 16);
+      end if;
+
       Amplitude :=
         Amplitude_For
           (Jpeglib.Coefficients.Quantized_Coefficient (Difference));

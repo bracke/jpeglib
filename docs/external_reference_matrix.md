@@ -35,7 +35,14 @@ The current required advanced oracle is native and process-isolated:
 bounded tolerances. For CMYK/YCCK artifacts the gate also launches `ffmpeg` and
 requires matching RGB conversion bytes. For lossless Huffman grayscale/RGB
 artifacts, including restarted artifacts with emitted restart markers, the gate
-also launches `ffmpeg` and requires matching raw gray/RGB bytes. Arithmetic,
+also launches `ffmpeg` and requires matching raw gray/RGB bytes. The restarted
+lossless cases use two-dimensional predictors (4 and 5) and an interval of whole
+rows, because T.81 H.1.1 requires a lossless restart interval to be a multiple of
+the MCUs in a row and resets the prediction at every restart (H.1.2.1); the
+encoder refuses other intervals with `Restart_Invalid_State`. The test package
+`Jpeglib_Testing.Test_Lossless_Fixes` (`lossless_fix.*`) also uses `ffmpeg` as
+the raw-byte oracle for Huffman lossless restarts, predictors 5 and 6, the point
+transform and the padding samples of interleaved 4:2:0 scans. Arithmetic,
 differential, and hierarchical rows launch `ffmpeg` as a required compatibility
 boundary check, not a positive oracle.
 

@@ -15,6 +15,7 @@ with Jpeglib.Internal.Colors;
 with Jpeglib.Internal.Decoder;
 with Jpeglib.Internal.Frames;
 with Jpeglib.Internal.Huffman;
+with Jpeglib.Internal.Lossless_Coding;
 with Jpeglib.Internal.Image_Blocks;
 with Jpeglib.Internal.Markers;
 with Jpeglib.Internal.Segments;
@@ -9334,23 +9335,23 @@ package body Jpeglib_Testing.Test_Foundation is
          Restarted_Blocks_Decoded : Jpeglib.Block_Count := 0;
          Restarted_Input : constant Jpeglib.Images.Image_View :=
            (Descriptor =>
-              (Width => 2,
-               Height => 1,
+              (Width => 1,
+               Height => 2,
                Format => Jpeglib.Images.Gray_Alpha_16,
-               Stride => 4,
+               Stride => 2,
                Accessible_Bytes => 4),
             Storage => Restarted_Input_Storage'Unchecked_Access);
          Restarted_Raw : Jpeglib.Decoding.Raw_Component_View_Array (1 .. 2) :=
            [1 =>
-              (Width => 2,
-               Height => 1,
-               Stride => 2,
+              (Width => 1,
+               Height => 2,
+               Stride => 1,
                Accessible_Bytes => 2,
                Storage => Restarted_C1'Unchecked_Access),
             2 =>
-              (Width => 2,
-               Height => 1,
-               Stride => 2,
+              (Width => 1,
+               Height => 2,
+               Stride => 1,
                Accessible_Bytes => 2,
                Storage => Restarted_C2'Unchecked_Access)];
       begin
@@ -9706,8 +9707,10 @@ package body Jpeglib_Testing.Test_Foundation is
       Decodes (2, [125, 122, 119, 122, 119, 116, 119, 121, 113]);
       Decodes (3, [125, 122, 119, 122, 122, 119, 119, 124, 119]);
       Decodes (4, [125, 122, 119, 122, 116, 110, 119, 115, 106]);
-      Decodes (5, [125, 122, 119, 122, 118, 114, 119, 119, 114]);
-      Decodes (6, [125, 122, 119, 122, 118, 114, 119, 119, 111]);
+      --  Predictors 5 and 6 halve with an arithmetic right shift (T.81 Table H.1); ffmpeg decodes this
+      --  stream to the same samples.
+      Decodes (5, [125, 122, 119, 122, 117, 112, 119, 118, 112]);
+      Decodes (6, [125, 122, 119, 122, 117, 113, 119, 117, 110]);
       Decodes (7, [125, 122, 119, 122, 119, 116, 119, 121, 115]);
    end Public_Decoder_Decodes_Lossless_Raw_Component_Predictors;
 
@@ -10993,7 +10996,7 @@ package body Jpeglib_Testing.Test_Foundation is
         (Restarted_Encoder,
          Restarted_Destination'Access,
          (Mode => Jpeglib.Encoding.Arithmetic_Lossless,
-          Restart => 1,
+          Restart => 2,
           others => <>));
       Outcome := Jpeglib.Encoding.Encode_Image (Restarted_Encoder, Restarted_Input);
       Assert
@@ -11012,7 +11015,7 @@ package body Jpeglib_Testing.Test_Foundation is
         (Jpeglib.Decoding.Header (Restarted_Raw_Decoder).Entropy = Jpeglib.Arithmetic,
          "restarted arithmetic lossless raw entropy mismatch");
       Assert
-        (Jpeglib.Decoding.Header (Restarted_Raw_Decoder).Restart = 1,
+        (Jpeglib.Decoding.Header (Restarted_Raw_Decoder).Restart = 2,
          "restarted arithmetic lossless raw restart mismatch");
       Assert
         (Restarted_Raw_Storage = Restarted_Input_Storage,
@@ -11035,7 +11038,7 @@ package body Jpeglib_Testing.Test_Foundation is
         (Restarted_Blocks_Decoded = 4,
          "restarted arithmetic lossless coefficient count mismatch");
       Assert
-        (Jpeglib.Decoding.Header (Restarted_Coefficient_Decoder).Restart = 1,
+        (Jpeglib.Decoding.Header (Restarted_Coefficient_Decoder).Restart = 2,
          "restarted arithmetic lossless coefficient restart mismatch");
       for Block of Restarted_Blocks loop
          Assert (Block (0) = 128, "restarted arithmetic lossless coefficient sample mismatch");
@@ -11653,23 +11656,23 @@ package body Jpeglib_Testing.Test_Foundation is
          Restarted_Blocks_Decoded : Jpeglib.Block_Count := 0;
          Restarted_Input : constant Jpeglib.Images.Image_View :=
            (Descriptor =>
-              (Width => 2,
-               Height => 1,
+              (Width => 1,
+               Height => 2,
                Format => Jpeglib.Images.Gray_Alpha_16,
-               Stride => 4,
+               Stride => 2,
                Accessible_Bytes => 4),
             Storage => Restarted_Input_Storage'Unchecked_Access);
          Restarted_Raw : Jpeglib.Decoding.Raw_Component_View_Array (1 .. 2) :=
            [1 =>
-              (Width => 2,
-               Height => 1,
-               Stride => 2,
+              (Width => 1,
+               Height => 2,
+               Stride => 1,
                Accessible_Bytes => 2,
                Storage => Restarted_C1'Unchecked_Access),
             2 =>
-              (Width => 2,
-               Height => 1,
-               Stride => 2,
+              (Width => 1,
+               Height => 2,
+               Stride => 1,
                Accessible_Bytes => 2,
                Storage => Restarted_C2'Unchecked_Access)];
       begin
@@ -12355,7 +12358,7 @@ package body Jpeglib_Testing.Test_Foundation is
          Character'Pos ('Y'), 16#00#,
          Character'Pos ('K'), 16#00#,
          1, 0, 0,
-         16#76#, 0,
+         16#86#, 0,
          16#FF#, 16#D9#];
       Separate_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
         [16#FF#, 16#D8#,
@@ -12695,7 +12698,7 @@ package body Jpeglib_Testing.Test_Foundation is
             Character'Pos ('Y'), 16#00#,
             Character'Pos ('K'), 16#00#,
             1, 0, 0,
-            16#76#, 0,
+            16#86#, 0,
             16#FF#, 16#D9#];
          Twelve_Bit_Source : aliased Jpeglib.Streams.Memory_Source;
          Twelve_Bit_Coefficient_Source : aliased Jpeglib.Streams.Memory_Source;
@@ -12795,7 +12798,7 @@ package body Jpeglib_Testing.Test_Foundation is
          Character'Pos ('Y'), 16#00#,
          Character'Pos ('K'), 16#00#,
          1, 0, 0,
-         16#76#, 0,
+         16#86#, 0,
          16#FF#, 16#D9#];
       Separate_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
         [16#FF#, 16#D8#,
@@ -13337,7 +13340,7 @@ package body Jpeglib_Testing.Test_Foundation is
             Character'Pos ('Y'), 16#00#,
             Character'Pos ('K'), 16#00#,
             1, 0, 0,
-            16#76#, 0,
+            16#86#, 0,
             16#FF#, 16#D9#];
          Twelve_Bit_Source : aliased Jpeglib.Streams.Memory_Source;
          Twelve_Bit_Coefficient_Source : aliased Jpeglib.Streams.Memory_Source;
@@ -14932,10 +14935,12 @@ package body Jpeglib_Testing.Test_Foundation is
    begin
       Decodes (1, [125, 122, 119, 122, 119, 116, 119, 121, 118]);
       Decodes (2, [125, 122, 119, 122, 119, 116, 119, 121, 113]);
+      --  Predictors 5 and 6 halve with an arithmetic right shift (T.81 Table H.1); ffmpeg decodes this
+      --  stream to the same samples.
       Decodes (3, [125, 122, 119, 122, 122, 119, 119, 124, 119]);
       Decodes (4, [125, 122, 119, 122, 116, 110, 119, 115, 106]);
-      Decodes (5, [125, 122, 119, 122, 118, 114, 119, 119, 114]);
-      Decodes (6, [125, 122, 119, 122, 118, 114, 119, 119, 111]);
+      Decodes (5, [125, 122, 119, 122, 117, 112, 119, 118, 112]);
+      Decodes (6, [125, 122, 119, 122, 117, 113, 119, 117, 110]);
       Decodes (7, [125, 122, 119, 122, 119, 116, 119, 121, 115]);
    end Public_Decoder_Decodes_Lossless_Grayscale_Predictors;
 
@@ -16022,7 +16027,7 @@ package body Jpeglib_Testing.Test_Foundation is
          Character'Pos ('Y'), 16#00#,
          Character'Pos ('K'), 16#00#,
          1, 0, 0,
-         16#76#, 0,
+         16#86#, 0,
          16#FF#, 16#D9#];
       Separate_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
         [16#FF#, 16#D8#,
@@ -16128,7 +16133,7 @@ package body Jpeglib_Testing.Test_Foundation is
             Character'Pos ('Y'), 16#00#,
             Character'Pos ('K'), 16#00#,
             1, 0, 0,
-            16#76#, 0,
+            16#86#, 0,
             16#FF#, 16#D9#];
          Twelve_Bit_Source : aliased Jpeglib.Streams.Memory_Source;
          Twelve_Bit_Decoder : Jpeglib.Decoding.Decoder;
@@ -16191,7 +16196,7 @@ package body Jpeglib_Testing.Test_Foundation is
          Character'Pos ('Y'), 16#00#,
          Character'Pos ('K'), 16#00#,
          1, 0, 0,
-         16#76#, 0,
+         16#86#, 0,
          16#FF#, 16#D9#];
       Separate_Storage : aliased constant Jpeglib.Streams.Byte_Array :=
         [16#FF#, 16#D8#,
@@ -16307,7 +16312,7 @@ package body Jpeglib_Testing.Test_Foundation is
             Character'Pos ('Y'), 16#00#,
             Character'Pos ('K'), 16#00#,
             1, 0, 0,
-            16#76#, 0,
+            16#86#, 0,
             16#FF#, 16#D9#];
          Twelve_Bit_Source : aliased Jpeglib.Streams.Memory_Source;
          Twelve_Bit_Decoder : Jpeglib.Decoding.Decoder;
@@ -17543,7 +17548,7 @@ package body Jpeglib_Testing.Test_Foundation is
             Character'Pos ('Y'), 16#00#,
             Character'Pos ('K'), 16#00#,
             1, 0, 0,
-            16#76#, 0,
+            16#86#, 0,
             16#FF#, 16#D9#];
 
          procedure Decodes_Reduced_Arithmetic_Lossless
@@ -26455,10 +26460,6 @@ package body Jpeglib_Testing.Test_Foundation is
          Destination : aliased Jpeglib.Streams.Fixed_Buffer_Destination;
          Outcome : Jpeglib.Results.Result;
 
-         type DC_Bin_Set_Array is array (Jpeglib.Component_Index range 1 .. 2) of
-           Jpeglib.Internal.Arithmetic.Probability_Bin_Array (0 .. 63);
-         type Context_Array is array (Jpeglib.Component_Index range 1 .. 2) of
-           Jpeglib.Internal.Arithmetic.DC_Context_Index;
          type Difference_Array is array (Jpeglib.Component_Index range 1 .. 2) of
            Jpeglib.Internal.Arithmetic.DC_Difference;
 
@@ -26474,18 +26475,14 @@ package body Jpeglib_Testing.Test_Foundation is
             Label : String)
          is
             Encoder : Jpeglib.Internal.Arithmetic.Encoder (Destination'Access);
-            Bins : DC_Bin_Set_Array :=
-              [others => [others => Jpeglib.Internal.Arithmetic.Initial_Probability_Bin]];
-            Contexts : Context_Array := [others => 0];
+            --  One statistics area, of table 0, shared by the components (T.81 B.2.3); every image is one
+            --  sample, so Da and Db are 0.
+            Bins : Jpeglib.Internal.Lossless_Coding.Bin_Array := Jpeglib.Internal.Lossless_Coding.Initial_Bins;
          begin
             for Component in Jpeglib.Component_Index range 1 .. 2 loop
                Outcome :=
-                 Jpeglib.Internal.Arithmetic.Encode_DC_Difference
-                   (Encoder,
-                    Bins (Component),
-                    Contexts (Component),
-                    Conditioning => 16#A5#,
-                    Difference => Differences (Component));
+                 Jpeglib.Internal.Lossless_Coding.Encode_Difference
+                   (Encoder, Bins, 0, 0, 16#A5#, Integer (Differences (Component)));
                Require
                  (Outcome,
                   Label & " component" & Jpeglib.Component_Index'Image (Component)
@@ -26549,10 +26546,6 @@ package body Jpeglib_Testing.Test_Foundation is
          Destination : aliased Jpeglib.Streams.Fixed_Buffer_Destination;
          Outcome : Jpeglib.Results.Result;
 
-         type DC_Bin_Set_Array is array (Jpeglib.Component_Index range 1 .. 3) of
-           Jpeglib.Internal.Arithmetic.Probability_Bin_Array (0 .. 63);
-         type Context_Array is array (Jpeglib.Component_Index range 1 .. 3) of
-           Jpeglib.Internal.Arithmetic.DC_Context_Index;
          type Difference_Array is array (Jpeglib.Component_Index range 1 .. 3) of
            Jpeglib.Internal.Arithmetic.DC_Difference;
 
@@ -26568,18 +26561,14 @@ package body Jpeglib_Testing.Test_Foundation is
             Label : String)
          is
             Encoder : Jpeglib.Internal.Arithmetic.Encoder (Destination'Access);
-            Bins : DC_Bin_Set_Array :=
-              [others => [others => Jpeglib.Internal.Arithmetic.Initial_Probability_Bin]];
-            Contexts : Context_Array := [others => 0];
+            --  One statistics area, of table 0, shared by the components (T.81 B.2.3); every image is one
+            --  sample, so Da and Db are 0.
+            Bins : Jpeglib.Internal.Lossless_Coding.Bin_Array := Jpeglib.Internal.Lossless_Coding.Initial_Bins;
          begin
             for Component in Jpeglib.Component_Index range 1 .. 3 loop
                Outcome :=
-                 Jpeglib.Internal.Arithmetic.Encode_DC_Difference
-                   (Encoder,
-                    Bins (Component),
-                    Contexts (Component),
-                    Conditioning => 16#A5#,
-                    Difference => Differences (Component));
+                 Jpeglib.Internal.Lossless_Coding.Encode_Difference
+                   (Encoder, Bins, 0, 0, 16#A5#, Integer (Differences (Component)));
                Require
                  (Outcome,
                   Label & " component" & Jpeglib.Component_Index'Image (Component)
@@ -26646,10 +26635,6 @@ package body Jpeglib_Testing.Test_Foundation is
          Destination : aliased Jpeglib.Streams.Fixed_Buffer_Destination;
          Outcome : Jpeglib.Results.Result;
 
-         type DC_Bin_Set_Array is array (Jpeglib.Component_Index range 1 .. 4) of
-           Jpeglib.Internal.Arithmetic.Probability_Bin_Array (0 .. 63);
-         type Context_Array is array (Jpeglib.Component_Index range 1 .. 4) of
-           Jpeglib.Internal.Arithmetic.DC_Context_Index;
          type Difference_Array is array (Jpeglib.Component_Index range 1 .. 4) of
            Jpeglib.Internal.Arithmetic.DC_Difference;
 
@@ -26665,18 +26650,14 @@ package body Jpeglib_Testing.Test_Foundation is
             Label : String)
          is
             Encoder : Jpeglib.Internal.Arithmetic.Encoder (Destination'Access);
-            Bins : DC_Bin_Set_Array :=
-              [others => [others => Jpeglib.Internal.Arithmetic.Initial_Probability_Bin]];
-            Contexts : Context_Array := [others => 0];
+            --  One statistics area, of table 0, shared by the components (T.81 B.2.3); every image is one
+            --  sample, so Da and Db are 0.
+            Bins : Jpeglib.Internal.Lossless_Coding.Bin_Array := Jpeglib.Internal.Lossless_Coding.Initial_Bins;
          begin
             for Component in Jpeglib.Component_Index range 1 .. 4 loop
                Outcome :=
-                 Jpeglib.Internal.Arithmetic.Encode_DC_Difference
-                   (Encoder,
-                    Bins (Component),
-                    Contexts (Component),
-                    Conditioning => 16#A5#,
-                    Difference => Differences (Component));
+                 Jpeglib.Internal.Lossless_Coding.Encode_Difference
+                   (Encoder, Bins, 0, 0, 16#A5#, Integer (Differences (Component)));
                Require
                  (Outcome,
                   Label & " component" & Jpeglib.Component_Index'Image (Component)
@@ -33196,7 +33177,7 @@ package body Jpeglib_Testing.Test_Foundation is
         (Restarted_Encoder,
          Restarted_Destination'Access,
          (Mode => Jpeglib.Encoding.Lossless_Huffman,
-          Restart => 2,
+          Restart => 4,
           others => <>));
       Outcome := Jpeglib.Encoding.Encode_Image (Restarted_Encoder, Input);
       Assert
@@ -33219,7 +33200,7 @@ package body Jpeglib_Testing.Test_Foundation is
          & Jpeglib.Errors.Error_Code'Image (Outcome.First_Error.Code));
       Info := Jpeglib.Decoding.Header (Restarted_Decoder);
       Assert (Info.Mode = Jpeglib.Lossless, "public restarted lossless grayscale mode mismatch");
-      Assert (Info.Restart = 2, "public restarted lossless grayscale restart mismatch");
+      Assert (Info.Restart = 4, "public restarted lossless grayscale restart mismatch");
       Assert
         (Restarted_Decoded_Storage = Input_Storage,
          "public restarted lossless grayscale roundtrip pixel mismatch");
@@ -33454,10 +33435,10 @@ package body Jpeglib_Testing.Test_Foundation is
          Storage => Input_Storage'Unchecked_Access);
       Delta_Input : constant Jpeglib.Images.Image_View :=
         (Descriptor =>
-           (Width => 2,
-            Height => 1,
+           (Width => 1,
+            Height => 2,
             Format => Jpeglib.Images.Gray_8,
-            Stride => 2,
+            Stride => 1,
             Accessible_Bytes => 2),
          Storage => Delta_Input_Storage'Unchecked_Access);
       Restarted_Input : constant Jpeglib.Images.Image_View :=
@@ -33478,10 +33459,10 @@ package body Jpeglib_Testing.Test_Foundation is
          Storage => Decoded_Storage'Unchecked_Access);
       Delta_Output : Jpeglib.Images.Mutable_Image_View :=
         (Descriptor =>
-           (Width => 2,
-            Height => 1,
+           (Width => 1,
+            Height => 2,
             Format => Jpeglib.Images.Gray_8,
-            Stride => 2,
+            Stride => 1,
             Accessible_Bytes => 2),
          Storage => Delta_Decoded_Storage'Unchecked_Access);
       Restarted_Output : Jpeglib.Images.Mutable_Image_View :=
@@ -33763,7 +33744,7 @@ package body Jpeglib_Testing.Test_Foundation is
         (Restarted_Encoder,
          Restarted_Destination'Access,
          (Mode => Jpeglib.Encoding.Arithmetic_Lossless,
-          Restart => 1,
+          Restart => 2,
           others => <>));
       Outcome := Jpeglib.Encoding.Encode_Image (Restarted_Encoder, Restarted_Input);
       Assert
@@ -33784,7 +33765,7 @@ package body Jpeglib_Testing.Test_Foundation is
       Info := Jpeglib.Decoding.Header (Restarted_Decoder);
       Assert (Info.Entropy = Jpeglib.Arithmetic, "restarted arithmetic lossless entropy mismatch");
       Assert (Info.Mode = Jpeglib.Lossless, "restarted arithmetic lossless mode mismatch");
-      Assert (Info.Restart = 1, "restarted arithmetic lossless restart mismatch");
+      Assert (Info.Restart = 2, "restarted arithmetic lossless restart mismatch");
       Assert
         (Restarted_Decoded_Storage = Restarted_Input_Storage,
          "restarted arithmetic lossless grayscale roundtrip mismatch");
@@ -33841,7 +33822,7 @@ package body Jpeglib_Testing.Test_Foundation is
          Assert (Info.Entropy = Jpeglib.Arithmetic, "arithmetic lossless point entropy mismatch");
          Assert (Info.Lossless_Point_Transform = 3, "arithmetic lossless point transform mismatch");
          Assert
-           (Point_Decoded_Storage (Point_Decoded_Storage'First) = 17,
+           (Point_Decoded_Storage (Point_Decoded_Storage'First) = 136,
             "arithmetic lossless grayscale point-transform sample mismatch");
       end;
    end Public_Encoder_Encodes_Arithmetic_Lossless_Grayscale_Image;
@@ -33895,18 +33876,18 @@ package body Jpeglib_Testing.Test_Foundation is
          Storage => Input_Storage'Unchecked_Access);
       Delta_Input : constant Jpeglib.Images.Image_View :=
         (Descriptor =>
-           (Width => 4,
-            Height => 1,
+           (Width => 1,
+            Height => 4,
             Format => Jpeglib.Images.Gray_Alpha_16,
-            Stride => 8,
+            Stride => 2,
             Accessible_Bytes => 8),
          Storage => Delta_Input_Storage'Unchecked_Access);
       Restarted_Input : constant Jpeglib.Images.Image_View :=
         (Descriptor =>
-           (Width => 3,
-            Height => 1,
+           (Width => 1,
+            Height => 3,
             Format => Jpeglib.Images.Gray_Alpha_16,
-            Stride => 6,
+            Stride => 2,
             Accessible_Bytes => 6),
          Storage => Restarted_Input_Storage'Unchecked_Access);
       Output : Jpeglib.Images.Mutable_Image_View :=
@@ -33927,18 +33908,18 @@ package body Jpeglib_Testing.Test_Foundation is
          Storage => Gray_Decoded_Storage'Unchecked_Access);
       Delta_Output : Jpeglib.Images.Mutable_Image_View :=
         (Descriptor =>
-           (Width => 4,
-            Height => 1,
+           (Width => 1,
+            Height => 4,
             Format => Jpeglib.Images.Gray_Alpha_16,
-            Stride => 8,
+            Stride => 2,
             Accessible_Bytes => 8),
          Storage => Delta_Decoded_Storage'Unchecked_Access);
       Restarted_Output : Jpeglib.Images.Mutable_Image_View :=
         (Descriptor =>
-           (Width => 3,
-            Height => 1,
+           (Width => 1,
+            Height => 3,
             Format => Jpeglib.Images.Gray_Alpha_16,
-            Stride => 6,
+            Stride => 2,
             Accessible_Bytes => 6),
          Storage => Restarted_Decoded_Storage'Unchecked_Access);
       Outcome : Jpeglib.Results.Result;
@@ -34348,7 +34329,7 @@ package body Jpeglib_Testing.Test_Foundation is
            (Info.Lossless_Point_Transform = 3,
             "arithmetic lossless gray-alpha point transform mismatch");
          Assert
-           (Point_Decoded_Storage = [17, 15],
+           (Point_Decoded_Storage = [136, 120],
             "arithmetic lossless gray-alpha point-transform sample mismatch");
       end;
    end Public_Encoder_Encodes_Arithmetic_Lossless_Gray_Alpha_Image;
@@ -34412,18 +34393,18 @@ package body Jpeglib_Testing.Test_Foundation is
          Storage => Input_Storage'Unchecked_Access);
       Delta_Input : constant Jpeglib.Images.Image_View :=
         (Descriptor =>
-           (Width => 6,
-            Height => 1,
+           (Width => 1,
+            Height => 6,
             Format => Jpeglib.Images.RGB_24,
-            Stride => 18,
+            Stride => 3,
             Accessible_Bytes => 18),
          Storage => Delta_Input_Storage'Unchecked_Access);
       Restarted_Input : constant Jpeglib.Images.Image_View :=
         (Descriptor =>
-           (Width => 3,
-            Height => 1,
+           (Width => 1,
+            Height => 3,
             Format => Jpeglib.Images.BGR_24,
-            Stride => 9,
+            Stride => 3,
             Accessible_Bytes => 9),
          Storage => Restarted_Input_Storage'Unchecked_Access);
       Output : Jpeglib.Images.Mutable_Image_View :=
@@ -34436,18 +34417,18 @@ package body Jpeglib_Testing.Test_Foundation is
          Storage => Decoded_Storage'Unchecked_Access);
       Delta_Output : Jpeglib.Images.Mutable_Image_View :=
         (Descriptor =>
-           (Width => 6,
-            Height => 1,
+           (Width => 1,
+            Height => 6,
             Format => Jpeglib.Images.RGB_24,
-            Stride => 18,
+            Stride => 3,
             Accessible_Bytes => 18),
          Storage => Delta_Decoded_Storage'Unchecked_Access);
       Restarted_Output : Jpeglib.Images.Mutable_Image_View :=
         (Descriptor =>
-           (Width => 3,
-            Height => 1,
+           (Width => 1,
+            Height => 3,
             Format => Jpeglib.Images.RGB_24,
-            Stride => 9,
+            Stride => 3,
             Accessible_Bytes => 9),
          Storage => Restarted_Decoded_Storage'Unchecked_Access);
       Outcome : Jpeglib.Results.Result;
@@ -34922,7 +34903,7 @@ package body Jpeglib_Testing.Test_Foundation is
          Point_Input_Storage : aliased Jpeglib.Streams.Byte_Array :=
            [136, 120, 144];
          Point_Expected_RGB : constant Jpeglib.Streams.Byte_Array :=
-           [17, 15, 18];
+           [136, 120, 144];
          Point_Encoded_Storage : aliased Jpeglib.Streams.Byte_Array := [1 .. 768 => 0];
          Point_Decoded_Storage : aliased Jpeglib.Streams.Byte_Array := [1 .. 3 => 0];
          Point_Destination : aliased Jpeglib.Streams.Fixed_Buffer_Destination;
@@ -35188,18 +35169,18 @@ package body Jpeglib_Testing.Test_Foundation is
          Decoder : Jpeglib.Decoding.Decoder;
          Input : constant Jpeglib.Images.Image_View :=
            (Descriptor =>
-              (Width => 4,
-               Height => 1,
+              (Width => 1,
+               Height => 4,
                Format => Jpeglib.Images.Gray_8,
-               Stride => 4,
+               Stride => 1,
                Accessible_Bytes => 4),
             Storage => Input_Storage'Unchecked_Access);
          Output : Jpeglib.Images.Mutable_Image_View :=
            (Descriptor =>
-              (Width => 4,
-               Height => 1,
+              (Width => 1,
+               Height => 4,
                Format => Jpeglib.Images.Gray_8,
-               Stride => 4,
+               Stride => 1,
                Accessible_Bytes => 4),
             Storage => Decoded_Storage'Unchecked_Access);
          Outcome : Jpeglib.Results.Result;
@@ -35261,18 +35242,18 @@ package body Jpeglib_Testing.Test_Foundation is
          Decoder : Jpeglib.Decoding.Decoder;
          Input : constant Jpeglib.Images.Image_View :=
            (Descriptor =>
-              (Width => 2,
-               Height => 1,
+              (Width => 1,
+               Height => 2,
                Format => Jpeglib.Images.Gray_Alpha_16,
-               Stride => 4,
+               Stride => 2,
                Accessible_Bytes => 4),
             Storage => Input_Storage'Unchecked_Access);
          Output : Jpeglib.Images.Mutable_Image_View :=
            (Descriptor =>
-              (Width => 2,
-               Height => 1,
+              (Width => 1,
+               Height => 2,
                Format => Jpeglib.Images.Gray_Alpha_16,
-               Stride => 4,
+               Stride => 2,
                Accessible_Bytes => 4),
             Storage => Decoded_Storage'Unchecked_Access);
          Outcome : Jpeglib.Results.Result;
@@ -35329,18 +35310,18 @@ package body Jpeglib_Testing.Test_Foundation is
          Decoder : Jpeglib.Decoding.Decoder;
          Input : constant Jpeglib.Images.Image_View :=
            (Descriptor =>
-              (Width => 2,
-               Height => 1,
+              (Width => 1,
+               Height => 2,
                Format => Jpeglib.Images.RGB_24,
-               Stride => 6,
+               Stride => 3,
                Accessible_Bytes => 6),
             Storage => Input_Storage'Unchecked_Access);
          Output : Jpeglib.Images.Mutable_Image_View :=
            (Descriptor =>
-              (Width => 2,
-               Height => 1,
+              (Width => 1,
+               Height => 2,
                Format => Jpeglib.Images.RGB_24,
-               Stride => 6,
+               Stride => 3,
                Accessible_Bytes => 6),
             Storage => Decoded_Storage'Unchecked_Access);
          Outcome : Jpeglib.Results.Result;
@@ -35526,7 +35507,7 @@ package body Jpeglib_Testing.Test_Foundation is
            (Encoder,
             Destination'Access,
             (Mode => Mode,
-             Restart => 1,
+             Restart => 2,
              others => <>));
          Outcome := Jpeglib.Encoding.Encode_Image (Encoder, Input);
          Assert
@@ -35548,7 +35529,7 @@ package body Jpeglib_Testing.Test_Foundation is
          Assert (Header.Mode = Jpeglib.Differential_Lossless, Case_Name & " mode mismatch");
          Assert (Header.Entropy = Expected_Entropy, Case_Name & " entropy mismatch");
          Assert (Header.Color_Model = Expected_Color, Case_Name & " color model mismatch");
-         Assert (Header.Restart = 1, Case_Name & " restart mismatch");
+         Assert (Header.Restart = 2, Case_Name & " restart mismatch");
          Assert (Decoded_Storage = Input_Storage, Case_Name & " pixel mismatch");
       end Roundtrips_Four_Component;
 
@@ -35597,9 +35578,11 @@ package body Jpeglib_Testing.Test_Foundation is
            & " point transform"
            & Integer'Image (Natural (Point_Transform));
       begin
+         --  The decoder multiplies the samples by 2 ** Pt again (T.81 H.2.2).
          for Index in 1 .. Used_Bytes loop
             Expected_Storage (Index) :=
-              Jpeglib.Byte (Natural (Input_Storage (Index)) / (2 ** Natural (Point_Transform)));
+              Jpeglib.Byte
+                (Natural (Input_Storage (Index)) / (2 ** Natural (Point_Transform)) * (2 ** Natural (Point_Transform)));
          end loop;
 
          Jpeglib.Streams.Open (Destination, Encoded_Storage'Unchecked_Access);
@@ -35646,7 +35629,7 @@ package body Jpeglib_Testing.Test_Foundation is
          Roundtrips_Gray (Mode, Restart => 2, Case_Label => " restarted");
          Roundtrips_Gray_Alpha (Mode, Restart => 1, Case_Label => " restarted");
          Roundtrips_RGB (Mode, Restart => 1, Case_Label => " restarted");
-         Roundtrips_RGB_Family (Mode, Jpeglib.Images.BGR_24, "BGR", Restart => 1);
+         Roundtrips_RGB_Family (Mode, Jpeglib.Images.BGR_24, "BGR", Restart => 2);
          Roundtrips_RGB_Family (Mode, Jpeglib.Images.RGBA_32, "RGBA");
          Roundtrips_RGB_Family (Mode, Jpeglib.Images.BGRA_32, "BGRA");
          Roundtrips_Four_Component (Mode, Jpeglib.Images.CMYK_32, Jpeglib.CMYK, "CMYK");
@@ -36111,7 +36094,7 @@ package body Jpeglib_Testing.Test_Foundation is
            (Encoder,
             Destination'Access,
             (Mode => Mode,
-             Restart => 1,
+             Restart => 2,
              others => <>));
          Outcome := Jpeglib.Encoding.Encode_Image (Encoder, Input);
          Assert
@@ -36139,7 +36122,7 @@ package body Jpeglib_Testing.Test_Foundation is
          Assert (Header.Mode = Expected_Mode (Mode), Case_Name & " mode mismatch");
          Assert (Header.Entropy = Expected_Entropy (Mode), Case_Name & " entropy mismatch");
          Assert (Header.Color_Model = Expected_Color, Case_Name & " color model mismatch");
-         Assert (Header.Restart = 1, Case_Name & " restart mismatch");
+         Assert (Header.Restart = 2, Case_Name & " restart mismatch");
          Assert (Decoded_Storage = Input_Storage, Case_Name & " pixel mismatch");
       end Roundtrips_Four_Component;
 
@@ -36155,18 +36138,18 @@ package body Jpeglib_Testing.Test_Foundation is
          Expected_Restarts : Natural;
          Input : constant Jpeglib.Images.Image_View :=
            (Descriptor =>
-              (Width => 4,
-               Height => 1,
+              (Width => 2,
+               Height => 2,
                Format => Jpeglib.Images.Gray_8,
-               Stride => 4,
+               Stride => 2,
                Accessible_Bytes => 4),
             Storage => Input_Storage'Unchecked_Access);
          Output : Jpeglib.Images.Mutable_Image_View :=
            (Descriptor =>
-              (Width => 4,
-               Height => 1,
+              (Width => 2,
+               Height => 2,
                Format => Jpeglib.Images.Gray_8,
-               Stride => 4,
+               Stride => 2,
                Accessible_Bytes => 4),
             Storage => Decoded_Storage'Unchecked_Access);
          Outcome : Jpeglib.Results.Result;
@@ -36264,7 +36247,7 @@ package body Jpeglib_Testing.Test_Foundation is
            & Integer'Image (Natural (Point_Transform));
 
          function Transformed (Value : Jpeglib.Byte) return Jpeglib.Byte is
-           (Jpeglib.Byte (Natural (Value) / (2 ** Natural (Point_Transform))));
+           (Jpeglib.Byte (Natural (Value) / (2 ** Natural (Point_Transform)) * (2 ** Natural (Point_Transform))));
       begin
          case Format is
             when Jpeglib.Images.Gray_8 | Jpeglib.Images.Gray_Alpha_16
@@ -36938,7 +36921,8 @@ package body Jpeglib_Testing.Test_Foundation is
             Destination'Access,
             (Mode => Jpeglib.Encoding.Arithmetic_Lossless,
              Lossless_Predictor => Predictor,
-             Restart => 1,
+             --  Two rows an interval (T.81 H.1.1: whole rows), so the second row uses the predictor.
+             Restart => 6,
              others => <>));
          Outcome := Jpeglib.Encoding.Encode_Image (Encoder, Input);
          Assert
@@ -36999,7 +36983,7 @@ package body Jpeglib_Testing.Test_Foundation is
             Destination'Access,
             (Mode => Jpeglib.Encoding.Arithmetic_Lossless,
              Lossless_Predictor => Predictor,
-             Restart => 1,
+             Restart => 6,
              others => <>));
          Outcome := Jpeglib.Encoding.Encode_Image (Encoder, Input);
          Assert
@@ -37060,7 +37044,7 @@ package body Jpeglib_Testing.Test_Foundation is
             Destination'Access,
             (Mode => Jpeglib.Encoding.Arithmetic_Lossless,
              Lossless_Predictor => Predictor,
-             Restart => 1,
+             Restart => 6,
              others => <>));
          Outcome := Jpeglib.Encoding.Encode_Image (Encoder, Input);
          Assert
@@ -37159,7 +37143,7 @@ package body Jpeglib_Testing.Test_Foundation is
             Destination'Access,
             (Mode => Jpeglib.Encoding.Arithmetic_Lossless,
              Lossless_Predictor => Predictor,
-             Restart => 1,
+             Restart => 2,
              others => <>));
          Outcome := Jpeglib.Encoding.Encode_Image (Encoder, Input);
          Assert
@@ -37235,7 +37219,7 @@ package body Jpeglib_Testing.Test_Foundation is
             Destination'Access,
             (Mode => Jpeglib.Encoding.Arithmetic_Lossless,
              Lossless_Predictor => Predictor,
-             Restart => 1,
+             Restart => 6,
              others => <>));
          Outcome := Jpeglib.Encoding.Encode_Image (Encoder, Input);
          Assert
@@ -37258,7 +37242,7 @@ package body Jpeglib_Testing.Test_Foundation is
          Header := Jpeglib.Decoding.Header (Decoder);
          Assert (Header.Entropy = Jpeglib.Arithmetic, "arithmetic lossless " & Label & " entropy mismatch");
          Assert (Header.Lossless_Predictor = Predictor, "arithmetic lossless " & Label & " predictor mismatch");
-         Assert (Header.Restart = 1, "arithmetic lossless " & Label & " restart mismatch");
+         Assert (Header.Restart = 6, "arithmetic lossless " & Label & " restart mismatch");
          Assert (Header.Color_Model = Expected_Color, "arithmetic lossless " & Label & " color model mismatch");
          Assert
            (Decoded_Storage = Input_Storage,
@@ -37288,7 +37272,7 @@ package body Jpeglib_Testing.Test_Foundation is
       is
          Input_Storage : aliased Jpeglib.Streams.Byte_Array := [0, 64, 128, 255];
          function Transformed (Value : Jpeglib.Byte) return Jpeglib.Byte is
-           (Jpeglib.Byte (Natural (Value) / (2 ** Natural (Point_Transform))));
+           (Jpeglib.Byte (Natural (Value) / (2 ** Natural (Point_Transform)) * (2 ** Natural (Point_Transform))));
          Expected : constant Jpeglib.Streams.Byte_Array :=
            [Transformed (Input_Storage (1)),
             Transformed (Input_Storage (2)),
@@ -37365,7 +37349,7 @@ package body Jpeglib_Testing.Test_Foundation is
            [0, 64, 128,
             255, 192, 32];
          function Transformed (Value : Jpeglib.Byte) return Jpeglib.Byte is
-           (Jpeglib.Byte (Natural (Value) / (2 ** Natural (Point_Transform))));
+           (Jpeglib.Byte (Natural (Value) / (2 ** Natural (Point_Transform)) * (2 ** Natural (Point_Transform))));
          Expected : constant Jpeglib.Streams.Byte_Array :=
            [Transformed (Input_Storage (1)),
             Transformed (Input_Storage (2)),
@@ -37440,7 +37424,7 @@ package body Jpeglib_Testing.Test_Foundation is
            [0, 64,
             255, 192];
          function Transformed (Value : Jpeglib.Byte) return Jpeglib.Byte is
-           (Jpeglib.Byte (Natural (Value) / (2 ** Natural (Point_Transform))));
+           (Jpeglib.Byte (Natural (Value) / (2 ** Natural (Point_Transform)) * (2 ** Natural (Point_Transform))));
          Expected : constant Jpeglib.Streams.Byte_Array :=
            [Transformed (Input_Storage (1)),
             Transformed (Input_Storage (2)),
@@ -37519,7 +37503,7 @@ package body Jpeglib_Testing.Test_Foundation is
            [0, 64, 128, 255,
             240, 192, 96, 32];
          function Transformed (Value : Jpeglib.Byte) return Jpeglib.Byte is
-           (Jpeglib.Byte (Natural (Value) / (2 ** Natural (Point_Transform))));
+           (Jpeglib.Byte (Natural (Value) / (2 ** Natural (Point_Transform)) * (2 ** Natural (Point_Transform))));
          Expected : constant Jpeglib.Streams.Byte_Array :=
            [Transformed (Input_Storage (1)),
             Transformed (Input_Storage (2)),
@@ -37620,7 +37604,7 @@ package body Jpeglib_Testing.Test_Foundation is
       is
          Input_Storage : aliased Jpeglib.Streams.Byte_Array := [0, 64, 128, 255];
          function Transformed (Value : Jpeglib.Byte) return Jpeglib.Byte is
-           (Jpeglib.Byte (Natural (Value) / (2 ** Natural (Point_Transform))));
+           (Jpeglib.Byte (Natural (Value) / (2 ** Natural (Point_Transform)) * (2 ** Natural (Point_Transform))));
          Expected : constant Jpeglib.Streams.Byte_Array :=
            [Transformed (Input_Storage (1)),
             Transformed (Input_Storage (2)),
@@ -37690,7 +37674,7 @@ package body Jpeglib_Testing.Test_Foundation is
            [0, 64, 128,
             255, 192, 32];
          function Transformed (Value : Jpeglib.Byte) return Jpeglib.Byte is
-           (Jpeglib.Byte (Natural (Value) / (2 ** Natural (Point_Transform))));
+           (Jpeglib.Byte (Natural (Value) / (2 ** Natural (Point_Transform)) * (2 ** Natural (Point_Transform))));
          Expected : constant Jpeglib.Streams.Byte_Array :=
            [Transformed (Input_Storage (1)),
             Transformed (Input_Storage (2)),
@@ -37762,7 +37746,7 @@ package body Jpeglib_Testing.Test_Foundation is
            [0, 64,
             255, 192];
          function Transformed (Value : Jpeglib.Byte) return Jpeglib.Byte is
-           (Jpeglib.Byte (Natural (Value) / (2 ** Natural (Point_Transform))));
+           (Jpeglib.Byte (Natural (Value) / (2 ** Natural (Point_Transform)) * (2 ** Natural (Point_Transform))));
          Expected : constant Jpeglib.Streams.Byte_Array :=
            [Transformed (Input_Storage (1)),
             Transformed (Input_Storage (2)),
@@ -37834,7 +37818,7 @@ package body Jpeglib_Testing.Test_Foundation is
            [0, 64, 128, 255,
             240, 192, 96, 32];
          function Transformed (Value : Jpeglib.Byte) return Jpeglib.Byte is
-           (Jpeglib.Byte (Natural (Value) / (2 ** Natural (Point_Transform))));
+           (Jpeglib.Byte (Natural (Value) / (2 ** Natural (Point_Transform)) * (2 ** Natural (Point_Transform))));
          Expected : constant Jpeglib.Streams.Byte_Array :=
            [Transformed (Input_Storage (1)),
             Transformed (Input_Storage (2)),

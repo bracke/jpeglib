@@ -18,6 +18,7 @@ with Jpeglib.Internal.Segments;
 with Jpeglib.Internal.Transforms;
 with Jpeglib.Internal.Upsampling;
 with Jpeglib.Internal.Huffman_Heap;
+with Jpeglib.Internal.Lossless_Coding;
 
 package body Jpeglib.Decoding is
    use Jpeglib.Internal.Decoder_Continuations;
@@ -880,11 +881,7 @@ package body Jpeglib.Decoding is
          Header : Internal.Decoder.Header_Result renames Object.Saved_Header;
          Required : constant Block_Count := Internal.Decoding_Support.Lossless_Coefficient_Blocks (Header.Frame);
          Component_Total : constant Component_Index := Component_Index (Internal.Frames.Components (Header.Frame));
-         type Context_Array is array (Component_Index range <>) of Internal.Arithmetic.DC_Context_Index;
-         type DC_Bin_Set_Array is array (Component_Index range <>) of
-           Internal.Arithmetic.Probability_Bin_Array (0 .. 63);
          type Component_Decoded_Array is array (Component_Index range <>) of Boolean;
-         type Component_Sample_Count_Array is array (Component_Index range <>) of Natural;
 
          function Component_Sample_Count (Index : Component_Index) return Natural is
             Item : constant Internal.Frames.Frame_Component :=
@@ -912,16 +909,7 @@ package body Jpeglib.Decoding is
          Scan_Height : Natural := 0;
          Scan_Total : Natural := 0;
 
-         function Initial_Predictor return Integer is
-         begin
-            return
-              2 **
-                (Natural (Internal.Frames.Precision (Header.Frame))
-                 - Natural (Internal.Scans.Successive_Low (Header.Scan))
-                 - 1);
-         end Initial_Predictor;
-
-         function Stored (Component_Index_Value : Component_Index; Column, Row : Natural) return Integer is
+         function Stored (Component_Index_Value : Component_Index; Column, Row : Natural) return Natural is
            (Samples
               (Component_Index_Value,
                Samples'First (2)
@@ -929,58 +917,19 @@ package body Jpeglib.Decoding is
                    (Internal.Frames.Component (Header.Frame, Component_Index_Value).Component_Width)
                + Column));
 
-         function Predicted
-           (Component_Index_Value : Component_Index;
-            Column : Natural;
-            Row : Natural;
-            Decoded : Natural;
-            Restart_Base : Natural) return Integer
-         is
-            Ra : Integer;
-            Rb : Integer;
-            Rc : Integer;
-         begin
-            if Decoded = Restart_Base then
-               return Initial_Predictor;
-            elsif Column = 0 then
-               return Stored (Component_Index_Value, Column, Row - 1);
-            elsif Row = 0 then
-               return Stored (Component_Index_Value, Column - 1, Row);
-            end if;
-
-            Ra := Stored (Component_Index_Value, Column - 1, Row);
-            Rb := Stored (Component_Index_Value, Column, Row - 1);
-            Rc := Stored (Component_Index_Value, Column - 1, Row - 1);
-
-            case Internal.Scans.Spectral_Start (Header.Scan) is
-               when 1 =>
-                  return Ra;
-               when 2 =>
-                  return Rb;
-               when 3 =>
-                  return Rc;
-               when 4 =>
-                  return Ra + Rb - Rc;
-               when 5 =>
-                  return Ra + (Rb - Rc) / 2;
-               when 6 =>
-                  return Rb + (Ra - Rc) / 2;
-               when 7 =>
-                  return (Ra + Rb) / 2;
-               when others =>
-                  return Initial_Predictor;
-            end case;
-         end Predicted;
-
+         --  Stores a reconstructed sample of the current scan, before the point transform is undone;
+         --  it must fit in P - Pt bits.
          function Store_Sample
            (Component_Index_Value : Component_Index;
             Column : Natural;
             Row : Natural;
-            Sample : Integer) return Results.Result
+            Sample : Natural) return Results.Result
          is
-            Max_Sample : constant Integer := 2 ** Natural (Internal.Frames.Precision (Header.Frame)) - 1;
+            Max_Sample : constant Natural :=
+              2 ** (Natural (Internal.Frames.Precision (Header.Frame))
+                    - Natural (Internal.Scans.Successive_Low (Header.Scan))) - 1;
          begin
-            if Sample not in 0 .. Max_Sample then
+            if Sample > Max_Sample then
                return
                  Results.Failure
                    (Errors.Make
@@ -1025,12 +974,24 @@ package body Jpeglib.Decoding is
             return True;
          end All_Components_Decoded;
 
+         --  Marks the components of the current scan decoded and multiplies their samples by
+         --  2 ** Pt: "the lossless decoders shall be able to interpret the point transform parameter,
+         --  and if non-zero, multiply the output of the lossless decoder by 2 ** Pt" (T.81 H.2.2).
          procedure Mark_Current_Scan_Decoded is
             Scan_Component : Internal.Scans.Scan_Component;
+            Scale : constant Positive := 2 ** Natural (Internal.Scans.Successive_Low (Header.Scan));
          begin
             for Index in Component_Index range 1 .. Component_Index (Internal.Scans.Components (Header.Scan)) loop
                Scan_Component := Internal.Scans.Component (Header.Scan, Index);
                Component_Decoded (Scan_Component.Frame_Component) := True;
+               if Scale > 1 then
+                  for Offset in Samples'First (2) .. Samples'First (2) + Component_Sample_Count
+                                  (Scan_Component.Frame_Component) - 1
+                  loop
+                     Samples (Scan_Component.Frame_Component, Offset) :=
+                       Samples (Scan_Component.Frame_Component, Offset) * Scale;
+                  end loop;
+               end if;
             end loop;
          end Mark_Current_Scan_Decoded;
 
@@ -1076,19 +1037,43 @@ package body Jpeglib.Decoding is
                return Results.Failure (Errors.Unsupported_Feature);
             end if;
 
-            Scan_Width :=
-              (Natural (Internal.Frames.Width (Header.Frame))
-               + Natural (Internal.Frames.Maximum_Horizontal_Sampling (Header.Frame))
-               - 1)
-              / Natural (Internal.Frames.Maximum_Horizontal_Sampling (Header.Frame));
-            Scan_Height :=
-              (Natural (Internal.Frames.Height (Header.Frame))
-               + Natural (Internal.Frames.Maximum_Vertical_Sampling (Header.Frame))
-               - 1)
-              / Natural (Internal.Frames.Maximum_Vertical_Sampling (Header.Frame));
+            if Internal.Scans.Components (Header.Scan) = 1 then
+               --  T.81 A.2.2: a scan of one component is read in raster order over that component,
+               --  one sample an MCU, whatever its sampling factors.
+               Scan_Width := Component_Width;
+               Scan_Height := Component_Height;
+            else
+               Scan_Width :=
+                 (Natural (Internal.Frames.Width (Header.Frame))
+                  + Natural (Internal.Frames.Maximum_Horizontal_Sampling (Header.Frame))
+                  - 1)
+                 / Natural (Internal.Frames.Maximum_Horizontal_Sampling (Header.Frame));
+               Scan_Height :=
+                 (Natural (Internal.Frames.Height (Header.Frame))
+                  + Natural (Internal.Frames.Maximum_Vertical_Sampling (Header.Frame))
+                  - 1)
+                 / Natural (Internal.Frames.Maximum_Vertical_Sampling (Header.Frame));
+            end if;
             Scan_Total := Scan_Width * Scan_Height;
             if Scan_Total = 0 then
                return Results.Failure (Errors.Unsupported_Feature);
+            elsif Natural (Internal.Scans.Successive_Low (Header.Scan))
+              >= Natural (Internal.Frames.Precision (Header.Frame))
+            then
+               --  The point transform must leave at least one bit of the samples (T.81 H.1.2.1 predicts
+               --  the first sample by 2 ** (P - Pt - 1)).
+               return
+                 Results.Failure
+                   (Errors.Make
+                      (Errors.Scan_Invalid_Definition,
+                       (Detail => Long_Long_Integer (Internal.Scans.Successive_Low (Header.Scan)), others => <>)));
+            elsif not Internal.Lossless_Coding.Restart_Allowed (Header.Restart, Scan_Width) then
+               --  T.81 H.1.1 and H.2.1: the restart interval of a lossless scan is a whole number of MCU rows.
+               return
+                 Results.Failure
+                   (Errors.Make
+                      (Errors.Restart_Invalid_State,
+                       (Detail => Long_Long_Integer (Header.Restart), others => <>)));
             end if;
 
             return Results.Success;
@@ -1250,19 +1235,73 @@ package body Jpeglib.Decoding is
             end loop;
          end Parse_Following_Lossless_Scan;
 
-         function Decode_Huffman_Lossless_Coefficient_Scan
+         --  Decodes the entropy-coded segment of the current lossless scan (T.81 H.2). An interleaved
+         --  scan (Ns > 1) is read MCU by MCU, H x V samples of each component an MCU, including the
+         --  samples an encoder adds to complete the MCUs at the right and bottom edges (T.81 A.2.4),
+         --  which are decoded and dropped; a scan of one component is read sample by sample in raster
+         --  order, whatever its sampling factors (T.81 A.2.2). The samples are predicted as
+         --  Internal.Lossless_Coding describes, and the differences are Huffman-decoded as DC
+         --  differences or arithmetic-decoded with the two-dimensional model, the statistics area of
+         --  each table shared by the components that use it (T.81 B.2.3).
+         function Decode_Lossless_Coefficient_Scan
            (Ending : out Internal.Bit_Streams.Entropy_Read_Result) return Results.Result
          is
+            package Coding renames Internal.Lossless_Coding;
+            Scan_Total_Components : constant Component_Index :=
+              Component_Index (Internal.Scans.Components (Header.Scan));
+            Interleaved : constant Boolean := Scan_Total_Components > 1;
+            Use_Arithmetic : constant Boolean := Header.Entropy = Arithmetic;
+            Point_Transform : constant Natural := Natural (Internal.Scans.Successive_Low (Header.Scan));
+            Initial : constant Positive :=
+              Coding.Initial_Prediction (Natural (Internal.Frames.Precision (Header.Frame)), Point_Transform);
+            Selection : constant Lossless_Predictor_Selection :=
+              Lossless_Predictor_Selection (Internal.Scans.Spectral_Start (Header.Scan));
+
+            subtype Scan_Slot is Component_Index range 1 .. Scan_Total_Components;
+            type Natural_By_Slot is array (Scan_Slot) of Natural;
+
+            function Frame_Of (Slot : Scan_Slot) return Internal.Frames.Frame_Component is
+              (Internal.Frames.Component (Header.Frame, Internal.Scans.Component (Header.Scan, Slot).Frame_Component));
+
+            function Horizontal (Slot : Scan_Slot) return Positive is
+              (if Interleaved then Positive (Frame_Of (Slot).Horizontal_Sampling) else 1);
+
+            function Vertical (Slot : Scan_Slot) return Positive is
+              (if Interleaved then Positive (Frame_Of (Slot).Vertical_Sampling) else 1);
+
+            function Widest_Row return Positive is
+               Result : Positive := 1;
+            begin
+               for Slot in Scan_Slot loop
+                  Result := Positive'Max (Result, Scan_Width * Horizontal (Slot));
+               end loop;
+               return Result;
+            end Widest_Row;
+
+            function Tallest_MCU return Positive is
+               Result : Positive := 1;
+            begin
+               for Slot in Scan_Slot loop
+                  Result := Positive'Max (Result, Vertical (Slot));
+               end loop;
+               return Result;
+            end Tallest_MCU;
+
+            --  The arithmetic differences of the last Tallest_MCU + 1 lines of each component, line
+            --  R in row R mod (Vertical + 1), for the Da and Db conditioning (T.81 H.1.2.3.1).
+            Ring_Rows : constant Positive := (if Use_Arithmetic then Tallest_MCU + 1 else 1);
+            Ring_Width : constant Positive := (if Use_Arithmetic then Widest_Row else 1);
+            Differences : array (Scan_Slot, 0 .. Ring_Rows - 1, 0 .. Ring_Width - 1) of Coding.Coded_Difference :=
+              [others => [others => [others => 0]]];
+
             Entropy : aliased Internal.Bit_Streams.Entropy_Reader (Object.Input);
             Bits : Internal.Bit_Streams.Bit_Reader (Entropy'Access);
-            Tables_Heap : Internal.Huffman_Heap.Holder (Natural (Component_Total));
+            Arithmetic_Decoder : Internal.Arithmetic.Decoder (Entropy'Access);
+            Bins : array (Table_Index) of Coding.Bin_Array := [others => Coding.Initial_Bins];
+            Tables_Heap : Internal.Huffman_Heap.Holder (Natural (Scan_Total_Components));
             Tables : Internal.Huffman_Heap.Compiled_Array renames Tables_Heap.Data.all;
-            Compile : Internal.Huffman.Compile_Result;
-            Symbol : Internal.Huffman.Decode_Result;
-            Extended : Internal.Bit_Streams.Sign_Extend_Result;
             Restart_State : Internal.Restarts.Restart_State;
-            Restart_Bases : Component_Sample_Count_Array (1 .. Component_Total) := [others => 0];
-            Decoded_Samples : Component_Sample_Count_Array (1 .. Component_Total) := [others => 0];
+            First_Rows : Natural_By_Slot := [others => 0];
             Decoded_MCUs : Natural := 0;
 
             function Read_Category_Bits
@@ -1285,6 +1324,87 @@ package body Jpeglib.Decoding is
                return Internal.Bit_Streams.Sign_Extend (Category, Raw);
             end Read_Category_Bits;
 
+            --  Decodes the next difference of the component in Slot, at Column, Row.
+            function Decode_Difference
+              (Slot : Scan_Slot;
+               Column, Row : Natural;
+               Value : out Coding.Coded_Difference) return Results.Result
+            is
+               Scan_Component : constant Internal.Scans.Scan_Component := Internal.Scans.Component (Header.Scan, Slot);
+            begin
+               Value := 0;
+               if Use_Arithmetic then
+                  declare
+                     Ring : constant Positive := Vertical (Slot) + 1;
+                     Decoded : constant Coding.Decode_Result :=
+                       Coding.Decode_Difference
+                         (Arithmetic_Decoder,
+                          Bins (Scan_Component.DC_Table),
+                          Da => (if Column = 0 then 0 else Differences (Slot, Row mod Ring, Column - 1)),
+                          Db => (if Row = First_Rows (Slot) then 0 else Differences (Slot, (Row - 1) mod Ring, Column)),
+                          Conditioning =>
+                            Internal.Arithmetic.Value
+                              (Header.Arithmetic_State, Internal.Arithmetic.DC, Scan_Component.DC_Table));
+                  begin
+                     if Results.Succeeded (Decoded.Outcome) then
+                        Value := Decoded.Value;
+                        Differences (Slot, Row mod Ring, Column) := Value;
+                     end if;
+                     return Decoded.Outcome;
+                  end;
+               end if;
+
+               declare
+                  Symbol : constant Internal.Huffman.Decode_Result := Internal.Huffman.Decode (Tables (Slot), Bits);
+                  Extended : Internal.Bit_Streams.Sign_Extend_Result;
+               begin
+                  if not Results.Succeeded (Symbol.Outcome) then
+                     return Symbol.Outcome;
+                  elsif Symbol.Symbol > 16 then
+                     return
+                       Results.Failure
+                         (Errors.Make
+                            (Errors.Coefficient_Invalid_Encoding,
+                             (Source => Symbol.Source, Detail => Long_Long_Integer (Symbol.Symbol), others => <>)));
+                  elsif Symbol.Symbol = 16 then
+                     --  T.81 H.1.2.2, Table H.2: SSSS = 16 is the difference 32768; "no extra bits are
+                     --  appended".
+                     Value := Coding.Largest_Difference;
+                     return Results.Success;
+                  end if;
+
+                  Extended := Read_Category_Bits (Internal.Bit_Streams.Entropy_Category (Symbol.Symbol));
+                  if Results.Succeeded (Extended.Outcome) then
+                     Value := Coding.Coded_Difference (Extended.Value);
+                  end if;
+                  return Extended.Outcome;
+               end;
+            end Decode_Difference;
+
+            --  Reconstructs and stores the sample of the component in Slot at Column, Row.
+            function Store_Decoded
+              (Slot : Scan_Slot;
+               Column, Row : Natural;
+               Value : Coding.Coded_Difference) return Results.Result
+            is
+               use type Coding.Sample_Position;
+               Component_Value : constant Component_Index :=
+                 Internal.Scans.Component (Header.Scan, Slot).Frame_Component;
+               Where : constant Coding.Sample_Position := Coding.Position (Row, Column, First_Rows (Slot));
+               Prediction : constant Integer :=
+                 Coding.Predict_At
+                   (Selection,
+                    Where,
+                    Initial,
+                    Ra => (if Column > 0 then Stored (Component_Value, Column - 1, Row) else 0),
+                    Rb =>
+                      (if Where in Coding.Line_Start | Coding.Inside
+                       then Stored (Component_Value, Column, Row - 1) else 0),
+                    Rc => (if Where = Coding.Inside then Stored (Component_Value, Column - 1, Row - 1) else 0));
+            begin
+               return Store_Sample (Component_Value, Column, Row, Coding.Reconstruct (Prediction, Value));
+            end Store_Decoded;
+
             function Accept_Restart_When_Due return Results.Result is
                Marker : Internal.Bit_Streams.Entropy_Read_Result;
                Outcome : Results.Result;
@@ -1296,299 +1416,122 @@ package body Jpeglib.Decoding is
                   return Results.Success;
                end if;
 
+               if not Use_Arithmetic then
+                  Internal.Bit_Streams.Byte_Align (Bits);
+               end if;
+               Marker := Internal.Bit_Streams.Read_Byte (Entropy);
+               if not Results.Succeeded (Marker.Outcome) then
+                  return Marker.Outcome;
+               elsif Marker.Kind /= Internal.Bit_Streams.Restart_Marker then
+                  return
+                    Results.Failure
+                      (Errors.Make
+                         (Errors.Restart_Invalid_State,
+                          (Source => Marker.Source, Marker => Marker.Marker, others => <>)));
+               end if;
+
+               Outcome := Internal.Restarts.Accept_Restart (Restart_State, Marker.Marker, Marker.Source);
+               if Results.Succeeded (Outcome) then
+                  --  T.81 H.2.1: the prediction, and the statistics of arithmetic coding, are reset. The
+                  --  interval is a whole number of MCU rows, so it begins the next one.
+                  for Slot in Scan_Slot loop
+                     First_Rows (Slot) := (Decoded_MCUs / Scan_Width) * Vertical (Slot);
+                  end loop;
+                  if Use_Arithmetic then
+                     Internal.Arithmetic.Reset (Arithmetic_Decoder);
+                     Bins := [others => Coding.Initial_Bins];
+                  end if;
+               end if;
+               return Outcome;
+            end Accept_Restart_When_Due;
+         begin
+            Ending := (Outcome => Results.Success,
+                       Kind => Internal.Bit_Streams.Scan_Ending_Marker,
+                       Source => 0,
+                       Value => 0,
+                       Marker => Internal.Markers.EOI);
+
+            for Slot in Scan_Slot loop
+               declare
+                  Scan_Component : constant Internal.Scans.Scan_Component :=
+                    Internal.Scans.Component (Header.Scan, Slot);
+                  Defined : constant Boolean :=
+                    (if Use_Arithmetic
+                     then Internal.Arithmetic.Has_Table
+                            (Header.Arithmetic_State, Internal.Arithmetic.DC, Scan_Component.DC_Table)
+                     else Internal.Huffman.Has_Table
+                            (Header.Huffman_State, Internal.Huffman.DC, Scan_Component.DC_Table));
+                  Compile : Internal.Huffman.Compile_Result;
+               begin
+                  if not Defined then
+                     return
+                       Results.Failure
+                         (Errors.Make
+                            (Errors.Table_Invalid_Definition,
+                             (Frame_Component => Scan_Component.Frame_Component,
+                              Detail => Long_Long_Integer (Scan_Component.DC_Table),
+                              others => <>)));
+                  elsif not Use_Arithmetic then
+                     Compile :=
+                       Internal.Huffman.Compile
+                         (Internal.Huffman.Definition
+                            (Header.Huffman_State, Internal.Huffman.DC, Scan_Component.DC_Table));
+                     if not Results.Succeeded (Compile.Outcome) then
+                        return Compile.Outcome;
+                     end if;
+                     Tables (Slot) := Compile.Table;
+                  end if;
+               end;
+            end loop;
+
+            Internal.Restarts.Configure (Restart_State, Header.Restart);
+            for MCU_Row_Value in Natural range 0 .. Scan_Height - 1 loop
+               for MCU_Column_Value in Natural range 0 .. Scan_Width - 1 loop
+                  for Slot in Scan_Slot loop
+                     for V in Natural range 0 .. Vertical (Slot) - 1 loop
+                        for H in Natural range 0 .. Horizontal (Slot) - 1 loop
+                           declare
+                              Column : constant Natural := MCU_Column_Value * Horizontal (Slot) + H;
+                              Row : constant Natural := MCU_Row_Value * Vertical (Slot) + V;
+                              Value : Coding.Coded_Difference;
+                              Outcome : Results.Result := Decode_Difference (Slot, Column, Row, Value);
+                           begin
+                              if Results.Succeeded (Outcome)
+                                and then Column < Natural (Frame_Of (Slot).Component_Width)
+                                and then Row < Natural (Frame_Of (Slot).Component_Height)
+                              then
+                                 Outcome := Store_Decoded (Slot, Column, Row, Value);
+                              end if;
+                              if not Results.Succeeded (Outcome) then
+                                 return Outcome;
+                              end if;
+                           end;
+                        end loop;
+                     end loop;
+                  end loop;
+
+                  Decoded_MCUs := Decoded_MCUs + 1;
+                  declare
+                     Outcome : Results.Result := Internal.Restarts.Advance_MCU (Restart_State);
+                  begin
+                     if not Results.Succeeded (Outcome) then
+                        return Outcome;
+                     end if;
+
+                     Outcome := Accept_Restart_When_Due;
+                     if not Results.Succeeded (Outcome) then
+                        return Outcome;
+                     end if;
+                  end;
+               end loop;
+            end loop;
+
+            if not Use_Arithmetic then
                Internal.Bit_Streams.Byte_Align (Bits);
-               Marker := Internal.Bit_Streams.Read_Byte (Entropy);
-               if not Results.Succeeded (Marker.Outcome) then
-                  return Marker.Outcome;
-               elsif Marker.Kind /= Internal.Bit_Streams.Restart_Marker then
-                  return
-                    Results.Failure
-                      (Errors.Make
-                         (Errors.Restart_Invalid_State,
-                          (Source => Marker.Source, Marker => Marker.Marker, others => <>)));
-               end if;
-
-               Outcome := Internal.Restarts.Accept_Restart (Restart_State, Marker.Marker, Marker.Source);
-               if Results.Succeeded (Outcome) then
-                  Restart_Bases := Decoded_Samples;
-               end if;
-               return Outcome;
-            end Accept_Restart_When_Due;
-         begin
-            Ending := (Outcome => Results.Success,
-                       Kind => Internal.Bit_Streams.Scan_Ending_Marker,
-                       Source => 0,
-                       Value => 0,
-                       Marker => Internal.Markers.EOI);
-
-            for Index in Component_Index range 1 .. Component_Index (Internal.Scans.Components (Header.Scan)) loop
-               declare
-                  Scan_Component : constant Internal.Scans.Scan_Component :=
-                    Internal.Scans.Component (Header.Scan, Index);
-               begin
-                  if not Internal.Huffman.Has_Table
-                    (Header.Huffman_State, Internal.Huffman.DC, Scan_Component.DC_Table)
-                  then
-                     return
-                       Results.Failure
-                         (Errors.Make
-                            (Errors.Table_Invalid_Definition,
-                             (Frame_Component => Scan_Component.Frame_Component,
-                              Detail => Long_Long_Integer (Scan_Component.DC_Table),
-                              others => <>)));
-                  end if;
-
-                  Compile :=
-                    Internal.Huffman.Compile
-                      (Internal.Huffman.Definition
-                         (Header.Huffman_State, Internal.Huffman.DC, Scan_Component.DC_Table));
-                  if not Results.Succeeded (Compile.Outcome) then
-                     return Compile.Outcome;
-                  end if;
-                  Tables (Index) := Compile.Table;
-               end;
-            end loop;
-
-            Internal.Restarts.Configure (Restart_State, Header.Restart);
-            for MCU_Row_Value in Natural range 0 .. Scan_Height - 1 loop
-               for MCU_Column_Value in Natural range 0 .. Scan_Width - 1 loop
-                  for Index in Component_Index range 1 .. Component_Index (Internal.Scans.Components (Header.Scan)) loop
-                     declare
-                        Scan_Component : constant Internal.Scans.Scan_Component :=
-                          Internal.Scans.Component (Header.Scan, Index);
-                        Frame_Component : constant Internal.Frames.Frame_Component :=
-                          Internal.Frames.Component (Header.Frame, Scan_Component.Frame_Component);
-                     begin
-                        for V in Natural range 0 .. Natural (Frame_Component.Vertical_Sampling) - 1 loop
-                           for H in Natural range 0 .. Natural (Frame_Component.Horizontal_Sampling) - 1 loop
-                              declare
-                                 Column : constant Natural :=
-                                   MCU_Column_Value * Natural (Frame_Component.Horizontal_Sampling) + H;
-                                 Row : constant Natural :=
-                                   MCU_Row_Value * Natural (Frame_Component.Vertical_Sampling) + V;
-                              begin
-                                 if Column < Natural (Frame_Component.Component_Width)
-                                   and then Row < Natural (Frame_Component.Component_Height)
-                                 then
-                                    Symbol := Internal.Huffman.Decode (Tables (Index), Bits);
-                                    if not Results.Succeeded (Symbol.Outcome) then
-                                       return Symbol.Outcome;
-                                    elsif Symbol.Symbol > 16 then
-                                       return
-                                         Results.Failure
-                                           (Errors.Make
-                                              (Errors.Coefficient_Invalid_Encoding,
-                                               (Source => Symbol.Source,
-                                                Detail => Long_Long_Integer (Symbol.Symbol),
-                                                others => <>)));
-                                    end if;
-
-                                    Extended :=
-                                      Read_Category_Bits
-                                        (Internal.Bit_Streams.Entropy_Category (Symbol.Symbol));
-                                    if not Results.Succeeded (Extended.Outcome) then
-                                       return Extended.Outcome;
-                                    end if;
-
-                                    declare
-                                       Store_Outcome : constant Results.Result :=
-                                         Store_Sample
-                                           (Scan_Component.Frame_Component,
-                                            Column,
-                                            Row,
-                                            Predicted
-                                              (Scan_Component.Frame_Component,
-                                               Column,
-                                               Row,
-                                               Decoded_Samples (Scan_Component.Frame_Component),
-                                               Restart_Bases (Scan_Component.Frame_Component))
-                                            + Integer (Extended.Value));
-                                    begin
-                                       if not Results.Succeeded (Store_Outcome) then
-                                          return Store_Outcome;
-                                       end if;
-                                    end;
-
-                                    Decoded_Samples (Scan_Component.Frame_Component) :=
-                                      Decoded_Samples (Scan_Component.Frame_Component) + 1;
-                                 end if;
-                              end;
-                           end loop;
-                        end loop;
-                     end;
-                  end loop;
-
-                  Decoded_MCUs := Decoded_MCUs + 1;
-                  declare
-                     Outcome : Results.Result := Internal.Restarts.Advance_MCU (Restart_State);
-                  begin
-                     if not Results.Succeeded (Outcome) then
-                        return Outcome;
-                     end if;
-
-                     Outcome := Accept_Restart_When_Due;
-                     if not Results.Succeeded (Outcome) then
-                        return Outcome;
-                     end if;
-                  end;
-               end loop;
-            end loop;
-
-            Internal.Bit_Streams.Byte_Align (Bits);
+            end if;
             Ending := Internal.Bit_Streams.Read_Byte (Entropy);
             return Ending.Outcome;
-         end Decode_Huffman_Lossless_Coefficient_Scan;
-
-         function Decode_Arithmetic_Lossless_Coefficient_Scan
-           (Ending : out Internal.Bit_Streams.Entropy_Read_Result) return Results.Result
-         is
-            Entropy : aliased Internal.Bit_Streams.Entropy_Reader (Object.Input);
-            Arithmetic_Decoder : Internal.Arithmetic.Decoder (Entropy'Access);
-            DC_Bins : DC_Bin_Set_Array (1 .. Component_Total) :=
-              [others => [others => Internal.Arithmetic.Initial_Probability_Bin]];
-            DC_Contexts : Context_Array (1 .. Component_Total) := [others => 0];
-            DC : Internal.Arithmetic.DC_Result;
-            Restart_State : Internal.Restarts.Restart_State;
-            Restart_Bases : Component_Sample_Count_Array (1 .. Component_Total) := [others => 0];
-            Decoded_Samples : Component_Sample_Count_Array (1 .. Component_Total) := [others => 0];
-            Decoded_MCUs : Natural := 0;
-
-            function Accept_Restart_When_Due return Results.Result is
-               Marker : Internal.Bit_Streams.Entropy_Read_Result;
-               Outcome : Results.Result;
-            begin
-               if Header.Restart = 0
-                 or else Internal.Restarts.MCUs_Until_Restart (Restart_State) /= 0
-                 or else Decoded_MCUs = Scan_Total
-               then
-                  return Results.Success;
-               end if;
-
-               Marker := Internal.Bit_Streams.Read_Byte (Entropy);
-               if not Results.Succeeded (Marker.Outcome) then
-                  return Marker.Outcome;
-               elsif Marker.Kind /= Internal.Bit_Streams.Restart_Marker then
-                  return
-                    Results.Failure
-                      (Errors.Make
-                         (Errors.Restart_Invalid_State,
-                          (Source => Marker.Source, Marker => Marker.Marker, others => <>)));
-               end if;
-
-               Outcome := Internal.Restarts.Accept_Restart (Restart_State, Marker.Marker, Marker.Source);
-               if Results.Succeeded (Outcome) then
-                  Restart_Bases := Decoded_Samples;
-                  Internal.Arithmetic.Reset (Arithmetic_Decoder);
-                  DC_Bins := [others => [others => Internal.Arithmetic.Initial_Probability_Bin]];
-                  DC_Contexts := [others => 0];
-               end if;
-               return Outcome;
-            end Accept_Restart_When_Due;
-         begin
-            Ending := (Outcome => Results.Success,
-                       Kind => Internal.Bit_Streams.Scan_Ending_Marker,
-                       Source => 0,
-                       Value => 0,
-                       Marker => Internal.Markers.EOI);
-
-            for Index in Component_Index range 1 .. Component_Index (Internal.Scans.Components (Header.Scan)) loop
-               declare
-                  Scan_Component : constant Internal.Scans.Scan_Component :=
-                    Internal.Scans.Component (Header.Scan, Index);
-               begin
-                  if not Internal.Arithmetic.Has_Table
-                    (Header.Arithmetic_State, Internal.Arithmetic.DC, Scan_Component.DC_Table)
-                  then
-                     return
-                       Results.Failure
-                         (Errors.Make
-                            (Errors.Table_Invalid_Definition,
-                             (Frame_Component => Scan_Component.Frame_Component,
-                              Detail => Long_Long_Integer (Scan_Component.DC_Table),
-                              others => <>)));
-                  end if;
-               end;
-            end loop;
-
-            Internal.Restarts.Configure (Restart_State, Header.Restart);
-            for MCU_Row_Value in Natural range 0 .. Scan_Height - 1 loop
-               for MCU_Column_Value in Natural range 0 .. Scan_Width - 1 loop
-                  for Index in Component_Index range 1 .. Component_Index (Internal.Scans.Components (Header.Scan)) loop
-                     declare
-                        Scan_Component : constant Internal.Scans.Scan_Component :=
-                          Internal.Scans.Component (Header.Scan, Index);
-                        Frame_Component : constant Internal.Frames.Frame_Component :=
-                          Internal.Frames.Component (Header.Frame, Scan_Component.Frame_Component);
-                     begin
-                        for V in Natural range 0 .. Natural (Frame_Component.Vertical_Sampling) - 1 loop
-                           for H in Natural range 0 .. Natural (Frame_Component.Horizontal_Sampling) - 1 loop
-                              declare
-                                 Column : constant Natural :=
-                                   MCU_Column_Value * Natural (Frame_Component.Horizontal_Sampling) + H;
-                                 Row : constant Natural :=
-                                   MCU_Row_Value * Natural (Frame_Component.Vertical_Sampling) + V;
-                              begin
-                                 if Column < Natural (Frame_Component.Component_Width)
-                                   and then Row < Natural (Frame_Component.Component_Height)
-                                 then
-                                    DC :=
-                                      Internal.Arithmetic.Decode_DC_Difference
-                                        (Arithmetic_Decoder,
-                                         DC_Bins (Scan_Component.Frame_Component),
-                                         DC_Contexts (Scan_Component.Frame_Component),
-                                         Internal.Arithmetic.Value
-                                           (Header.Arithmetic_State, Internal.Arithmetic.DC, Scan_Component.DC_Table));
-                                    if not Results.Succeeded (DC.Outcome) then
-                                       return DC.Outcome;
-                                    end if;
-
-                                    declare
-                                       Outcome : constant Results.Result :=
-                                         Store_Sample
-                                           (Scan_Component.Frame_Component,
-                                            Column,
-                                            Row,
-                                            Predicted
-                                              (Scan_Component.Frame_Component,
-                                               Column,
-                                               Row,
-                                               Decoded_Samples (Scan_Component.Frame_Component),
-                                               Restart_Bases (Scan_Component.Frame_Component))
-                                            + Integer (DC.Difference));
-                                    begin
-                                       if not Results.Succeeded (Outcome) then
-                                          return Outcome;
-                                       end if;
-                                    end;
-
-                                    Decoded_Samples (Scan_Component.Frame_Component) :=
-                                      Decoded_Samples (Scan_Component.Frame_Component) + 1;
-                                 end if;
-                              end;
-                           end loop;
-                        end loop;
-                     end;
-                  end loop;
-
-                  Decoded_MCUs := Decoded_MCUs + 1;
-                  declare
-                     Outcome : Results.Result := Internal.Restarts.Advance_MCU (Restart_State);
-                  begin
-                     if not Results.Succeeded (Outcome) then
-                        return Outcome;
-                     end if;
-
-                     Outcome := Accept_Restart_When_Due;
-                     if not Results.Succeeded (Outcome) then
-                        return Outcome;
-                     end if;
-                  end;
-               end loop;
-            end loop;
-
-            Ending := Internal.Bit_Streams.Read_Byte (Entropy);
-            return Ending.Outcome;
-         end Decode_Arithmetic_Lossless_Coefficient_Scan;
+         end Decode_Lossless_Coefficient_Scan;
       begin
          if Required = 0 or else Block_Count (Blocks'Length) < Required then
             Fail_With
@@ -1606,11 +1549,7 @@ package body Jpeglib.Decoding is
             loop
                Outcome := Validate_Lossless_Coefficient_Scan;
                if Results.Succeeded (Outcome) then
-                  if Header.Entropy = Arithmetic then
-                     Outcome := Decode_Arithmetic_Lossless_Coefficient_Scan (Ending);
-                  else
-                     Outcome := Decode_Huffman_Lossless_Coefficient_Scan (Ending);
-                  end if;
+                  Outcome := Decode_Lossless_Coefficient_Scan (Ending);
                end if;
 
                if Results.Succeeded (Outcome) then
