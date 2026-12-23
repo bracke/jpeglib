@@ -184,6 +184,19 @@ package Jpeglib.Internal.Coefficients is
    --  The coefficient blocks of a scan or frame.
    subtype Block_Array is Jpeglib.Coefficients.DCT_Block_Array;
 
+   --  Where a sequential scan decoder stores the blocks it decodes. A sequential frame may code its
+   --  components in any order and grouping of scans, each component in exactly one scan (T.81 B.2.3,
+   --  A.2); Component_Order and MCU_Order place every block by its component and position, so the
+   --  frame's blocks do not depend on that order.
+   --  @enum Scan_Order Each block after the previous one, in the order the scan codes them.
+   --  @enum Component_Order Component after component in frame order, each over the blocks its samples
+   --  reach (Block_Columns x Block_Rows) row by row; the MCU padding blocks an interleaved scan codes
+   --  (T.81 A.2.4) are decoded and dropped.
+   --  @enum MCU_Order MCU after MCU over the frame's MCUs, each MCU holding its components in frame order
+   --  and each component's Hi x Vi blocks row by row; a scan of one component fills the blocks its samples
+   --  reach and sets the component's MCU padding blocks to zero.
+   type Block_Layout is (Scan_Order, Component_Order, MCU_Order);
+
    --  The result of coding a whole scan.
    --  @field Outcome Success, or the first failure.
    --  @field Blocks_Decoded Blocks decoded or encoded; on failure, at most the blocks completed before it.
@@ -214,10 +227,13 @@ package Jpeglib.Internal.Coefficients is
    --  @param Scan The scan header.
    --  @param Tables The Huffman tables defined.
    --  @param Entropy The scan's entropy-coded data, read up to the marker that ends it.
-   --  @param Blocks The blocks, written in decoding order (MCU order for an interleaved scan).
-   --  @param Next_Block Index in Blocks of the next block to write, advanced past each block decoded.
+   --  @param Blocks The blocks, written as Layout places them.
+   --  @param Next_Block With Scan_Order, the index in Blocks of the next block to write, advanced past each
+   --  block decoded; otherwise advanced, when the scan succeeds, by the blocks Layout holds for the scan's
+   --  components.
    --  @param Predictors The DC predictions of the components, updated; reset to 0 at each restart.
    --  @param Restart The restart interval in MCUs; 0 for none.
+   --  @param Layout Where the blocks go; Component_Order and MCU_Order index Blocks from Blocks'First.
    --  @return The outcome and the blocks decoded: a failed frame or scan status, a missing table, a read failure,
    --  Coefficient_Invalid_Encoding or Restart_Invalid_State.
    function Decode_Baseline_Scan
@@ -228,7 +244,8 @@ package Jpeglib.Internal.Coefficients is
       Blocks : in out Block_Array;
       Next_Block : in out Natural;
       Predictors : in out Predictor_Array;
-      Restart : Restart_Interval := 0) return Scan_Result;
+      Restart : Restart_Interval := 0;
+      Layout : Block_Layout := Scan_Order) return Scan_Result;
 
    --  Decodes an arithmetic-coded sequential scan whose every block holds only a DC coefficient, sharing one
    --  set of DC and AC statistics; the statistics, contexts and predictors start afresh at every restart.
@@ -268,10 +285,13 @@ package Jpeglib.Internal.Coefficients is
    --  @param Scan The scan header.
    --  @param Tables The arithmetic conditioning tables defined.
    --  @param Entropy The scan's entropy-coded data, read up to the marker that ends it.
-   --  @param Blocks The blocks, written in decoding order (MCU order for an interleaved scan).
-   --  @param Next_Block Index in Blocks of the next block to write, advanced past each block decoded.
+   --  @param Blocks The blocks, written as Layout places them.
+   --  @param Next_Block With Scan_Order, the index in Blocks of the next block to write, advanced past each
+   --  block decoded; otherwise advanced, when the scan succeeds, by the blocks Layout holds for the scan's
+   --  components.
    --  @param Predictors The DC predictions of the components, updated; reset to 0 at each restart.
    --  @param Restart The restart interval in MCUs; 0 for none.
+   --  @param Layout Where the blocks go; Component_Order and MCU_Order index Blocks from Blocks'First.
    --  @return The outcome and the blocks decoded: a failed frame or scan status, a missing table, a read failure,
    --  Coefficient_Invalid_Encoding or Restart_Invalid_State.
    function Decode_Arithmetic_Sequential_Scan
@@ -282,7 +302,8 @@ package Jpeglib.Internal.Coefficients is
       Blocks : in out Block_Array;
       Next_Block : in out Natural;
       Predictors : in out Predictor_Array;
-      Restart : Restart_Interval := 0) return Scan_Result;
+      Restart : Restart_Interval := 0;
+      Layout : Block_Layout := Scan_Order) return Scan_Result;
 
    --  Decode an arithmetic-coded progressive scan, as libjpeg's
    --  decode_mcu_DC_first, _DC_refine, _AC_first and _AC_refine: the

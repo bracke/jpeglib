@@ -1033,6 +1033,10 @@ package body Jpeglib.Internal.Decoder is
       Required_Blocks : Block_Count;
       Next_Block : Natural := Blocks'First;
       Predictors : Coefficients.Predictor_Array := [others => 0];
+      --  The scans of a frame may come in any order and grouping (T.81 B.2.3); its blocks are stored by
+      --  component, as its first scan says (Coefficients.Block_Layout).
+      Layout : constant Coefficients.Block_Layout :=
+        (if Scans.Components (Header.Scan) = 1 then Coefficients.Component_Order else Coefficients.MCU_Order);
       Component_Seen : array (Component_Index) of Boolean := [others => False];
 
       procedure Mark_Scan_Components is
@@ -1266,7 +1270,8 @@ package body Jpeglib.Internal.Decoder is
               Blocks,
               Next_Block,
               Predictors,
-              Current_Header.Restart);
+              Current_Header.Restart,
+              Layout);
          if not Results.Succeeded (Scan.Outcome) then
             Result.Outcome := Scan.Outcome;
             return Result;
@@ -1328,7 +1333,10 @@ package body Jpeglib.Internal.Decoder is
       Required_Blocks : Block_Count;
       Next_Block : Natural := Blocks'First;
       Predictors : Coefficients.Predictor_Array := [others => 0];
-
+      --  The scans of a frame may come in any order and grouping (T.81 B.2.3); its blocks are stored by
+      --  component, as its first scan says (Coefficients.Block_Layout).
+      Layout : constant Coefficients.Block_Layout :=
+        (if Scans.Components (Header.Scan) = 1 then Coefficients.Component_Order else Coefficients.MCU_Order);
       Component_Seen : array (Component_Index) of Boolean := [others => False];
 
       procedure Mark_Scan_Components is
@@ -1536,7 +1544,8 @@ package body Jpeglib.Internal.Decoder is
               Blocks,
               Next_Block,
               Predictors,
-              Current_Header.Restart);
+              Current_Header.Restart,
+              Layout);
          if not Results.Succeeded (Scan.Outcome) then
             Result.Outcome := Scan.Outcome;
             return Result;

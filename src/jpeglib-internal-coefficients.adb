@@ -1077,6 +1077,132 @@ package body Jpeglib.Internal.Coefficients is
 
    type Scan_Table_Array is array (Component_Index range 1 .. 4) of Scan_Tables;
 
+   --  The index a Block_Layout gives a block it does not store.
+   Dropped_Block : constant Natural := 0;
+
+   type Layout_Offset_Array is array (Component_Index) of Long_Long_Integer;
+
+   --  What a Block_Layout needs to place the blocks of a frame.
+   --  @field Layout The layout.
+   --  @field First The index of the frame's first block.
+   --  @field Offsets With Component_Order, each component's first block counted from First; with MCU_Order,
+   --  each component's first block counted from the start of its MCU.
+   --  @field MCU_Blocks With MCU_Order, the blocks of one MCU.
+   type Layout_Plan is record
+      Layout : Block_Layout := Scan_Order;
+      First : Long_Long_Integer := 1;
+      Offsets : Layout_Offset_Array := [others => 0];
+      MCU_Blocks : Long_Long_Integer := 0;
+   end record;
+
+   --  The plan of Layout over the frame's components, its blocks from First. Every count is below
+   --  2 ** 40 (at most 255 components of at most 2 ** 16 x 2 ** 16 blocks), so none overflows.
+   function Plan_Layout (Frame : Frames.Frame; Layout : Block_Layout; First : Natural) return Layout_Plan is
+      Result : Layout_Plan := (Layout => Layout, First => Long_Long_Integer (First), others => <>);
+      Total : Long_Long_Integer := 0;
+      Item : Frames.Frame_Component;
+   begin
+      for Index in Component_Index range 1 .. Component_Index (Frames.Components (Frame)) loop
+         Item := Frames.Component (Frame, Index);
+         Result.Offsets (Index) := Total;
+         Total :=
+           Total
+           + (if Layout = MCU_Order
+              then Long_Long_Integer (Item.Horizontal_Sampling) * Long_Long_Integer (Item.Vertical_Sampling)
+              else Long_Long_Integer (Item.Block_Columns) * Long_Long_Integer (Item.Block_Rows));
+      end loop;
+      Result.MCU_Blocks := Total;
+      return Result;
+   end Plan_Layout;
+
+   --  The index in Blocks that Plan gives the block at Row and Column (from 0) of Component's block grid,
+   --  the grid padded to whole MCUs (T.81 A.2.4); Dropped_Block for an MCU padding block Component_Order
+   --  does not store; Natural'Last for an index beyond Natural, which no block array reaches. Not for
+   --  Scan_Order.
+   function Layout_Index
+     (Plan : Layout_Plan;
+      Frame : Frames.Frame;
+      Component : Component_Index;
+      Row : Natural;
+      Column : Natural) return Natural
+   is
+      Item : constant Frames.Frame_Component := Frames.Component (Frame, Component);
+      H : constant Long_Long_Integer := Long_Long_Integer (Item.Horizontal_Sampling);
+      V : constant Long_Long_Integer := Long_Long_Integer (Item.Vertical_Sampling);
+      Index : Long_Long_Integer;
+   begin
+      if Plan.Layout = MCU_Order then
+         Index :=
+           Plan.First
+           + (Long_Long_Integer (Row) / V * Long_Long_Integer (Frames.MCU_Columns (Frame))
+              + Long_Long_Integer (Column) / H)
+             * Plan.MCU_Blocks
+           + Plan.Offsets (Component)
+           + Long_Long_Integer (Row) mod V * H
+           + Long_Long_Integer (Column) mod H;
+      elsif Row >= Natural (Item.Block_Rows) or else Column >= Natural (Item.Block_Columns) then
+         return Dropped_Block;
+      else
+         Index :=
+           Plan.First + Plan.Offsets (Component)
+           + Long_Long_Integer (Row) * Long_Long_Integer (Item.Block_Columns)
+           + Long_Long_Integer (Column);
+      end if;
+
+      return (if Index > Long_Long_Integer (Natural'Last) then Natural'Last else Natural (Index));
+   end Layout_Index;
+
+   --  The blocks Plan holds for the components of Scan: their Block_Columns x Block_Rows with
+   --  Component_Order, their grids padded to whole MCUs with MCU_Order.
+   function Layout_Blocks (Plan : Layout_Plan; Frame : Frames.Frame; Scan : Scans.Scan) return Natural is
+      Item : Frames.Frame_Component;
+      Total : Long_Long_Integer := 0;
+   begin
+      for Index in Component_Index range 1 .. Component_Index (Scans.Components (Scan)) loop
+         Item := Frames.Component (Frame, Scans.Component (Scan, Index).Frame_Component);
+         Total :=
+           Total
+           + (if Plan.Layout = MCU_Order
+              then Long_Long_Integer (Frames.MCU_Columns (Frame)) * Long_Long_Integer (Item.Horizontal_Sampling)
+                   * Long_Long_Integer (Frames.MCU_Rows (Frame)) * Long_Long_Integer (Item.Vertical_Sampling)
+              else Long_Long_Integer (Item.Block_Columns) * Long_Long_Integer (Item.Block_Rows));
+      end loop;
+
+      return (if Total > Long_Long_Integer (Natural'Last) then Natural'Last else Natural (Total));
+   end Layout_Blocks;
+
+   --  Sets to zero, with MCU_Order, the MCU padding blocks of the component of a one-component scan, which
+   --  the scan does not code (T.81 A.2.2). False when a block falls outside Blocks.
+   function Clear_Padding
+     (Plan : Layout_Plan;
+      Frame : Frames.Frame;
+      Component : Component_Index;
+      Blocks : in out Block_Array) return Boolean
+   is
+      Item : constant Frames.Frame_Component := Frames.Component (Frame, Component);
+      Rows : constant Natural := Natural (Frames.MCU_Rows (Frame)) * Natural (Item.Vertical_Sampling);
+      Columns : constant Natural := Natural (Frames.MCU_Columns (Frame)) * Natural (Item.Horizontal_Sampling);
+      Target : Natural;
+   begin
+      if Plan.Layout /= MCU_Order then
+         return True;
+      end if;
+
+      for Row in 0 .. Rows - 1 loop
+         for Column in 0 .. Columns - 1 loop
+            if Row >= Natural (Item.Block_Rows) or else Column >= Natural (Item.Block_Columns) then
+               Target := Layout_Index (Plan, Frame, Component, Row, Column);
+               if Target not in Blocks'Range then
+                  return False;
+               end if;
+               Blocks (Target) := [others => 0];
+            end if;
+         end loop;
+      end loop;
+
+      return True;
+   end Clear_Padding;
+
    function Decode_Component_Block
      (Bits : in out Bit_Streams.Bit_Reader;
       Tables : Huffman.Huffman_State;
@@ -1084,7 +1210,7 @@ package body Jpeglib.Internal.Coefficients is
       Compiled : in out Scan_Tables;
       Predictors : in out Predictor_Array;
       Blocks : in out Block_Array;
-      Next_Block : in out Natural;
+      Target : Natural;
       Cache : Boolean := True;
       Differential : Boolean := False) return Boolean
    is
@@ -1136,13 +1262,14 @@ package body Jpeglib.Internal.Coefficients is
       if Failure /= No_Failure then
          Bit_Streams.Set_Failure (Bits, Block_Failure_Outcome (Bits, Failure, Source, Detail));
          return False;
-      elsif Next_Block > Blocks'Last then
-         Bit_Streams.Set_Failure (Bits, Invalid (Detail => Long_Long_Integer (Next_Block)));
+      elsif Target = Dropped_Block then
+         return True;
+      elsif Target not in Blocks'Range then
+         Bit_Streams.Set_Failure (Bits, Invalid (Detail => Long_Long_Integer (Target)));
          return False;
       end if;
 
-      Blocks (Next_Block) := Block;
-      Next_Block := Next_Block + 1;
+      Blocks (Target) := Block;
       return True;
    end Decode_Component_Block;
 
@@ -1703,7 +1830,8 @@ package body Jpeglib.Internal.Coefficients is
       Blocks : in out Block_Array;
       Next_Block : in out Natural;
       Predictors : in out Predictor_Array;
-      Restart : Restart_Interval := 0) return Scan_Result
+      Restart : Restart_Interval := 0;
+      Layout : Block_Layout := Scan_Order) return Scan_Result
    is
       Result : Scan_Result;
       Bits : Bit_Streams.Bit_Reader (Entropy);
@@ -1712,6 +1840,13 @@ package body Jpeglib.Internal.Coefficients is
       Frame_Component : Frames.Frame_Component;
       Restart_State : Restarts.Restart_State;
       Compiled : Scan_Table_Array;
+      Plan : constant Layout_Plan := Plan_Layout (Frame, Layout, Blocks'First);
+
+      --  Where the block at Row and Column (from 0) of the scan component's block grid goes.
+      function Target (Row : Natural; Column : Natural) return Natural is
+        (if Layout /= Scan_Order then Layout_Index (Plan, Frame, Scan_Component.Frame_Component, Row, Column)
+         elsif Next_Block = Dropped_Block then Natural'Last
+         else Next_Block);
 
       function Accept_Restart_When_Due (More_MCUs : Boolean) return Results.Result is
          Marker : Bit_Streams.Entropy_Read_Result;
@@ -1756,11 +1891,13 @@ package body Jpeglib.Internal.Coefficients is
          for Row in 1 .. Natural (Frame_Component.Block_Rows) loop
             for Column in 1 .. Natural (Frame_Component.Block_Columns) loop
                if not Decode_Component_Block
-                   (Bits, Tables, Scan_Component, Compiled (1), Predictors, Blocks, Next_Block,
+                   (Bits, Tables, Scan_Component, Compiled (1), Predictors, Blocks, Target (Row - 1, Column - 1),
                     Differential => Frames.Mode (Frame) = Differential_Sequential_DCT)
                then
                   Result.Outcome := Bit_Streams.Failure (Bits);
                   return Result;
+               elsif Layout = Scan_Order then
+                  Next_Block := Next_Block + 1;
                end if;
 
                if Restart /= 0 then
@@ -1796,12 +1933,16 @@ package body Jpeglib.Internal.Coefficients is
                              Compiled (Component_Index'Min (Scan_Index, Compiled'Last)),
                              Predictors,
                              Blocks,
-                             Next_Block,
+                             Target
+                               ((MCU_R - 1) * Natural (Frame_Component.Vertical_Sampling) + V - 1,
+                                (MCU_C - 1) * Natural (Frame_Component.Horizontal_Sampling) + H - 1),
                              Cache => Scan_Index <= Compiled'Last,
                              Differential => Frames.Mode (Frame) = Differential_Sequential_DCT)
                         then
                            Result.Outcome := Bit_Streams.Failure (Bits);
                            return Result;
+                        elsif Layout = Scan_Order then
+                           Next_Block := Next_Block + 1;
                         end if;
                      end loop;
                   end loop;
@@ -1825,6 +1966,16 @@ package body Jpeglib.Internal.Coefficients is
                end if;
             end loop;
          end loop;
+      end if;
+
+      if Layout /= Scan_Order then
+         if Scans.Components (Scan) = 1
+           and then not Clear_Padding (Plan, Frame, Scans.Component (Scan, 1).Frame_Component, Blocks)
+         then
+            Result.Outcome := Invalid (Detail => Long_Long_Integer (Blocks'Length));
+            return Result;
+         end if;
+         Next_Block := Next_Block + Layout_Blocks (Plan, Frame, Scan);
       end if;
 
       Result.Blocks_Decoded := Block_Count (Next_Block - Blocks'First);
@@ -2014,7 +2165,8 @@ package body Jpeglib.Internal.Coefficients is
       Blocks : in out Block_Array;
       Next_Block : in out Natural;
       Predictors : in out Predictor_Array;
-      Restart : Restart_Interval := 0) return Scan_Result
+      Restart : Restart_Interval := 0;
+      Layout : Block_Layout := Scan_Order) return Scan_Result
    is
       use type Bit_Streams.Read_Status;
 
@@ -2098,13 +2250,21 @@ package body Jpeglib.Internal.Coefficients is
          return Results.Succeeded (Outcome);
       end Advance;
 
-      --  Decode the next block of the component at Scan_Index into
-      --  Blocks (Next_Block). False, with Result.Outcome set, on a failure.
-      function Decode_Block (Scan_Index : Component_Index) return Boolean is
+      Plan : constant Layout_Plan := Plan_Layout (Frame, Layout, Blocks'First);
+
+      --  Decode the next block of the component at Scan_Index, the block at Row and Column (from 0) of
+      --  its block grid, into the block of Blocks that Layout gives it: Blocks (Next_Block) with
+      --  Scan_Order, none for a padding block Component_Order drops. False, with Result.Outcome set, on a
+      --  failure.
+      function Decode_Block (Scan_Index : Component_Index; Row : Natural; Column : Natural) return Boolean is
          Component : constant Component_Index := Scan_Components (Scan_Index).Frame_Component;
+         Target : constant Natural :=
+           (if Layout /= Scan_Order then Layout_Index (Plan, Frame, Component, Row, Column)
+            elsif Next_Block = Dropped_Block then Natural'Last
+            else Next_Block);
       begin
-         if Next_Block > Blocks'Last then
-            Result.Outcome := Invalid (Detail => Long_Long_Integer (Next_Block));
+         if Target /= Dropped_Block and then Target not in Blocks'Range then
+            Result.Outcome := Invalid (Detail => Long_Long_Integer (Target));
             return False;
          end if;
 
@@ -2128,9 +2288,13 @@ package body Jpeglib.Internal.Coefficients is
             return False;
          end if;
 
-         Blocks (Next_Block) := Block;
+         if Target /= Dropped_Block then
+            Blocks (Target) := Block;
+         end if;
          Predictors (Component) := DC_Predictor (Arithmetic_Predictor);
-         Next_Block := Next_Block + 1;
+         if Layout = Scan_Order then
+            Next_Block := Next_Block + 1;
+         end if;
          return True;
       end Decode_Block;
    begin
@@ -2173,7 +2337,7 @@ package body Jpeglib.Internal.Coefficients is
          begin
          for Row in 1 .. Block_Rows loop
             for Column in 1 .. Block_Columns loop
-               if not Decode_Block (1) then
+               if not Decode_Block (1, Row - 1, Column - 1) then
                   return Result;
                end if;
 
@@ -2193,7 +2357,11 @@ package body Jpeglib.Internal.Coefficients is
                for Scan_Index in Component_Index range 1 .. Component_Total loop
                   for V in 1 .. Natural (Frame_Components (Scan_Index).Vertical_Sampling) loop
                      for H in 1 .. Natural (Frame_Components (Scan_Index).Horizontal_Sampling) loop
-                        if not Decode_Block (Scan_Index) then
+                        if not Decode_Block
+                            (Scan_Index,
+                             (MCU_R - 1) * Natural (Frame_Components (Scan_Index).Vertical_Sampling) + V - 1,
+                             (MCU_C - 1) * Natural (Frame_Components (Scan_Index).Horizontal_Sampling) + H - 1)
+                        then
                            return Result;
                         end if;
                      end loop;
@@ -2208,6 +2376,16 @@ package body Jpeglib.Internal.Coefficients is
                end if;
             end loop;
          end loop;
+      end if;
+
+      if Layout /= Scan_Order then
+         if Component_Total = 1
+           and then not Clear_Padding (Plan, Frame, Scan_Components (1).Frame_Component, Blocks)
+         then
+            Result.Outcome := Invalid (Detail => Long_Long_Integer (Blocks'Length));
+            return Result;
+         end if;
+         Next_Block := Next_Block + Layout_Blocks (Plan, Frame, Scan);
       end if;
 
       Result.Blocks_Decoded := Block_Count (Next_Block - Blocks'First);

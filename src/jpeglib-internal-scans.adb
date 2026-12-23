@@ -182,6 +182,14 @@ package body Jpeglib.Internal.Scans is
          if Progressive then
             Result_Scan.Outcome := Invalid (Segment, Spectral_Start_Byte.Source);
             return Result_Scan;
+         elsif Result_Scan.Ah /= 0 then
+            --  T.81 Table B.3: Ah is 0 in a lossless scan, and in a differential lossless one (Annex J).
+            Result_Scan.Outcome :=
+              Invalid
+                (Segment,
+                 Approximation_Byte.Source,
+                 Long_Long_Integer (Approximation_Byte.Value));
+            return Result_Scan;
          end if;
       elsif not Progressive
         and then (Result_Scan.Ss /= 0
