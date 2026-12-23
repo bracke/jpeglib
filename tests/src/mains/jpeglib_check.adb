@@ -171,18 +171,25 @@ begin
       end if;
    end;
 
-   declare
-      Status : Integer;
-   begin
-      Status := Run ("documentation", Root, Root & "/tests/bin/jpeglib_docs", No_Args);
+   --  GNATdoc reads only the sources, so the documentation result does not depend on the platform. It runs
+   --  on Linux (the host with /proc/version); Windows and macOS skip it, because GNATdoc's libadalang
+   --  closure does not build from source there, and their CI jobs install no GNATdoc.
+   if not Ada.Directories.Exists ("/proc/version") then
+      Ada.Text_IO.Put_Line ("jpeglib_check: documentation skipped: runs on Linux only");
+   else
+      declare
+         Status : Integer;
+      begin
+         Status := Run ("documentation", Root, Root & "/tests/bin/jpeglib_docs", No_Args);
 
-      if Status /= 0 then
-         Ada.Text_IO.Put_Line ("jpeglib_check: documentation failed");
-         Ada.Command_Line.Set_Exit_Status
-           (Ada.Command_Line.Exit_Status (Jpeglib_Tools.Code (Jpeglib_Tools.Documentation_Failure)));
-         return;
-      end if;
-   end;
+         if Status /= 0 then
+            Ada.Text_IO.Put_Line ("jpeglib_check: documentation failed");
+            Ada.Command_Line.Set_Exit_Status
+              (Ada.Command_Line.Exit_Status (Jpeglib_Tools.Code (Jpeglib_Tools.Documentation_Failure)));
+            return;
+         end if;
+      end;
+   end if;
 
    declare
       Status : Integer;

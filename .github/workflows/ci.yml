@@ -72,6 +72,32 @@ jobs:
         shell: bash
         run: alr settings --global --set solver.timeout 600
 
+      - name: Restore GNATdoc
+        # GNATdoc builds from source (about 30 minutes), so its Alire install is cached. Linux only:
+        # jpeglib_docs runs there, and GNATdoc's libadalang closure does not build from source on the
+        # Windows and macOS runners. Before the apt packages: libaunit-dev brings the system GNAT 14,
+        # which alr would otherwise build GNATdoc with, and which has no gprbuild configuration.
+        if: runner.os == 'Linux'
+        id: gnatdoc
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.alire
+          key: gnatdoc-25.2.0-${{ runner.os }}-${{ runner.arch }}
+
+      - name: Install GNATdoc
+        # jpeglib_docs requires a GNATdoc run without warnings; 25.2.0 is the version it is verified with.
+        if: runner.os == 'Linux' && steps.gnatdoc.outputs.cache-hit != 'true'
+        shell: bash
+        run: alr install gnatdoc=25.2.0
+
+      - name: Save GNATdoc
+        # Saved now rather than at the end of the job, so a later failing step does not lose the build.
+        if: runner.os == 'Linux' && steps.gnatdoc.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.alire
+          key: gnatdoc-25.2.0-${{ runner.os }}-${{ runner.arch }}
+
       - name: Refresh platform-local Alire locks
         working-directory: jpeglib
         shell: bash
@@ -153,28 +179,6 @@ jobs:
         working-directory: jpeglib/tests
         shell: bash
         run: alr --non-interactive build
-
-      - name: Restore GNATdoc
-        # GNATdoc builds from source (about 30 minutes), so its Alire install is cached.
-        id: gnatdoc
-        uses: actions/cache/restore@v6
-        with:
-          path: ~/.alire
-          key: gnatdoc-25.2.0-${{ runner.os }}-${{ runner.arch }}
-
-      - name: Install GNATdoc
-        # jpeglib_docs requires a GNATdoc run without warnings; 25.2.0 is the version it is verified with.
-        if: steps.gnatdoc.outputs.cache-hit != 'true'
-        shell: bash
-        run: alr install gnatdoc=25.2.0
-
-      - name: Save GNATdoc
-        # Saved now rather than at the end of the job, so a later failing step does not lose the build.
-        if: steps.gnatdoc.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
-        with:
-          path: ~/.alire
-          key: gnatdoc-25.2.0-${{ runner.os }}-${{ runner.arch }}
 
       - name: Install GNATprove
         # Pinned to the GNAT 15 line the toolchain is pinned to. Unpinned, alr
