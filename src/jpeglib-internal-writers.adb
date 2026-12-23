@@ -1,4 +1,5 @@
 with Jpeglib.Errors;
+with Jpeglib.Internal.Library_Policy;
 with Jpeglib.Internal.Markers;
 
 package body Jpeglib.Internal.Writers is
@@ -17,6 +18,26 @@ package body Jpeglib.Internal.Writers is
       29, 22, 15, 23, 30, 37, 44, 51,
       58, 59, 52, 45, 38, 31, 39, 46,
       53, 60, 61, 54, 47, 55, 62, 63];
+
+   --  The scan rules of Library_Policy.Scan_Header_Is_Legal for a scan of Scan_Components components of
+   --  an 8-bit frame of as many components (the lossless frames these writers pair with are 8-bit; the
+   --  DCT rules do not depend on the precision).
+   function Scan_Is_Legal
+     (Mode : Frame_Mode;
+      Scan_Components : Component_Count;
+      Spectral_Start : Spectral_Selection_Index;
+      Spectral_End : Spectral_Selection_Index;
+      Ah : Successive_Approximation_Value;
+      Al : Successive_Approximation_Value) return Boolean is
+     (Library_Policy.Scan_Header_Is_Legal
+        (Mode,
+         Precision => 8,
+         Component_Total => Scan_Components,
+         Scan_Components => Scan_Components,
+         Spectral_Start => Spectral_Start,
+         Spectral_End => Spectral_End,
+         Successive_High => Ah,
+         Successive_Low => Al));
 
    function Write_All
      (Output : in out Streams.Destination'Class;
@@ -99,23 +120,41 @@ package body Jpeglib.Internal.Writers is
    function Write_DQT
      (Output : in out Streams.Destination'Class;
       Table_Index : Quantization_Table_Index;
-      Table : Quantization.Quantization_Table) return Results.Result
+      Table : Quantization.Quantization_Table;
+      Precision : Sample_Precision := 8) return Results.Result
    is
-      Payload : Streams.Byte_Array (1 .. 65);
+      Wide : Boolean := False;
       Natural_Index : Coefficient_Index;
    begin
-      Payload (1) := Byte (Table_Index);
-
-      for Zigzag_Index in Coefficient_Index loop
-         Natural_Index := Zigzag_To_Natural (Zigzag_Index);
-         if Table (Natural_Index) > 255 then
-            return Results.Failure (Errors.Table_Invalid_Definition);
+      --  T.81 B.2.4.1: Pq = 0 gives 8-bit Qk, Pq = 1 16-bit Qk, and Pq shall be 0 for 8-bit sample
+      --  precision. A table with an entry above 255 is written with Pq = 1, allowed only for P = 12.
+      for Value of Table loop
+         if Value > 255 then
+            Wide := True;
          end if;
-
-         Payload (2 + Natural (Zigzag_Index)) := Byte (Table (Natural_Index));
       end loop;
 
-      return Write_Segment (Output, Markers.DQT, Payload);
+      if Wide and then Precision /= 12 then
+         return Results.Failure (Errors.Table_Invalid_Definition);
+      end if;
+
+      declare
+         Payload : Streams.Byte_Array (1 .. (if Wide then 129 else 65));
+      begin
+         Payload (1) := Byte ((if Wide then 16 else 0) + Natural (Table_Index));
+
+         for Zigzag_Index in Coefficient_Index loop
+            Natural_Index := Zigzag_To_Natural (Zigzag_Index);
+            if Wide then
+               Payload (2 + 2 * Natural (Zigzag_Index)) := Byte (Natural (Table (Natural_Index)) / 256);
+               Payload (3 + 2 * Natural (Zigzag_Index)) := Byte (Natural (Table (Natural_Index)) mod 256);
+            else
+               Payload (2 + Natural (Zigzag_Index)) := Byte (Table (Natural_Index));
+            end if;
+         end loop;
+
+         return Write_Segment (Output, Markers.DQT, Payload);
+      end;
    end Write_DQT;
 
    function Write_DHT
@@ -200,87 +239,6 @@ package body Jpeglib.Internal.Writers is
       return Write_Segment (Output, Markers.SOF0, Payload);
    end Write_SOF0_Grayscale;
 
-   function Write_SOF2_Grayscale
-     (Output : in out Streams.Destination'Class;
-      Width : Image_Width;
-      Height : Image_Height;
-      Quantization_Table : Quantization_Table_Index := 0) return Results.Result
-   is
-      Payload : Streams.Byte_Array (1 .. 9);
-   begin
-      if Width > 65_535 or else Height > 65_535 then
-         return Results.Failure (Errors.Frame_Invalid_Definition);
-      end if;
-
-      Payload :=
-        [8,
-         Byte (Natural (Height) / 256),
-         Byte (Natural (Height) mod 256),
-         Byte (Natural (Width) / 256),
-         Byte (Natural (Width) mod 256),
-         1,
-         1,
-         16#11#,
-         Byte (Quantization_Table)];
-      return Write_Segment (Output, Markers.SOF2, Payload);
-   end Write_SOF2_Grayscale;
-
-   function Write_SOF0_Gray_Alpha
-     (Output : in out Streams.Destination'Class;
-      Width : Image_Width;
-      Height : Image_Height;
-      Quantization_Table : Quantization_Table_Index := 0) return Results.Result
-   is
-      Payload : Streams.Byte_Array (1 .. 12);
-   begin
-      if Width > 65_535 or else Height > 65_535 then
-         return Results.Failure (Errors.Frame_Invalid_Definition);
-      end if;
-
-      Payload :=
-        [8,
-         Byte (Natural (Height) / 256),
-         Byte (Natural (Height) mod 256),
-         Byte (Natural (Width) / 256),
-         Byte (Natural (Width) mod 256),
-         2,
-         1,
-         16#11#,
-         Byte (Quantization_Table),
-         2,
-         16#11#,
-         Byte (Quantization_Table)];
-      return Write_Segment (Output, Markers.SOF0, Payload);
-   end Write_SOF0_Gray_Alpha;
-
-   function Write_SOF2_Gray_Alpha
-     (Output : in out Streams.Destination'Class;
-      Width : Image_Width;
-      Height : Image_Height;
-      Quantization_Table : Quantization_Table_Index := 0) return Results.Result
-   is
-      Payload : Streams.Byte_Array (1 .. 12);
-   begin
-      if Width > 65_535 or else Height > 65_535 then
-         return Results.Failure (Errors.Frame_Invalid_Definition);
-      end if;
-
-      Payload :=
-        [8,
-         Byte (Natural (Height) / 256),
-         Byte (Natural (Height) mod 256),
-         Byte (Natural (Width) / 256),
-         Byte (Natural (Width) mod 256),
-         2,
-         1,
-         16#11#,
-         Byte (Quantization_Table),
-         2,
-         16#11#,
-         Byte (Quantization_Table)];
-      return Write_Segment (Output, Markers.SOF2, Payload);
-   end Write_SOF2_Gray_Alpha;
-
    function Write_SOF9_Grayscale
      (Output : in out Streams.Destination'Class;
       Width : Image_Width;
@@ -305,87 +263,6 @@ package body Jpeglib.Internal.Writers is
          Byte (Quantization_Table)];
       return Write_Segment (Output, Markers.SOF9, Payload);
    end Write_SOF9_Grayscale;
-
-   function Write_SOF9_Gray_Alpha
-     (Output : in out Streams.Destination'Class;
-      Width : Image_Width;
-      Height : Image_Height;
-      Quantization_Table : Quantization_Table_Index := 0) return Results.Result
-   is
-      Payload : Streams.Byte_Array (1 .. 12);
-   begin
-      if Width > 65_535 or else Height > 65_535 then
-         return Results.Failure (Errors.Frame_Invalid_Definition);
-      end if;
-
-      Payload :=
-        [8,
-         Byte (Natural (Height) / 256),
-         Byte (Natural (Height) mod 256),
-         Byte (Natural (Width) / 256),
-         Byte (Natural (Width) mod 256),
-         2,
-         1,
-         16#11#,
-         Byte (Quantization_Table),
-         2,
-         16#11#,
-         Byte (Quantization_Table)];
-      return Write_Segment (Output, Markers.SOF9, Payload);
-   end Write_SOF9_Gray_Alpha;
-
-   function Write_SOF10_Grayscale
-     (Output : in out Streams.Destination'Class;
-      Width : Image_Width;
-      Height : Image_Height;
-      Quantization_Table : Quantization_Table_Index := 0) return Results.Result
-   is
-      Payload : Streams.Byte_Array (1 .. 9);
-   begin
-      if Width > 65_535 or else Height > 65_535 then
-         return Results.Failure (Errors.Frame_Invalid_Definition);
-      end if;
-
-      Payload :=
-        [8,
-         Byte (Natural (Height) / 256),
-         Byte (Natural (Height) mod 256),
-         Byte (Natural (Width) / 256),
-         Byte (Natural (Width) mod 256),
-         1,
-         1,
-         16#11#,
-         Byte (Quantization_Table)];
-      return Write_Segment (Output, Markers.SOF10, Payload);
-   end Write_SOF10_Grayscale;
-
-   function Write_SOF10_Gray_Alpha
-     (Output : in out Streams.Destination'Class;
-      Width : Image_Width;
-      Height : Image_Height;
-      Quantization_Table : Quantization_Table_Index := 0) return Results.Result
-   is
-      Payload : Streams.Byte_Array (1 .. 12);
-   begin
-      if Width > 65_535 or else Height > 65_535 then
-         return Results.Failure (Errors.Frame_Invalid_Definition);
-      end if;
-
-      Payload :=
-        [8,
-         Byte (Natural (Height) / 256),
-         Byte (Natural (Height) mod 256),
-         Byte (Natural (Width) / 256),
-         Byte (Natural (Width) mod 256),
-         2,
-         1,
-         16#11#,
-         Byte (Quantization_Table),
-         2,
-         16#11#,
-         Byte (Quantization_Table)];
-      return Write_Segment (Output, Markers.SOF10, Payload);
-   end Write_SOF10_Gray_Alpha;
 
    function Write_SOF3_Grayscale
      (Output : in out Streams.Destination'Class;
@@ -815,82 +692,6 @@ package body Jpeglib.Internal.Writers is
       return Write_Segment (Output, Markers.SOF0, Payload);
    end Write_SOF0_YCbCr;
 
-   function Write_SOF2_YCbCr
-     (Output : in out Streams.Destination'Class;
-      Width : Image_Width;
-      Height : Image_Height;
-      Luma_Horizontal_Sampling : Positive;
-      Luma_Vertical_Sampling : Positive;
-      Luma_Quantization_Table : Quantization_Table_Index := 0;
-      Chroma_Quantization_Table : Quantization_Table_Index := 1) return Results.Result
-   is
-      Payload : Streams.Byte_Array (1 .. 15);
-   begin
-      if Width > 65_535
-        or else Height > 65_535
-        or else Luma_Horizontal_Sampling > 4
-        or else Luma_Vertical_Sampling > 4
-      then
-         return Results.Failure (Errors.Frame_Invalid_Definition);
-      end if;
-
-      Payload :=
-        [8,
-         Byte (Natural (Height) / 256),
-         Byte (Natural (Height) mod 256),
-         Byte (Natural (Width) / 256),
-         Byte (Natural (Width) mod 256),
-         3,
-         1,
-         Byte (Luma_Horizontal_Sampling * 16 + Luma_Vertical_Sampling),
-         Byte (Luma_Quantization_Table),
-         2,
-         16#11#,
-         Byte (Chroma_Quantization_Table),
-         3,
-         16#11#,
-         Byte (Chroma_Quantization_Table)];
-      return Write_Segment (Output, Markers.SOF2, Payload);
-   end Write_SOF2_YCbCr;
-
-   function Write_SOF9_YCbCr
-     (Output : in out Streams.Destination'Class;
-      Width : Image_Width;
-      Height : Image_Height;
-      Luma_Horizontal_Sampling : Positive;
-      Luma_Vertical_Sampling : Positive;
-      Luma_Quantization_Table : Quantization_Table_Index := 0;
-      Chroma_Quantization_Table : Quantization_Table_Index := 1) return Results.Result
-   is
-      Payload : Streams.Byte_Array (1 .. 15);
-   begin
-      if Width > 65_535
-        or else Height > 65_535
-        or else Luma_Horizontal_Sampling > 4
-        or else Luma_Vertical_Sampling > 4
-      then
-         return Results.Failure (Errors.Frame_Invalid_Definition);
-      end if;
-
-      Payload :=
-        [8,
-         Byte (Natural (Height) / 256),
-         Byte (Natural (Height) mod 256),
-         Byte (Natural (Width) / 256),
-         Byte (Natural (Width) mod 256),
-         3,
-         1,
-         Byte (Luma_Horizontal_Sampling * 16 + Luma_Vertical_Sampling),
-         Byte (Luma_Quantization_Table),
-         2,
-         16#11#,
-         Byte (Chroma_Quantization_Table),
-         3,
-         16#11#,
-         Byte (Chroma_Quantization_Table)];
-      return Write_Segment (Output, Markers.SOF9, Payload);
-   end Write_SOF9_YCbCr;
-
    function Write_SOF10_YCbCr
      (Output : in out Streams.Destination'Class;
       Width : Image_Width;
@@ -959,6 +760,10 @@ package body Jpeglib.Internal.Writers is
          0,
          Byte (Point_Transform)];
    begin
+      if not Scan_Is_Legal (Lossless, 1, Predictor, 0, 0, Point_Transform) then
+         return Results.Failure (Errors.Scan_Invalid_Definition);
+      end if;
+
       return Write_Segment (Output, Markers.SOS, Payload);
    end Write_SOS_Lossless_Grayscale;
 
@@ -980,6 +785,10 @@ package body Jpeglib.Internal.Writers is
          0,
          Byte (Point_Transform)];
    begin
+      if not Scan_Is_Legal (Lossless, 3, Predictor, 0, 0, Point_Transform) then
+         return Results.Failure (Errors.Scan_Invalid_Definition);
+      end if;
+
       return Write_Segment (Output, Markers.SOS, Payload);
    end Write_SOS_Lossless_RGB;
 
@@ -1003,6 +812,10 @@ package body Jpeglib.Internal.Writers is
          0,
          Byte (Point_Transform)];
    begin
+      if not Scan_Is_Legal (Lossless, 4, Predictor, 0, 0, Point_Transform) then
+         return Results.Failure (Errors.Scan_Invalid_Definition);
+      end if;
+
       return Write_Segment (Output, Markers.SOS, Payload);
    end Write_SOS_Lossless_CMYK;
 
@@ -1022,6 +835,10 @@ package body Jpeglib.Internal.Writers is
          0,
          Byte (Point_Transform)];
    begin
+      if not Scan_Is_Legal (Lossless, 2, Predictor, 0, 0, Point_Transform) then
+         return Results.Failure (Errors.Scan_Invalid_Definition);
+      end if;
+
       return Write_Segment (Output, Markers.SOS, Payload);
    end Write_SOS_Lossless_Gray_Alpha;
 
@@ -1060,6 +877,13 @@ package body Jpeglib.Internal.Writers is
          Byte (Spectral_End),
          Byte (Natural (Ah) * 16 + Natural (Al))];
    begin
+      --  These one-component headers also serve the sequential arithmetic scans (Ss = 0, Se = 63).
+      if not Scan_Is_Legal (Progressive_DCT, 1, Spectral_Start, Spectral_End, Ah, Al)
+        and then not Scan_Is_Legal (Extended_Sequential_DCT, 1, Spectral_Start, Spectral_End, Ah, Al)
+      then
+         return Results.Failure (Errors.Scan_Invalid_Definition);
+      end if;
+
       return Write_Segment (Output, Markers.SOS, Payload);
    end Write_SOS_Grayscale_Progressive;
 
@@ -1106,6 +930,10 @@ package body Jpeglib.Internal.Writers is
          Byte (Spectral_End),
          Byte (Natural (Ah) * 16 + Natural (Al))];
    begin
+      if not Scan_Is_Legal (Progressive_DCT, 3, Spectral_Start, Spectral_End, Ah, Al) then
+         return Results.Failure (Errors.Scan_Invalid_Definition);
+      end if;
+
       return Write_Segment (Output, Markers.SOS, Payload);
    end Write_SOS_YCbCr_Progressive_DC;
 
@@ -1127,6 +955,13 @@ package body Jpeglib.Internal.Writers is
          Byte (Spectral_End),
          Byte (Natural (Ah) * 16 + Natural (Al))];
    begin
+      --  These one-component headers also serve the sequential arithmetic scans (Ss = 0, Se = 63).
+      if not Scan_Is_Legal (Progressive_DCT, 1, Spectral_Start, Spectral_End, Ah, Al)
+        and then not Scan_Is_Legal (Extended_Sequential_DCT, 1, Spectral_Start, Spectral_End, Ah, Al)
+      then
+         return Results.Failure (Errors.Scan_Invalid_Definition);
+      end if;
+
       return Write_Segment (Output, Markers.SOS, Payload);
    end Write_SOS_Component_Progressive;
 

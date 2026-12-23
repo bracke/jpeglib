@@ -47,8 +47,12 @@ acceptance failure diagnostics are intentionally runtime-checked because they
 depend on segment-reader IO and diagnostic construction.
 `Jpeglib.Internal.Library_Policy` is proved for IO-free public decode/encode
 entry-state predicates, metadata total/segment/callback accounting, metadata
-retention policy, scan-header legality, and output span/resource-limit
-arithmetic. The runtime-heavy callers keep their stream, marker, and diagnostic
+retention policy, frame sample-precision legality (T.81 Table B.2), scan-header
+legality (T.81 B.2.3, G.1.1.1, Table H.1), and output span/resource-limit
+arithmetic. The encoder's frame writers (`Jpeglib.Internal.Encoder_Headers`) and
+SOS writers (`Jpeglib.Internal.Writers`) call the frame-precision and scan-header
+predicates before writing a header, so these proved predicates are the single
+statement of those rules. The runtime-heavy callers keep their stream, marker, and diagnostic
 work outside SPARK while the proved predicates define the boundary conditions
 they enforce.
 

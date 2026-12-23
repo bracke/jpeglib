@@ -23,10 +23,12 @@ through the separate `jpeglib_decode_raw` process oracle. CMYK/YCCK rows also
 fail if the installed `ffmpeg` command cannot decode baseline/progressive
 artifacts to matching RGB conversion bytes. Lossless Huffman grayscale/RGB rows,
 including restarted artifacts, also fail if `ffmpeg` cannot decode the generated
-artifact to matching raw gray/RGB bytes. Arithmetic sequential/progressive and
-differential DCT rows fail if `ffmpeg` stops rejecting the generated advanced
-artifact on this host. Hierarchical DCT/lossless rows fail if `ffmpeg` no longer
-returns the documented same-length mismatching byte stream. Those outcomes are
+artifact to matching raw gray/RGB bytes. Arithmetic sequential/progressive rows
+fail if `ffmpeg` stops rejecting the generated advanced artifact on this host.
+Differential DCT and hierarchical DCT/lossless rows fail if `ffmpeg` no longer
+returns the documented same-length mismatching byte stream (a differential mode
+writes a hierarchical stream: DHP, a non-differential frame, then a differential
+frame, T.81 Annex J; `ffmpeg` decodes only the first frame). Those outcomes are
 part of the current conformance contract.
 
 The current required advanced oracle is native and process-isolated:

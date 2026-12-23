@@ -3691,7 +3691,7 @@ package body Jpeglib_Testing.Test_Foundation is
         (not Jpeglib.Results.Succeeded (Encode_Result),
          "public grayscale coefficient encode accepted the wrong block count");
       Assert
-        (Encode_Result.First_Error.Code = Jpeglib.Errors.Output_Limit_Exceeded,
+        (Encode_Result.First_Error.Code = Jpeglib.Errors.Frame_Invalid_Definition,
          "public grayscale coefficient encode used wrong block-count error");
    end Public_Coefficient_Encoding_Grayscale_Baseline;
 
@@ -3842,7 +3842,7 @@ package body Jpeglib_Testing.Test_Foundation is
         (not Jpeglib.Results.Succeeded (Encode_Result),
          "public YCbCr coefficient encode accepted mismatched block count");
       Assert
-        (Encode_Result.First_Error.Code = Jpeglib.Errors.Output_Limit_Exceeded,
+        (Encode_Result.First_Error.Code = Jpeglib.Errors.Frame_Invalid_Definition,
          "public YCbCr coefficient encode used wrong block-count error");
    end Public_Coefficient_Encoding_YCbCr_Baseline;
 
@@ -29983,6 +29983,7 @@ package body Jpeglib_Testing.Test_Foundation is
      (T : in out AUnit.Test_Cases.Test_Case'Class)
    is
       pragma Unreferenced (T);
+      use type Jpeglib.Encoding.Progressive_Script;
 
       type Mode_List is array (Positive range <>) of Jpeglib.Encoding.Encoding_Mode;
       type Script_List is array (Positive range <>) of Jpeglib.Encoding.Progressive_Script;
@@ -30111,7 +30112,15 @@ package body Jpeglib_Testing.Test_Foundation is
             end loop;
          else
             for Script of DCT_Scripts loop
-               Check (Mode, Script);
+               --  A differential mode with a progressive script is refused (headers_fix.differential_*).
+               if Script = Jpeglib.Encoding.No_Progressive
+                 or else Mode not in Jpeglib.Encoding.Differential_Sequential_DCT
+                   | Jpeglib.Encoding.Arithmetic_Differential_Sequential_DCT
+                   | Jpeglib.Encoding.Hierarchical_Differential_Sequential_DCT
+                   | Jpeglib.Encoding.Hierarchical_Arithmetic_Differential_Sequential_DCT
+               then
+                  Check (Mode, Script);
+               end if;
             end loop;
          end if;
       end loop;
@@ -32520,10 +32529,11 @@ package body Jpeglib_Testing.Test_Foundation is
            (if Mode = Jpeglib.Encoding.Arithmetic_Differential_Sequential_DCT
             then Jpeglib.Arithmetic
             else Jpeglib.Huffman);
+         --  The stream is hierarchical: DHP, a non-differential frame, then the differential frame.
          Expected_Mode : constant Jpeglib.Frame_Mode :=
-           (if Progressive = Jpeglib.Encoding.No_Progressive
-            then Jpeglib.Differential_Sequential_DCT
-            else Jpeglib.Differential_Progressive_DCT);
+           (if Mode = Jpeglib.Encoding.Arithmetic_Differential_Sequential_DCT
+            then Jpeglib.Extended_Sequential_DCT
+            else Jpeglib.Baseline_DCT);
          Expected_Color : constant Jpeglib.Encoded_Color_Model :=
            Expected_Color_Model (Format);
       begin
@@ -32548,6 +32558,13 @@ package body Jpeglib_Testing.Test_Foundation is
              Subsampling => Subsampling,
              others => <>));
          Outcome := Jpeglib.Encoding.Encode_Image (Encoder, Input);
+         if Progressive /= Jpeglib.Encoding.No_Progressive then
+            --  No differential progressive frame is written (headers_fix.differential_*).
+            Assert
+              (Outcome.First_Error.Code = Jpeglib.Errors.Unsupported_Feature,
+               Label & " differential progressive DCT encode was not refused");
+            return;
+         end if;
          Assert
            (Jpeglib.Results.Succeeded (Outcome),
             Label & " differential DCT encode failed: "
@@ -32572,8 +32589,8 @@ package body Jpeglib_Testing.Test_Foundation is
 
          Header := Jpeglib.Decoding.Header (Decoder);
          Assert (Header.Mode = Expected_Mode, Label & " differential DCT mode mismatch");
-         Assert (Header.Progressive = (Progressive /= Jpeglib.Encoding.No_Progressive),
-                 Label & " differential DCT progressive flag mismatch");
+         Assert (Header.Hierarchical, Label & " differential DCT stream is not hierarchical");
+         Assert (not Header.Progressive, Label & " differential DCT progressive flag mismatch");
          Assert (Header.Entropy = Expected_Entropy, Label & " differential DCT entropy mismatch");
          Assert (Header.Color_Model = Expected_Color, Label & " differential DCT color model mismatch");
          Assert (Header.Restart = Restart, Label & " differential DCT restart mismatch");
@@ -32834,13 +32851,9 @@ package body Jpeglib_Testing.Test_Foundation is
          Header : Jpeglib.Decoding.Image_Info;
          Expected_Entropy : constant Jpeglib.Entropy_Mode :=
            (if Is_Arithmetic_Mode (Mode) then Jpeglib.Arithmetic else Jpeglib.Huffman);
+         --  The first frame is non-differential in every hierarchical mode (T.81 Annex J).
          Expected_Mode : constant Jpeglib.Frame_Mode :=
-           (if Is_Differential_Mode (Mode) then
-              (if Progressive = Jpeglib.Encoding.No_Progressive then
-                  Jpeglib.Differential_Sequential_DCT
-               else
-                  Jpeglib.Differential_Progressive_DCT)
-            elsif Progressive = Jpeglib.Encoding.No_Progressive then
+           (if Progressive = Jpeglib.Encoding.No_Progressive then
               (if Is_Arithmetic_Mode (Mode) then
                   Jpeglib.Extended_Sequential_DCT
                else
@@ -32892,6 +32905,13 @@ package body Jpeglib_Testing.Test_Foundation is
              Subsampling => Subsampling,
              others => <>));
          Outcome := Jpeglib.Encoding.Encode_Image (Encoder, Input);
+         if Is_Differential_Mode (Mode) and then Progressive /= Jpeglib.Encoding.No_Progressive then
+            --  No differential progressive frame is written (headers_fix.differential_*).
+            Assert
+              (Outcome.First_Error.Code = Jpeglib.Errors.Unsupported_Feature,
+               Case_Label & " differential progressive DCT encode was not refused");
+            return;
+         end if;
          Assert
            (Jpeglib.Results.Succeeded (Outcome),
             Case_Label & " hierarchical DCT encode failed: "
@@ -35238,7 +35258,7 @@ package body Jpeglib_Testing.Test_Foundation is
            (Jpeglib.Decoding.State (Decoder) = Jpeglib.Decoding.Completed,
             Label & " differential lossless grayscale decoder state mismatch");
          Header := Jpeglib.Decoding.Header (Decoder);
-         Assert (Header.Mode = Jpeglib.Differential_Lossless, Label & " grayscale mode mismatch");
+         Assert (Header.Hierarchical and then Header.Mode = Jpeglib.Lossless, Label & " grayscale mode mismatch");
          Assert (Header.Entropy = Expected_Entropy, Label & " grayscale entropy mismatch");
          Assert (Header.Color_Model = Jpeglib.Grayscale, Label & " grayscale color model mismatch");
          Assert (Header.Restart = Restart, Label & " grayscale restart mismatch");
@@ -35305,7 +35325,7 @@ package body Jpeglib_Testing.Test_Foundation is
             Label & " differential lossless gray-alpha decode failed: "
             & Jpeglib.Errors.Error_Code'Image (Outcome.First_Error.Code));
          Header := Jpeglib.Decoding.Header (Decoder);
-         Assert (Header.Mode = Jpeglib.Differential_Lossless, Label & " gray-alpha mode mismatch");
+         Assert (Header.Hierarchical and then Header.Mode = Jpeglib.Lossless, Label & " gray-alpha mode mismatch");
          Assert (Header.Entropy = Expected_Entropy, Label & " gray-alpha entropy mismatch");
          Assert (Header.Components = 2, Label & " gray-alpha component count mismatch");
          Assert (Header.Color_Model = Jpeglib.Unknown, Label & " gray-alpha color model mismatch");
@@ -35373,7 +35393,7 @@ package body Jpeglib_Testing.Test_Foundation is
             Label & " differential lossless RGB decode failed: "
             & Jpeglib.Errors.Error_Code'Image (Outcome.First_Error.Code));
          Header := Jpeglib.Decoding.Header (Decoder);
-         Assert (Header.Mode = Jpeglib.Differential_Lossless, Label & " RGB mode mismatch");
+         Assert (Header.Hierarchical and then Header.Mode = Jpeglib.Lossless, Label & " RGB mode mismatch");
          Assert (Header.Entropy = Expected_Entropy, Label & " RGB entropy mismatch");
          Assert (Header.Color_Model = Jpeglib.RGB, Label & " RGB color model mismatch");
          Assert (Header.Restart = Restart, Label & " RGB restart mismatch");
@@ -35475,7 +35495,7 @@ package body Jpeglib_Testing.Test_Foundation is
             Case_Name & " differential lossless RGB-family decode failed: "
             & Jpeglib.Errors.Error_Code'Image (Outcome.First_Error.Code));
          Header := Jpeglib.Decoding.Header (Decoder);
-         Assert (Header.Mode = Jpeglib.Differential_Lossless, Case_Name & " RGB-family mode mismatch");
+         Assert (Header.Hierarchical and then Header.Mode = Jpeglib.Lossless, Case_Name & " RGB-family mode mismatch");
          Assert (Header.Entropy = Expected_Entropy, Case_Name & " RGB-family entropy mismatch");
          Assert (Header.Color_Model = Jpeglib.RGB, Case_Name & " RGB-family color model mismatch");
          Assert (Header.Restart = Restart, Case_Name & " RGB-family restart mismatch");
@@ -35545,7 +35565,7 @@ package body Jpeglib_Testing.Test_Foundation is
             Case_Name & " differential lossless decode failed: "
             & Jpeglib.Errors.Error_Code'Image (Outcome.First_Error.Code));
          Header := Jpeglib.Decoding.Header (Decoder);
-         Assert (Header.Mode = Jpeglib.Differential_Lossless, Case_Name & " mode mismatch");
+         Assert (Header.Hierarchical and then Header.Mode = Jpeglib.Lossless, Case_Name & " mode mismatch");
          Assert (Header.Entropy = Expected_Entropy, Case_Name & " entropy mismatch");
          Assert (Header.Color_Model = Expected_Color, Case_Name & " color model mismatch");
          Assert (Header.Restart = 1, Case_Name & " restart mismatch");
@@ -35626,7 +35646,7 @@ package body Jpeglib_Testing.Test_Foundation is
             Case_Name & " differential lossless decode failed: "
             & Jpeglib.Errors.Error_Code'Image (Outcome.First_Error.Code));
          Header := Jpeglib.Decoding.Header (Decoder);
-         Assert (Header.Mode = Jpeglib.Differential_Lossless, Case_Name & " mode mismatch");
+         Assert (Header.Hierarchical and then Header.Mode = Jpeglib.Lossless, Case_Name & " mode mismatch");
          Assert (Header.Entropy = Expected_Entropy, Case_Name & " entropy mismatch");
          Assert (Header.Color_Model = Expected_Color, Case_Name & " color model mismatch");
          Assert
@@ -35707,13 +35727,8 @@ package body Jpeglib_Testing.Test_Foundation is
            when others =>
              Jpeglib.Arithmetic);
 
-      function Expected_Mode (Mode : Jpeglib.Encoding.Encoding_Mode) return Jpeglib.Frame_Mode is
-        (case Mode is
-           when Jpeglib.Encoding.Hierarchical_Differential_Lossless_Huffman
-              | Jpeglib.Encoding.Hierarchical_Arithmetic_Differential_Lossless =>
-             Jpeglib.Differential_Lossless,
-           when others =>
-             Jpeglib.Lossless);
+      --  Every hierarchical mode writes a non-differential first frame (T.81 Annex J; headers_fix.differential_*).
+      Expected_Mode : constant Jpeglib.Frame_Mode := Jpeglib.Lossless;
 
       function Marker_Count
         (Storage : Jpeglib.Streams.Byte_Array;
@@ -35767,14 +35782,16 @@ package body Jpeglib_Testing.Test_Foundation is
       is
       begin
          case Mode is
-            when Jpeglib.Encoding.Hierarchical_Lossless_Huffman =>
+            when Jpeglib.Encoding.Hierarchical_Lossless_Huffman
+               | Jpeglib.Encoding.Hierarchical_Differential_Lossless_Huffman =>
                Assert
                  (Marker_Count (Storage, Last, Jpeglib.Internal.Markers.SOF7) = 1,
                   Label & " hierarchical Huffman continuation SOF7 count mismatch");
                Assert
                  (Marker_Count (Storage, Last, Jpeglib.Internal.Markers.SOF15) = 0,
                   Label & " hierarchical Huffman unexpected SOF15 continuation");
-            when Jpeglib.Encoding.Hierarchical_Arithmetic_Lossless =>
+            when Jpeglib.Encoding.Hierarchical_Arithmetic_Lossless
+               | Jpeglib.Encoding.Hierarchical_Arithmetic_Differential_Lossless =>
                Assert
                  (Marker_Count (Storage, Last, Jpeglib.Internal.Markers.SOF15) = 1,
                   Label & " hierarchical arithmetic continuation SOF15 count mismatch");
@@ -35845,7 +35862,7 @@ package body Jpeglib_Testing.Test_Foundation is
             Label & " hierarchical grayscale decoder state mismatch");
          Header := Jpeglib.Decoding.Header (Decoder);
          Assert (Header.Hierarchical, Label & " grayscale hierarchical flag mismatch");
-         Assert (Header.Mode = Expected_Mode (Mode), Label & " grayscale mode mismatch");
+         Assert (Header.Mode = Expected_Mode, Label & " grayscale mode mismatch");
          Assert (Header.Entropy = Expected_Entropy (Mode), Label & " grayscale entropy mismatch");
          Assert (Header.Color_Model = Jpeglib.Grayscale, Label & " grayscale color model mismatch");
          Assert (Decoded_Storage = Input_Storage, Label & " grayscale pixel mismatch");
@@ -35904,7 +35921,7 @@ package body Jpeglib_Testing.Test_Foundation is
             & Jpeglib.Errors.Error_Code'Image (Outcome.First_Error.Code));
          Header := Jpeglib.Decoding.Header (Decoder);
          Assert (Header.Hierarchical, Label & " gray-alpha hierarchical flag mismatch");
-         Assert (Header.Mode = Expected_Mode (Mode), Label & " gray-alpha mode mismatch");
+         Assert (Header.Mode = Expected_Mode, Label & " gray-alpha mode mismatch");
          Assert (Header.Entropy = Expected_Entropy (Mode), Label & " gray-alpha entropy mismatch");
          Assert (Header.Components = 2, Label & " gray-alpha component count mismatch");
          Assert (Header.Color_Model = Jpeglib.Unknown, Label & " gray-alpha color model mismatch");
@@ -35964,7 +35981,7 @@ package body Jpeglib_Testing.Test_Foundation is
             & Jpeglib.Errors.Error_Code'Image (Outcome.First_Error.Code));
          Header := Jpeglib.Decoding.Header (Decoder);
          Assert (Header.Hierarchical, Label & " RGB hierarchical flag mismatch");
-         Assert (Header.Mode = Expected_Mode (Mode), Label & " RGB mode mismatch");
+         Assert (Header.Mode = Expected_Mode, Label & " RGB mode mismatch");
          Assert (Header.Entropy = Expected_Entropy (Mode), Label & " RGB entropy mismatch");
          Assert (Header.Color_Model = Jpeglib.RGB, Label & " RGB color model mismatch");
          Assert (Decoded_Storage = Input_Storage, Label & " RGB pixel mismatch");
@@ -36063,7 +36080,7 @@ package body Jpeglib_Testing.Test_Foundation is
             & Jpeglib.Errors.Error_Code'Image (Outcome.First_Error.Code));
          Header := Jpeglib.Decoding.Header (Decoder);
          Assert (Header.Hierarchical, Case_Name & " RGB-family hierarchical flag mismatch");
-         Assert (Header.Mode = Expected_Mode (Mode), Case_Name & " RGB-family mode mismatch");
+         Assert (Header.Mode = Expected_Mode, Case_Name & " RGB-family mode mismatch");
          Assert (Header.Entropy = Expected_Entropy (Mode), Case_Name & " RGB-family entropy mismatch");
          Assert (Header.Color_Model = Jpeglib.RGB, Case_Name & " RGB-family color model mismatch");
          Assert (Decoded_Storage = Expected_RGB, Case_Name & " RGB-family pixel mismatch");
@@ -36136,7 +36153,7 @@ package body Jpeglib_Testing.Test_Foundation is
             & Jpeglib.Errors.Error_Code'Image (Outcome.First_Error.Code));
          Header := Jpeglib.Decoding.Header (Decoder);
          Assert (Header.Hierarchical, Case_Name & " hierarchical flag mismatch");
-         Assert (Header.Mode = Expected_Mode (Mode), Case_Name & " mode mismatch");
+         Assert (Header.Mode = Expected_Mode, Case_Name & " mode mismatch");
          Assert (Header.Entropy = Expected_Entropy (Mode), Case_Name & " entropy mismatch");
          Assert (Header.Color_Model = Expected_Color, Case_Name & " color model mismatch");
          Assert (Header.Restart = 1, Case_Name & " restart mismatch");
@@ -36189,13 +36206,9 @@ package body Jpeglib_Testing.Test_Foundation is
 
          Last := Positive (Jpeglib.Streams.Offset (Destination));
          Assert_Continuation_Frame (Encoded_Storage, Last, Mode, Label & " restarted grayscale");
-         Expected_Restarts :=
-           (case Mode is
-              when Jpeglib.Encoding.Hierarchical_Lossless_Huffman
-                 | Jpeglib.Encoding.Hierarchical_Arithmetic_Lossless =>
-                2,
-              when others =>
-                1);
+         --  Every hierarchical mode writes a first frame and a differential frame (T.81 Annex J), one
+         --  restart marker in each.
+         Expected_Restarts := 2;
          Assert
            (Restart_Marker_Count (Encoded_Storage, Last) = Expected_Restarts,
             Label & " restarted hierarchical grayscale RST count mismatch");
@@ -36213,7 +36226,7 @@ package body Jpeglib_Testing.Test_Foundation is
          Header := Jpeglib.Decoding.Header (Decoder);
          Assert (Header.Hierarchical, Label & " restarted grayscale hierarchical flag mismatch");
          Assert (Header.Restart = 2, Label & " restarted grayscale interval mismatch");
-         Assert (Header.Mode = Expected_Mode (Mode), Label & " restarted grayscale mode mismatch");
+         Assert (Header.Mode = Expected_Mode, Label & " restarted grayscale mode mismatch");
          Assert (Header.Entropy = Expected_Entropy (Mode), Label & " restarted grayscale entropy mismatch");
          Assert (Header.Color_Model = Jpeglib.Grayscale, Label & " restarted grayscale color model mismatch");
          Assert (Decoded_Storage = Input_Storage, Label & " restarted grayscale pixel mismatch");
@@ -36315,7 +36328,7 @@ package body Jpeglib_Testing.Test_Foundation is
             & Jpeglib.Errors.Error_Code'Image (Outcome.First_Error.Code));
          Header := Jpeglib.Decoding.Header (Decoder);
          Assert (Header.Hierarchical, Case_Name & " hierarchical flag mismatch");
-         Assert (Header.Mode = Expected_Mode (Mode), Case_Name & " mode mismatch");
+         Assert (Header.Mode = Expected_Mode, Case_Name & " mode mismatch");
          Assert (Header.Entropy = Expected_Entropy (Mode), Case_Name & " entropy mismatch");
          Assert (Header.Color_Model = Expected_Color, Case_Name & " color model mismatch");
          Assert
@@ -38486,6 +38499,18 @@ package body Jpeglib_Testing.Test_Foundation is
              Subsampling => Subsampling,
              others => <>));
          Outcome := Jpeglib.Encoding.Encode_Image (Encoder, Input);
+         if Script in Jpeglib.Encoding.Balanced_Progressive | Jpeglib.Encoding.Fast_Preview_Progressive
+           and then Mode in Jpeglib.Encoding.Differential_Sequential_DCT
+             | Jpeglib.Encoding.Arithmetic_Differential_Sequential_DCT
+             | Jpeglib.Encoding.Hierarchical_Differential_Sequential_DCT
+             | Jpeglib.Encoding.Hierarchical_Arithmetic_Differential_Sequential_DCT
+         then
+            --  No differential progressive frame is written (headers_fix.differential_*).
+            Assert
+              (Outcome.First_Error.Code = Jpeglib.Errors.Unsupported_Feature,
+               "V1 encode matrix accepted differential progressive " & Label);
+            return;
+         end if;
          Assert
            (Jpeglib.Results.Succeeded (Outcome),
             "V1 encode matrix failed for "
