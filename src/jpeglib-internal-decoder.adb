@@ -21,6 +21,8 @@ package body Jpeglib.Internal.Decoder is
    ICC_APP2_Header_Length : constant Byte_Count := 14;
    Exif_Header_Length : constant Natural := 6;
    Adobe_APP14_Header_Length : constant Natural := 12;
+   --  The JFIF APP0 payload up to the thumbnail size, the least libjpeg accepts as a JFIF marker.
+   JFIF_APP0_Header_Length : constant Natural := 14;
    subtype Metadata_Prefix_Index is Positive range 1 .. Max_Metadata_Prefix;
    type Metadata_Prefix is array (Metadata_Prefix_Index) of Byte;
 
@@ -586,6 +588,8 @@ package body Jpeglib.Internal.Decoder is
          Parse_Exif_Orientation (Result, Prefix, Prefix_Length);
       elsif Kind = Metadata.Adobe_APP14 then
          Parse_Adobe_APP14_Transform (Result, Prefix, Prefix_Length);
+      elsif Kind = Metadata.JFIF and then Prefix_Length >= JFIF_APP0_Header_Length then
+         Result.Has_JFIF_APP0 := True;
       end if;
 
       if Retain_Metadata_Payload (Metadata_Policy, Kind, Selected_Metadata, Metadata_Buffer) then

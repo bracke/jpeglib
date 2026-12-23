@@ -39,6 +39,8 @@ package Jpeglib.Internal.Decoder is
    --  @field ICC_Profile_Fragment_Seen Which fragment sequence numbers have been read.
    --  @field Has_Exif_Orientation Whether an Exif APP1 gave a known orientation.
    --  @field Exif_Orientation That orientation; meaningful when Has_Exif_Orientation.
+   --  @field Has_JFIF_APP0 Whether a JFIF APP0 segment (identifier "JFIF" and a payload of at least 14 bytes)
+   --  was read.
    --  @field Has_Adobe_APP14_Transform Whether an Adobe APP14 segment was read.
    --  @field Adobe_APP14_Transform Its transform flag (0 none, 1 YCbCr, 2 YCCK).
    --  @field Hierarchical Whether a DHP marker was read.
@@ -65,6 +67,7 @@ package Jpeglib.Internal.Decoder is
       ICC_Profile_Fragment_Seen : ICC_Fragment_Seen_Array := [others => False];
       Has_Exif_Orientation : Boolean := False;
       Exif_Orientation : Metadata.Exif_Orientation := Metadata.Orientation_Normal;
+      Has_JFIF_APP0 : Boolean := False;
       Has_Adobe_APP14_Transform : Boolean := False;
       Adobe_APP14_Transform : Natural range 0 .. 255 := 0;
       Hierarchical : Boolean := False;

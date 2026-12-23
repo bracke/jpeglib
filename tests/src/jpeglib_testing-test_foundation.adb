@@ -17903,7 +17903,9 @@ package body Jpeglib_Testing.Test_Foundation is
            (Jpeglib.Decoding.State (Decoder) = Jpeglib.Decoding.Completed,
             "unknown-color three-component image decoder state mismatch");
          Info := Jpeglib.Decoding.Header (Decoder);
-         Assert (Info.Color_Model = Jpeglib.Unknown, "unknown-color image color model mismatch");
+         --  Identifiers other than 1, 2, 3 and 'R', 'G', 'B' with no JFIF or Adobe marker are YCbCr, as in
+         --  libjpeg; mid-grey is the same in either model.
+         Assert (Info.Color_Model = Jpeglib.YCbCr, "unknown-color image color model mismatch");
          Assert (Storage (1 .. 3) = [128, 128, 128], "unknown-color first RGB pixel mismatch");
       end Decode_Unknown_JPEG;
 
@@ -17971,7 +17973,8 @@ package body Jpeglib_Testing.Test_Foundation is
             "unknown-color progressive three-component image decode failed: "
             & Jpeglib.Errors.Error_Code'Image (Outcome.First_Error.Code));
          Info := Jpeglib.Decoding.Header (Decoder);
-         Assert (Info.Color_Model = Jpeglib.Unknown, "unknown-color progressive color model mismatch");
+         --  As for the sequential case: unrecognised identifiers without markers are YCbCr, as in libjpeg.
+         Assert (Info.Color_Model = Jpeglib.YCbCr, "unknown-color progressive color model mismatch");
          Assert (Info.Progressive, "unknown-color progressive header flag mismatch");
          Assert
            (Output_Storage (Output_Storage'First .. Output_Storage'First + 2) = [128, 128, 128],
@@ -18022,7 +18025,8 @@ package body Jpeglib_Testing.Test_Foundation is
             "unknown-color lossless three-component image decode failed: "
             & Jpeglib.Errors.Error_Code'Image (Outcome.First_Error.Code));
          Info := Jpeglib.Decoding.Header (Decoder);
-         Assert (Info.Color_Model = Jpeglib.Unknown, "unknown-color lossless color model mismatch");
+         --  As for the DCT cases: unrecognised identifiers without markers are YCbCr, as in libjpeg.
+         Assert (Info.Color_Model = Jpeglib.YCbCr, "unknown-color lossless color model mismatch");
          Assert (Info.Mode = Jpeglib.Lossless, "unknown-color lossless mode mismatch");
          Assert (Output_Storage = [128, 128, 128], "unknown-color lossless RGB pixel mismatch");
       end Decode_Unknown_Lossless;
@@ -18090,9 +18094,10 @@ package body Jpeglib_Testing.Test_Foundation is
             "unknown-color four-component DCT image decode failed: "
             & Jpeglib.Errors.Error_Code'Image (Outcome.First_Error.Code));
          Info := Jpeglib.Decoding.Header (Decoder);
-         Assert (Info.Color_Model = Jpeglib.Unknown, "unknown-color four-component DCT model mismatch");
+         --  Four components without an Adobe marker are CMYK, as in libjpeg; C = M = Y = K = 128 is black.
+         Assert (Info.Color_Model = Jpeglib.CMYK, "unknown-color four-component DCT model mismatch");
          Assert
-           (Output_Storage (Output_Storage'First .. Output_Storage'First + 3) = [128, 128, 128, 128],
+           (Output_Storage (Output_Storage'First .. Output_Storage'First + 3) = [0, 0, 0, 17],
             "unknown-color four-component DCT RGBA pixel mismatch");
       end Decode_Unknown_Four_Component_DCT;
 
@@ -18170,12 +18175,13 @@ package body Jpeglib_Testing.Test_Foundation is
             "unknown-color four-component progressive image decode failed: "
             & Jpeglib.Errors.Error_Code'Image (Outcome.First_Error.Code));
          Info := Jpeglib.Decoding.Header (Decoder);
+         --  Four components without an Adobe marker are CMYK, as in libjpeg; C = M = Y = K = 128 is black.
          Assert
-           (Info.Color_Model = Jpeglib.Unknown,
+           (Info.Color_Model = Jpeglib.CMYK,
             "unknown-color four-component progressive model mismatch");
          Assert (Info.Progressive, "unknown-color four-component progressive flag mismatch");
          Assert
-           (Output_Storage (Output_Storage'First .. Output_Storage'First + 3) = [128, 128, 128, 128],
+           (Output_Storage (Output_Storage'First .. Output_Storage'First + 3) = [0, 0, 0, 17],
             "unknown-color four-component progressive RGBA pixel mismatch");
       end Decode_Unknown_Four_Component_Progressive;
 
@@ -18228,9 +18234,10 @@ package body Jpeglib_Testing.Test_Foundation is
             "unknown-color four-component lossless image decode failed: "
             & Jpeglib.Errors.Error_Code'Image (Outcome.First_Error.Code));
          Info := Jpeglib.Decoding.Header (Decoder);
-         Assert (Info.Color_Model = Jpeglib.Unknown, "unknown-color four-component lossless model mismatch");
+         --  Four components without an Adobe marker are CMYK, as in libjpeg; C = M = Y = K = 128 is black.
+         Assert (Info.Color_Model = Jpeglib.CMYK, "unknown-color four-component lossless model mismatch");
          Assert (Info.Mode = Jpeglib.Lossless, "unknown-color four-component lossless mode mismatch");
-         Assert (Output_Storage = [128, 128, 128, 128], "unknown-color four-component lossless RGBA mismatch");
+         Assert (Output_Storage = [0, 0, 0, 17], "unknown-color four-component lossless RGBA mismatch");
       end Decode_Unknown_Four_Component_Lossless;
 
       procedure Decode_Unknown_Differential_Lossless is
@@ -18334,7 +18341,7 @@ package body Jpeglib_Testing.Test_Foundation is
             & Jpeglib.Errors.Error_Code'Image (Outcome.First_Error.Code));
          Info := Jpeglib.Decoding.Header (Decoder);
          Assert
-           (Info.Color_Model = Jpeglib.Unknown,
+           (Info.Color_Model = Jpeglib.YCbCr,
             "unknown-color differential-lossless three-component model mismatch");
          Assert
            (Info.Mode = Jpeglib.Differential_Lossless,
@@ -18355,13 +18362,13 @@ package body Jpeglib_Testing.Test_Foundation is
             & Jpeglib.Errors.Error_Code'Image (Outcome.First_Error.Code));
          Info := Jpeglib.Decoding.Header (Decoder);
          Assert
-           (Info.Color_Model = Jpeglib.Unknown,
+           (Info.Color_Model = Jpeglib.CMYK,
             "unknown-color differential-lossless four-component model mismatch");
          Assert
            (Info.Mode = Jpeglib.Differential_Lossless,
             "unknown-color differential-lossless four-component mode mismatch");
          Assert
-           (RGBA_Storage = [128, 128, 128, 128],
+           (RGBA_Storage = [0, 0, 0, 17],
             "unknown-color differential-lossless four-component RGBA mismatch");
       end Decode_Unknown_Differential_Lossless;
 
@@ -18525,7 +18532,7 @@ package body Jpeglib_Testing.Test_Foundation is
             & " marker=" & Jpeglib.Marker_Code'Image (Outcome.First_Error.Context.Marker));
          Info := Jpeglib.Decoding.Header (Decoder);
          Assert
-           (Info.Color_Model = Jpeglib.Unknown,
+           (Info.Color_Model = Jpeglib.YCbCr,
             "unknown-color arithmetic differential-lossless three-component model mismatch");
          Assert
            (Info.Mode = Jpeglib.Differential_Lossless,
@@ -18551,7 +18558,7 @@ package body Jpeglib_Testing.Test_Foundation is
             & " marker=" & Jpeglib.Marker_Code'Image (Outcome.First_Error.Context.Marker));
          Info := Jpeglib.Decoding.Header (Decoder);
          Assert
-           (Info.Color_Model = Jpeglib.Unknown,
+           (Info.Color_Model = Jpeglib.CMYK,
             "unknown-color arithmetic differential-lossless four-component model mismatch");
          Assert
            (Info.Mode = Jpeglib.Differential_Lossless,
@@ -18560,7 +18567,7 @@ package body Jpeglib_Testing.Test_Foundation is
            (Info.Entropy = Jpeglib.Arithmetic,
             "unknown-color arithmetic differential-lossless four-component entropy mismatch");
          Assert
-           (RGBA_Storage = [128, 128, 128, 128],
+           (RGBA_Storage = [0, 0, 0, 17],
             "unknown-color arithmetic differential-lossless four-component RGBA mismatch");
       end Decode_Unknown_Arithmetic_Differential_Lossless;
    begin

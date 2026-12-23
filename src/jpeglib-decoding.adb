@@ -618,7 +618,10 @@ package body Jpeglib.Decoding is
       end;
    end Compose_Hierarchical_DCT_Continuation;
 
-   function To_Image_Info (Header_Result : Internal.Decoder.Header_Result) return Image_Info is
+   --  The public header of Header_Result, with Coefficient_Blocks set to Coefficient_Count.
+   function To_Image_Info
+     (Header_Result : Internal.Decoder.Header_Result;
+      Coefficient_Count : Block_Count) return Image_Info is
    begin
       return
         (Width => Internal.Frames.Width (Header_Result.Frame),
@@ -640,12 +643,7 @@ package body Jpeglib.Decoding is
             else 0),
          Color_Model => Internal.Decoding_Support.Infer_Color_Model (Header_Result),
          Restart => Header_Result.Restart,
-         Coefficient_Blocks =>
-           (if not Internal.Frames.Height_Defined (Header_Result.Frame)
-            then 0
-            elsif Internal.Frames.Mode (Header_Result.Frame) in Lossless | Differential_Lossless
-            then Internal.Decoding_Support.Lossless_Coefficient_Blocks (Header_Result.Frame)
-            else Internal.Frames.Total_Blocks (Header_Result.Frame)),
+         Coefficient_Blocks => Coefficient_Count,
          Metadata_Segments => Header_Result.Metadata_Segments,
          Metadata_Bytes => Header_Result.Metadata_Bytes,
          Retained_Metadata_Bytes => Header_Result.Retained_Metadata_Bytes,
@@ -673,6 +671,35 @@ package body Jpeglib.Decoding is
       end if;
       Object.Current_State := Failed;
    end Fail_With;
+
+   --  Sets Object.Header_Info from Header_Result. Coefficient_Blocks is 0 while the height is not defined,
+   --  the lossless sample count for a lossless frame and the padded block count otherwise.
+   --  @param Object The decoder; it fails with the outcome when the sample count cannot be formed.
+   --  @param Header_Result The header to describe.
+   --  @return Success, or the failure of Decoding_Support.Lossless_Sample_Count.
+   function Store_Header_Info
+     (Object : in out Decoder;
+      Header_Result : Internal.Decoder.Header_Result) return Results.Result
+   is
+      Lossless_Count : Internal.Decoding_Support.Sample_Count_Result;
+      Count : Block_Count := 0;
+   begin
+      if not Internal.Frames.Height_Defined (Header_Result.Frame) then
+         Count := 0;
+      elsif Internal.Frames.Mode (Header_Result.Frame) in Lossless | Differential_Lossless then
+         Lossless_Count := Internal.Decoding_Support.Lossless_Sample_Count (Header_Result.Frame);
+         if not Results.Succeeded (Lossless_Count.Outcome) then
+            Fail_With (Object, Lossless_Count.Outcome.First_Error);
+            return Results.Failure (Object.First_Error);
+         end if;
+         Count := Lossless_Count.Samples;
+      else
+         Count := Internal.Frames.Total_Blocks (Header_Result.Frame);
+      end if;
+
+      Object.Header_Info := To_Image_Info (Header_Result, Count);
+      return Results.Success;
+   end Store_Header_Info;
 
    procedure Initialize
      (Object : in out Decoder;
@@ -729,7 +756,13 @@ package body Jpeglib.Decoding is
          return Results.Failure (Object.First_Error);
       end if;
 
-      Object.Header_Info := To_Image_Info (Header_Result);
+      declare
+         Info_Outcome : constant Results.Result := Store_Header_Info (Object, Header_Result);
+      begin
+         if not Results.Succeeded (Info_Outcome) then
+            return Info_Outcome;
+         end if;
+      end;
       Object.Saved_Header := Header_Result;
       Object.Current_State := Header_Ready;
       return Results.Success;
@@ -878,7 +911,9 @@ package body Jpeglib.Decoding is
          use type Internal.Bit_Streams.Entropy_Bits;
          use type Internal.Bit_Streams.Entropy_Byte_Kind;
          Header : Internal.Decoder.Header_Result renames Object.Saved_Header;
-         Required : constant Block_Count := Internal.Decoding_Support.Lossless_Coefficient_Blocks (Header.Frame);
+         Sample_Count : constant Internal.Decoding_Support.Sample_Count_Result :=
+           Internal.Decoding_Support.Lossless_Sample_Count (Header.Frame);
+         Required : constant Block_Count := Sample_Count.Samples;
          Component_Total : constant Component_Index := Component_Index (Internal.Frames.Components (Header.Frame));
          type Context_Array is array (Component_Index range <>) of Internal.Arithmetic.DC_Context_Index;
          type DC_Bin_Set_Array is array (Component_Index range <>) of
@@ -1590,7 +1625,10 @@ package body Jpeglib.Decoding is
             return Ending.Outcome;
          end Decode_Arithmetic_Lossless_Coefficient_Scan;
       begin
-         if Required = 0 or else Block_Count (Blocks'Length) < Required then
+         if not Results.Succeeded (Sample_Count.Outcome) then
+            Fail_With (Object, Sample_Count.Outcome.First_Error);
+            return Results.Failure (Object.First_Error);
+         elsif Required = 0 or else Block_Count (Blocks'Length) < Required then
             Fail_With
               (Object,
                Errors.Make
@@ -1633,7 +1671,13 @@ package body Jpeglib.Decoding is
 
          Store_Blocks;
          Object.Saved_Header.Saw_SOS := False;
-         Object.Header_Info := To_Image_Info (Object.Saved_Header);
+         declare
+            Info_Outcome : constant Results.Result := Store_Header_Info (Object, Object.Saved_Header);
+         begin
+            if not Results.Succeeded (Info_Outcome) then
+               return Info_Outcome;
+            end if;
+         end;
          Object.Current_State := Completed;
          Blocks_Decoded := Required;
          return Results.Success;
@@ -1713,7 +1757,10 @@ package body Jpeglib.Decoding is
       end;
 
       Object.Saved_Header := Result.Header;
-      Object.Header_Info := To_Image_Info (Result.Header);
+      Header_Outcome := Store_Header_Info (Object, Result.Header);
+      if not Results.Succeeded (Header_Outcome) then
+         return Header_Outcome;
+      end if;
       Blocks_Decoded := Result.Blocks_Decoded;
       Object.Current_State := Completed;
       return Results.Success;
@@ -2013,11 +2060,15 @@ package body Jpeglib.Decoding is
       end Store_Raw_Blocks;
 
       function Decode_Lossless_Raw_From_Coefficients return Results.Result is
-         Required : constant Block_Count := Internal.Decoding_Support.Lossless_Coefficient_Blocks (Header.Frame);
+         Sample_Count : constant Internal.Decoding_Support.Sample_Count_Result :=
+           Internal.Decoding_Support.Lossless_Sample_Count (Header.Frame);
+         Required : constant Block_Count := Sample_Count.Samples;
          Blocks_Decoded : Block_Count := 0;
 
       begin
-         if Required = 0
+         if not Results.Succeeded (Sample_Count.Outcome) then
+            return Sample_Count.Outcome;
+         elsif Required = 0
            or else Coefficient_Bytes (Required) > Object.Decode_Limits.Max_Coefficient_Bytes
            or else Coefficient_Bytes (Required) + Component_Plane_Bytes > Object.Decode_Limits.Max_Allocation_Bytes
          then
@@ -2090,7 +2141,10 @@ package body Jpeglib.Decoding is
          end if;
 
          Object.Saved_Header.Frame := Header.Frame;
-         Object.Header_Info := To_Image_Info (Object.Saved_Header);
+         Header_Outcome := Store_Header_Info (Object, Object.Saved_Header);
+         if not Results.Succeeded (Header_Outcome) then
+            return Header_Outcome;
+         end if;
       end if;
 
       if Internal.Frames.Mode (Header.Frame)
@@ -2170,7 +2224,10 @@ package body Jpeglib.Decoding is
             end;
 
             Object.Saved_Header := Result.Header;
-            Object.Header_Info := To_Image_Info (Result.Header);
+            Header_Outcome := Store_Header_Info (Object, Result.Header);
+            if not Results.Succeeded (Header_Outcome) then
+               return Header_Outcome;
+            end if;
          end;
 
          Store_Raw_Blocks
@@ -3616,7 +3673,10 @@ package body Jpeglib.Decoding is
          end if;
 
          Object.Saved_Header.Frame := Header.Frame;
-         Object.Header_Info := To_Image_Info (Object.Saved_Header);
+         Header_Outcome := Store_Header_Info (Object, Object.Saved_Header);
+         if not Results.Succeeded (Header_Outcome) then
+            return Header_Outcome;
+         end if;
       end if;
 
       Components := Internal.Frames.Components (Header.Frame);
@@ -3755,7 +3815,10 @@ package body Jpeglib.Decoding is
             end;
 
             Object.Saved_Header := Result.Header;
-            Object.Header_Info := To_Image_Info (Result.Header);
+            Header_Outcome := Store_Header_Info (Object, Result.Header);
+            if not Results.Succeeded (Header_Outcome) then
+               return Header_Outcome;
+            end if;
          end;
 
          if Components = 1 then

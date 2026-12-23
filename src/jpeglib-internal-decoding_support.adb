@@ -1,4 +1,5 @@
 with Jpeglib.Errors;
+with Jpeglib.Internal.Checked_Arithmetic;
 with Jpeglib.Internal.Bytes;
 with Jpeglib.Internal.Markers;
 with Jpeglib.Internal.Segments;
@@ -53,78 +54,65 @@ package body Jpeglib.Internal.Decoding_Support is
       return Results.Success;
    end Parse_Known_Height_DNL;
 
-   function Infer_Color_Model (Frame : Frames.Frame) return Encoded_Color_Model is
-      C1 : Frames.Frame_Component;
-      C2 : Frames.Frame_Component;
-      C3 : Frames.Frame_Component;
-      C4 : Frames.Frame_Component;
+   function Infer_Color_Model (Header_Result : Decoder.Header_Result) return Encoded_Color_Model is
+      Frame : Frames.Frame renames Header_Result.Frame;
+
+      function Identifier (Index : Component_Index) return Component_Identifier is
+        (Frames.Component (Frame, Index).Identifier);
+
+      function Named (Index : Component_Index; Letter : Character) return Boolean is
+        (Identifier (Index) = Component_Identifier (Character'Pos (Letter)));
    begin
       case Frames.Components (Frame) is
          when 1 =>
             return Grayscale;
-         when 2 =>
-            return Unknown;
          when 3 =>
-            C1 := Frames.Component (Frame, 1);
-            C2 := Frames.Component (Frame, 2);
-            C3 := Frames.Component (Frame, 3);
-            if C1.Identifier = 1 and then C2.Identifier = 2 and then C3.Identifier = 3 then
+            if Identifier (1) = 1 and then Identifier (2) = 2 and then Identifier (3) = 3 then
                return YCbCr;
-            elsif C1.Identifier = Component_Identifier (Character'Pos ('R'))
-              and then C2.Identifier = Component_Identifier (Character'Pos ('G'))
-              and then C3.Identifier = Component_Identifier (Character'Pos ('B'))
-            then
+            elsif Named (1, 'R') and then Named (2, 'G') and then Named (3, 'B') then
                return RGB;
+            elsif Header_Result.Has_JFIF_APP0 then
+               return YCbCr;
+            elsif Header_Result.Has_Adobe_APP14_Transform then
+               return (if Header_Result.Adobe_APP14_Transform = 0 then RGB else YCbCr);
             else
-               return Unknown;
+               return YCbCr;
             end if;
          when 4 =>
-            C1 := Frames.Component (Frame, 1);
-            C2 := Frames.Component (Frame, 2);
-            C3 := Frames.Component (Frame, 3);
-            C4 := Frames.Component (Frame, 4);
-            if C1.Identifier = Component_Identifier (Character'Pos ('C'))
-              and then C2.Identifier = Component_Identifier (Character'Pos ('M'))
-              and then C3.Identifier = Component_Identifier (Character'Pos ('Y'))
-              and then C4.Identifier = Component_Identifier (Character'Pos ('K'))
-            then
-               return CMYK;
+            if Header_Result.Has_Adobe_APP14_Transform and then Header_Result.Adobe_APP14_Transform /= 0 then
+               return YCCK;
             else
-               return Unknown;
+               return CMYK;
             end if;
          when others =>
             return Unknown;
       end case;
    end Infer_Color_Model;
 
-   function Infer_Color_Model (Header_Result : Decoder.Header_Result) return Encoded_Color_Model is
-      Frame_Model : constant Encoded_Color_Model := Infer_Color_Model (Header_Result.Frame);
-   begin
-      if Frame_Model = CMYK
-        and then Header_Result.Has_Adobe_APP14_Transform
-        and then Header_Result.Adobe_APP14_Transform = 2
-      then
-         return YCCK;
-      end if;
-
-      return Frame_Model;
-   end Infer_Color_Model;
-
-   function Lossless_Coefficient_Blocks (Frame : Frames.Frame) return Block_Count is
-      Result : Byte_Count := 0;
+   function Lossless_Sample_Count (Frame : Frames.Frame) return Sample_Count_Result is
+      Total : Checked_Arithmetic.Count_Result := (Outcome => Results.Success, Count => 0);
+      Product : Checked_Arithmetic.Count_Result;
       Component : Frames.Frame_Component;
    begin
+      if not Frames.Height_Defined (Frame) then
+         return (Outcome => Results.Failure (Errors.Internal_Invariant_Failed), Samples => 0);
+      end if;
+
       for Index in Component_Index range 1 .. Component_Index (Frames.Components (Frame)) loop
          Component := Frames.Component (Frame, Index);
-         Result :=
-           Result
-           + Byte_Count (Component.Component_Width)
-           * Byte_Count (Component.Component_Height);
+         Product :=
+           Checked_Arithmetic.Multiply
+             (Byte_Count (Component.Component_Width), Byte_Count (Component.Component_Height));
+         if not Results.Succeeded (Product.Outcome) then
+            return (Outcome => Product.Outcome, Samples => 0);
+         end if;
+
+         Total := Checked_Arithmetic.Add (Total.Count, Product.Count);
+         if not Results.Succeeded (Total.Outcome) then
+            return (Outcome => Total.Outcome, Samples => 0);
+         end if;
       end loop;
 
-      return Block_Count (Result);
-   exception
-      when Constraint_Error =>
-         return 0;
-   end Lossless_Coefficient_Blocks;
+      return (Outcome => Results.Success, Samples => Block_Count (Total.Count));
+   end Lossless_Sample_Count;
 end Jpeglib.Internal.Decoding_Support;
