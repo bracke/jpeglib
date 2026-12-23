@@ -24,21 +24,29 @@ package Jpeglib.Internal.Decoding_Support is
       Marker_Source : Source_Offset;
       Frame : Frames.Frame) return Results.Result;
 
-   --  Infers the colour model from the frame's component count and component identifiers alone.
-   --  @param Frame The frame header.
-   --  @return Grayscale for one component; YCbCr for three components with identifiers 1, 2, 3; RGB for
-   --  three with identifiers 'R', 'G', 'B'; CMYK for four with identifiers 'C', 'M', 'Y', 'K'; Unknown
-   --  for every other case, including two components.
-   function Infer_Color_Model (Frame : Frames.Frame) return Encoded_Color_Model;
-   --  Infers the colour model from the frame and the Adobe APP14 segment of a read header.
+   --  Infers the colour model of a read header in the order of IJG libjpeg 9 (jdapimin.c,
+   --  default_decompress_parms), which looks at the component identifiers before the JFIF and Adobe markers
+   --  so that files carrying both JFIF APP0 and identifiers 'R', 'G', 'B' keep decoding as RGB.
    --  @param Header_Result The header read by the decoder.
-   --  @return YCCK when the frame infers CMYK and an Adobe APP14 segment with transform 2 was read;
-   --  otherwise the model inferred from Header_Result.Frame alone.
+   --  @return Grayscale for one component. For three, the first rule that applies: identifiers 1, 2, 3 give
+   --  YCbCr; identifiers 'R', 'G', 'B' give RGB; a JFIF APP0 segment gives YCbCr; an Adobe APP14 segment gives
+   --  RGB for transform 0 and YCbCr for any other transform; otherwise YCbCr. For four: CMYK when no Adobe
+   --  APP14 segment was read or its transform is 0, YCCK for any other transform (2 names YCCK; libjpeg also
+   --  assumes YCCK for the undefined values). Unknown for two components and for more than four.
    function Infer_Color_Model (Header_Result : Decoder.Header_Result) return Encoded_Color_Model;
 
+   --  A lossless frame's sample count, or the reason there is none.
+   --  @field Outcome Success, or the failure that stopped the count.
+   --  @field Samples The count when Outcome succeeded; 0 otherwise.
+   type Sample_Count_Result is record
+      Outcome : Results.Result := Results.Success;
+      Samples : Block_Count := 0;
+   end record;
+
    --  Counts the samples of a lossless frame: the sum over its components of Component_Width times
-   --  Component_Height, one coefficient slot per sample.
-   --  @param Frame The frame header; its height must be defined for the count to be meaningful.
-   --  @return The total sample count, or 0 when the sum overflows (Constraint_Error is caught).
-   function Lossless_Coefficient_Blocks (Frame : Frames.Frame) return Block_Count;
+   --  Component_Height. A lossless frame needs one coefficient slot per sample.
+   --  @param Frame The frame header.
+   --  @return The total sample count; Internal_Invariant_Failed when the frame's height is not yet defined
+   --  (its component heights are then not derived), or Integer_Overflow when the sum exceeds Block_Count'Last.
+   function Lossless_Sample_Count (Frame : Frames.Frame) return Sample_Count_Result;
 end Jpeglib.Internal.Decoding_Support;

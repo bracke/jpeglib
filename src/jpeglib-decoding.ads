@@ -99,8 +99,8 @@ package Jpeglib.Decoding is
    --  @field Apply_Exif_Orientation When True and the header has an Exif orientation, Decode_Image writes
    --  the picture in that orientation (width and height swapped for the transposing orientations).
    --  @field Color_Model The colour model Decode_Image converts from. Unknown infers it, as a
-   --  JPEG reader must, from the component identifiers and any Adobe
-   --  marker. A container that knows better -- TIFF says in its own tags
+   --  JPEG reader must, from the component identifiers and the JFIF and Adobe
+   --  markers (see Image_Info.Color_Model). A container that knows better -- TIFF says in its own tags
    --  whether a three-component stream is YCbCr or RGB -- names it: a model
    --  with the frame's component count (Grayscale 1; YCbCr, RGB 3; CMYK,
    --  YCCK 4) overrides the inference, any other is ignored. Header still
@@ -154,7 +154,11 @@ package Jpeglib.Decoding is
    --  @field Hierarchical True when the stream is hierarchical (DHP marker).
    --  @field Lossless_Predictor The first scan's predictor for a lossless frame; 1 otherwise.
    --  @field Lossless_Point_Transform The first scan's point transform for a lossless frame; 0 otherwise.
-   --  @field Color_Model The colour model inferred from the component identifiers and any Adobe marker.
+   --  @field Color_Model The colour model inferred from the component identifiers and the JFIF and Adobe APP14
+   --  markers, in the order of IJG libjpeg 9: for three components, identifiers 1, 2, 3 give YCbCr and 'R',
+   --  'G', 'B' give RGB; otherwise a JFIF APP0 gives YCbCr, an Adobe APP14 gives RGB for transform 0 and YCbCr
+   --  for any other, and YCbCr is assumed without either. Four components are YCCK under an Adobe APP14 with a
+   --  transform other than 0 and CMYK otherwise. Unknown for two components and for more than four.
    --  @field Restart The restart interval in MCUs in force at the first scan; 0 for none.
    --  @field Coefficient_Blocks The number of blocks Decode_Coefficients needs (one per sample for a
    --  lossless frame); 0 while the height is not defined.
