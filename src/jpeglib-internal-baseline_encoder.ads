@@ -9,10 +9,18 @@ with Jpeglib.Streams;
 --  Whole-stream JPEG encoders: each function writes one complete interchange stream for an image or for
 --  quantized coefficient blocks to a destination.
 --  @description
---  Every function writes, in order, SOI, the JFIF APP0 segment, the caller's metadata segments, the
+--  Every function writes, in order, SOI, the application header, the caller's metadata segments, the
 --  quantization, Huffman or arithmetic conditioning tables, any DHP segment, the frame header, any DRI
---  segment, the scans and EOI. Writing starts before all scans are coded, so after a failure Output may
---  hold a partial stream; nothing is rolled back.
+--  segment, the scans and EOI. The application header is a JFIF APP0 segment for one-component and
+--  YCbCr streams (JFIF allows one or three YCbCr components), an Adobe APP14 segment with transform 0
+--  for RGB and CMYK and transform 2 for YCCK, and none for two-component streams.
+--
+--  A differential frame occurs only in a hierarchical process, after DHP and a non-differential frame
+--  (T.81 Annex J, B.3). So Differential implies Hierarchical: the first frame is always
+--  non-differential, a hierarchical sequential or lossless stream ends with a same-geometry
+--  differential frame of zero residuals, and a progressive function given Differential fails with
+--  Unsupported_Feature before anything is written. DHP has the frame-header syntax (B.3.2). Writing starts before all
+--  scans are coded, so after a failure Output may hold a partial stream; nothing is rolled back.
 --
 --  DCT functions quantize with the T.81 Annex K tables scaled by an IJG quality (one table for gray and
 --  CMYK components, a second, chrominance, table for Cb and Cr). Huffman coding uses the Annex K tables
@@ -21,26 +29,26 @@ with Jpeglib.Streams;
 --  Common failures, which any function below may return in addition to those its own @return names:
 --  the destination's write failure (for example Destination_Write_Failed), or Output_Limit_Exceeded when
 --  the destination accepts fewer bytes than offered; Frame_Invalid_Definition when the width or height
---  exceeds 65_535; Marker_Unexpected for a metadata segment whose marker has no length field and
---  Segment_Invalid_Length for one whose payload is too long for a segment; Coefficient_Invalid_Encoding or
---  Huffman_Invalid_Definition when the entropy coder cannot code a value or symbol; and
+--  exceeds 65_535 or the precision is not legal for the frame (T.81 Table B.2: 8 or 12 for DCT);
+--  Scan_Invalid_Definition when a scan header breaks T.81 B.2.3, G.1.1.1 or Table H.1; Marker_Unexpected for a metadata
+--  segment whose marker has no length field and Segment_Invalid_Length for one whose payload is too long for a segment;
+--  Coefficient_Invalid_Encoding or Huffman_Invalid_Definition when the entropy coder cannot code a value or symbol; and
 --  Internal_Invariant_Failed for a null metadata payload or a Constraint_Error caught in the body.
 package Jpeglib.Internal.Baseline_Encoder is
    pragma Preelaborate;
 
-   --  Encodes a Gray_8 image as a one-component sequential Huffman DCT stream (SOF0, or SOF5 when
-   --  Differential), with one scan.
+   --  Encodes a Gray_8 image as a one-component sequential Huffman DCT stream (SOF0), with one scan.
    --  @param Output The destination; receives the stream, or a partial one after a failure.
    --  @param Input The image; must be a valid Gray_8 view.
    --  @param Restart The restart interval in MCUs (blocks) written in a DRI segment; 0 writes no DRI.
    --  @param Quality The IJG quality, 1 .. 100, scaling the Annex K luminance table used and written in DQT.
    --  @param Optimize_Huffman True to replace the Annex K luminance DC and AC tables with tables built from
    --  the statistics of the quantized blocks, and of the zero-residual frame a hierarchical encode adds.
-   --  @param Differential True writes the frame as SOF5 (differential sequential) instead of SOF0; the coded
-   --  blocks are the same.
-   --  @param Hierarchical True writes a DHP segment before the frame and, when Differential is False,
+   --  @param Differential True has the effect of Hierarchical (see the package description); the
+   --  differential frame is the zero-residual frame Hierarchical appends.
+   --  @param Hierarchical True, or Differential, writes DHP before the frame and
    --  appends a second, SOF5, frame whose scan codes all-zero residual blocks with the same tables.
-   --  @param Encoded_Metadata Segments written in order right after SOI and the JFIF APP0 segment; each
+   --  @param Encoded_Metadata Segments written in order right after SOI and the application header; each
    --  payload must be non-null.
    --  @return Success; Frame_Invalid_Definition for an invalid view or a format other than Gray_8;
    --  Output_Limit_Exceeded when the block count exceeds Positive'Last; or a common failure (see the
@@ -68,12 +76,12 @@ package Jpeglib.Internal.Baseline_Encoder is
    --  @param Quality The IJG quality, 1 .. 100, selecting the scaled Annex K luminance table written in DQT.
    --  @param Optimize_Huffman True to replace the Annex K luminance DC and AC tables with tables built from
    --  the statistics of Blocks.
-   --  @param Precision The sample precision written in the frame header; 12 selects SOF1, any other value
-   --  SOF0.
-   --  @param Encoded_Metadata Segments written in order right after SOI and the JFIF APP0 segment; each
+   --  @param Precision The sample precision written in the frame header, 8 (SOF0) or 12 (SOF1); T.81
+   --  Table B.2 allows no other precision for DCT.
+   --  @param Encoded_Metadata Segments written in order right after SOI and the application header; each
    --  payload must be non-null.
-   --  @return Success; Output_Limit_Exceeded, before anything is written, when Blocks'Length differs from
-   --  the required count; or a common failure (see the package description).
+   --  @return Success; Frame_Invalid_Definition, before anything is written, when Blocks'Length differs
+   --  from the required count or Precision is not 8 or 12; or a common failure (see the package description).
    function Encode_Grayscale_Coefficients
      (Output : in out Streams.Destination'Class;
       Width : Image_Width;
@@ -100,11 +108,11 @@ package Jpeglib.Internal.Baseline_Encoder is
    --  approximation refinement scans for bits 1 and 0; False codes the two first scans at full precision.
    --  @param Optimize_Huffman True to replace the Annex K luminance tables with tables built from the
    --  symbols the progressive scans code, refinement scans included.
-   --  @param Precision The sample precision written in the SOF2 frame header.
-   --  @param Encoded_Metadata Segments written in order right after SOI and the JFIF APP0 segment; each
+   --  @param Precision The sample precision written in the SOF2 frame header, 8 or 12 (T.81 Table B.2).
+   --  @param Encoded_Metadata Segments written in order right after SOI and the application header; each
    --  payload must be non-null.
-   --  @return Success; Output_Limit_Exceeded, before anything is written, when Blocks'Length differs from
-   --  the required count; or a common failure (see the package description).
+   --  @return Success; Frame_Invalid_Definition, before anything is written, when Blocks'Length differs
+   --  from the required count or Precision is not 8 or 12; or a common failure (see the package description).
    function Encode_Progressive_Grayscale_Coefficients
      (Output : in out Streams.Destination'Class;
       Width : Image_Width;
@@ -133,13 +141,14 @@ package Jpeglib.Internal.Baseline_Encoder is
    --  tables written in DQT.
    --  @param Optimize_Huffman True to replace the four Annex K tables (luma and chroma, DC and AC) with tables
    --  built from the statistics of Blocks.
-   --  @param Precision The sample precision written in the frame header; 12 selects SOF1, any other value
-   --  SOF0.
-   --  @param Encoded_Metadata Segments written in order right after SOI and the JFIF APP0 segment; each
+   --  @param Precision The sample precision written in the frame header, 8 (SOF0) or 12 (SOF1); T.81
+   --  Table B.2 allows no other precision for DCT.
+   --  @param Encoded_Metadata Segments written in order right after SOI and the application header; each
    --  payload must be non-null.
    --  @return Success; Frame_Invalid_Definition, before anything is written, when Layouts is not 1 .. 3,
-   --  Blocks is empty, or the grids break the rules above; Output_Limit_Exceeded, before anything is
-   --  written, when Blocks'Length differs from the grids' total; or a common failure (see the package
+   --  Blocks is empty, the grids break the rules above, the chroma grid is not the MCU grid
+   --  ceiling (Width / (8 H)) by ceiling (Height / (8 V)) (T.81 A.2.4), Blocks'Length differs from the
+   --  grids' total, or Precision is not 8 or 12; or a common failure (see the package
    --  description).
    function Encode_YCbCr_Coefficients
      (Output : in out Streams.Destination'Class;
@@ -166,14 +175,14 @@ package Jpeglib.Internal.Baseline_Encoder is
    --  @param Quality The IJG quality, 1 .. 100, selecting the scaled Annex K luminance table written in DQT.
    --  @param Optimize_Huffman True to replace the shared Annex K luminance DC and AC tables with tables built
    --  from the statistics of all four planes.
-   --  @param Precision The sample precision written in the frame header; 12 selects SOF1, any other value
-   --  SOF0.
-   --  @param Adobe_YCCK True writes an Adobe APP14 segment with transform 2 (YCCK) after the metadata
-   --  segments; False writes no APP14 segment.
-   --  @param Encoded_Metadata Segments written in order right after SOI and the JFIF APP0 segment; each
+   --  @param Precision The sample precision written in the frame header, 8 (SOF0) or 12 (SOF1); T.81
+   --  Table B.2 allows no other precision for DCT.
+   --  @param Adobe_YCCK True writes the Adobe APP14 segment with transform 2 (YCCK); False with
+   --  transform 0 (CMYK).
+   --  @param Encoded_Metadata Segments written in order right after SOI and the application header; each
    --  payload must be non-null.
-   --  @return Success; Output_Limit_Exceeded, before anything is written, when Blocks is empty or its length
-   --  differs from four planes; or a common failure (see the package description).
+   --  @return Success; Frame_Invalid_Definition, before anything is written, when Blocks is empty, its
+   --  length differs from four planes, or Precision is not 8 or 12; or a common failure (see the package description).
    function Encode_CMYK_Coefficients
      (Output : in out Streams.Destination'Class;
       Width : Image_Width;
@@ -206,12 +215,13 @@ package Jpeglib.Internal.Baseline_Encoder is
    --  refinement scans for bits 1 and 0; False codes the first scans at full precision.
    --  @param Optimize_Huffman True to replace the four Annex K tables with tables built from the symbols
    --  the progressive scans code, refinement scans included.
-   --  @param Precision The sample precision written in the SOF2 frame header.
-   --  @param Encoded_Metadata Segments written in order right after SOI and the JFIF APP0 segment; each
+   --  @param Precision The sample precision written in the SOF2 frame header, 8 or 12 (T.81 Table B.2).
+   --  @param Encoded_Metadata Segments written in order right after SOI and the application header; each
    --  payload must be non-null.
    --  @return Success; Frame_Invalid_Definition, before anything is written, when Layouts is not 1 .. 3,
-   --  Blocks is empty, or the grids break the rules above; Output_Limit_Exceeded, before anything is
-   --  written, when Blocks'Length differs from the grids' total; or a common failure (see the package
+   --  Blocks is empty, the grids break the rules above, the chroma grid is not the MCU grid
+   --  ceiling (Width / (8 H)) by ceiling (Height / (8 V)) (T.81 A.2.4), Blocks'Length differs from the
+   --  grids' total, or Precision is not 8 or 12; or a common failure (see the package
    --  description).
    function Encode_Progressive_YCbCr_Coefficients
      (Output : in out Streams.Destination'Class;
@@ -241,13 +251,13 @@ package Jpeglib.Internal.Baseline_Encoder is
    --  approximation refinement scans for bits 1 and 0; False codes the first scans at full precision.
    --  @param Optimize_Huffman True to replace the shared Annex K tables with tables built from the
    --  symbols the progressive scans of all four planes code, refinement scans included.
-   --  @param Precision The sample precision written in the SOF2 frame header.
-   --  @param Adobe_YCCK True writes an Adobe APP14 segment with transform 2 (YCCK) after the metadata
-   --  segments; False writes no APP14 segment.
-   --  @param Encoded_Metadata Segments written in order right after SOI and the JFIF APP0 segment; each
+   --  @param Precision The sample precision written in the SOF2 frame header, 8 or 12 (T.81 Table B.2).
+   --  @param Adobe_YCCK True writes the Adobe APP14 segment with transform 2 (YCCK); False with
+   --  transform 0 (CMYK).
+   --  @param Encoded_Metadata Segments written in order right after SOI and the application header; each
    --  payload must be non-null.
-   --  @return Success; Output_Limit_Exceeded, before anything is written, when Blocks is empty or its length
-   --  differs from four planes; or a common failure (see the package description).
+   --  @return Success; Frame_Invalid_Definition, before anything is written, when Blocks is empty, its
+   --  length differs from four planes, or Precision is not 8 or 12; or a common failure (see the package description).
    function Encode_Progressive_CMYK_Coefficients
      (Output : in out Streams.Destination'Class;
       Width : Image_Width;
@@ -262,19 +272,20 @@ package Jpeglib.Internal.Baseline_Encoder is
       Encoded_Metadata : Metadata.Encode_Segment_Array := Metadata.No_Encode_Segments) return Results.Result
      with Pre => Quality <= 100;
 
-   --  Encodes a Gray_Alpha_16 image as a two-component (gray, alpha) sequential Huffman DCT stream (SOF0, or
-   --  SOF5 when Differential) with one interleaved scan; both components are sampled 1x1 and share the
-   --  Annex K luminance quantization and Huffman tables.
+   --  Encodes a Gray_Alpha_16 image as a two-component (gray, alpha) sequential Huffman DCT stream (SOF0) with one
+   --  interleaved scan; both components are sampled 1x1 and share the Annex K luminance quantization and Huffman
+   --  tables.
    --  @param Output The destination; receives the stream, or a partial one after a failure.
    --  @param Input The image; must be a valid Gray_Alpha_16 view.
    --  @param Restart The restart interval in MCUs written in a DRI segment; 0 writes no DRI. An MCU of the
    --  interleaved scan is one gray and one alpha block, each component with its own DC prediction.
    --  @param Quality The IJG quality, 1 .. 100, scaling the Annex K luminance table used for both components
    --  and written in DQT.
-   --  @param Differential True writes the frame as SOF5 instead of SOF0; the coded blocks are the same.
-   --  @param Hierarchical True writes a DHP segment before the frame and, when Differential is False,
+   --  @param Differential True has the effect of Hierarchical (see the package description); the
+   --  differential frame is the zero-residual frame Hierarchical appends.
+   --  @param Hierarchical True, or Differential, writes DHP before the frame and
    --  appends a second, SOF5, frame whose scan codes all-zero residual blocks.
-   --  @param Encoded_Metadata Segments written in order right after SOI and the JFIF APP0 segment; each
+   --  @param Encoded_Metadata Segments written in order right after SOI and the application header; each
    --  payload must be non-null.
    --  @return Success; Frame_Invalid_Definition for an invalid view or a format other than Gray_Alpha_16;
    --  Output_Limit_Exceeded when the block count exceeds Positive'Last / 2 or the pixel count exceeds
@@ -289,17 +300,16 @@ package Jpeglib.Internal.Baseline_Encoder is
       Encoded_Metadata : Metadata.Encode_Segment_Array := Metadata.No_Encode_Segments) return Results.Result
      with Pre => Quality <= 100;
 
-   --  Encodes a Gray_8 image as a one-component sequential arithmetic DCT stream (SOF9, or SOF13 when
-   --  Differential) with one scan.
+   --  Encodes a Gray_8 image as a one-component sequential arithmetic DCT stream (SOF9) with one scan.
    --  @param Output The destination; receives the stream, or a partial one after a failure.
    --  @param Input The image; must be a valid Gray_8 view.
    --  @param Restart The restart interval in MCUs (blocks) written in a DRI segment; 0 writes no DRI.
    --  @param Quality The IJG quality, 1 .. 100, scaling the Annex K luminance table used and written in DQT.
-   --  @param Differential True writes the frame as SOF13 (differential sequential arithmetic) instead of
-   --  SOF9; the coded blocks are the same.
-   --  @param Hierarchical True writes a DHP segment before the frame and, when Differential is False,
+   --  @param Differential True has the effect of Hierarchical (see the package description); the
+   --  differential frame is the zero-residual frame Hierarchical appends.
+   --  @param Hierarchical True, or Differential, writes DHP before the frame and
    --  appends a second, SOF13, frame whose scan codes all-zero residual blocks.
-   --  @param Encoded_Metadata Segments written in order right after SOI and the JFIF APP0 segment; each
+   --  @param Encoded_Metadata Segments written in order right after SOI and the application header; each
    --  payload must be non-null.
    --  @return Success; Frame_Invalid_Definition for an invalid view or a format other than Gray_8;
    --  Output_Limit_Exceeded when the block count exceeds Positive'Last; Unsupported_Feature, before anything
@@ -315,17 +325,18 @@ package Jpeglib.Internal.Baseline_Encoder is
       Encoded_Metadata : Metadata.Encode_Segment_Array := Metadata.No_Encode_Segments) return Results.Result
      with Pre => Quality <= 100;
 
-   --  Encodes a Gray_Alpha_16 image as a two-component sequential arithmetic DCT stream (SOF9, or SOF13 when
-   --  Differential) with one non-interleaved scan per component, gray first.
+   --  Encodes a Gray_Alpha_16 image as a two-component sequential arithmetic DCT stream (SOF9) with one non-interleaved
+   --  scan per component, gray first.
    --  @param Output The destination; receives the stream, or a partial one after a failure.
    --  @param Input The image; must be a valid Gray_Alpha_16 view.
    --  @param Restart The restart interval in MCUs (blocks) written in a DRI segment; 0 writes no DRI.
    --  @param Quality The IJG quality, 1 .. 100, scaling the Annex K luminance table used for both components
    --  and written in DQT.
-   --  @param Differential True writes the frame as SOF13 instead of SOF9; the coded blocks are the same.
-   --  @param Hierarchical True writes a DHP segment before the frame and, when Differential is False,
+   --  @param Differential True has the effect of Hierarchical (see the package description); the
+   --  differential frame is the zero-residual frame Hierarchical appends.
+   --  @param Hierarchical True, or Differential, writes DHP before the frame and
    --  appends a second, SOF13, frame whose two scans code all-zero residual blocks.
-   --  @param Encoded_Metadata Segments written in order right after SOI and the JFIF APP0 segment; each
+   --  @param Encoded_Metadata Segments written in order right after SOI and the application header; each
    --  payload must be non-null.
    --  @return Success; Frame_Invalid_Definition for an invalid view or a format other than Gray_Alpha_16;
    --  Output_Limit_Exceeded when the block or pixel count exceeds Positive'Last; Unsupported_Feature, before
@@ -341,18 +352,18 @@ package Jpeglib.Internal.Baseline_Encoder is
       Encoded_Metadata : Metadata.Encode_Segment_Array := Metadata.No_Encode_Segments) return Results.Result
      with Pre => Quality <= 100;
 
-   --  Encodes a Gray_8 image as a one-component progressive arithmetic DCT stream (SOF10, or SOF14 when
-   --  Differential): a DC first scan and an AC (1 .. 63) first scan, followed by refinement scans when
-   --  Refine is True.
+   --  Encodes a Gray_8 image as a one-component progressive arithmetic DCT stream (SOF10): a DC first scan and an AC (1
+   --  .. 63) first scan, followed by refinement scans when Refine is True.
    --  @param Output The destination; receives the stream, or a partial one after a failure.
    --  @param Input The image; must be a valid Gray_8 view.
    --  @param Restart The restart interval in MCUs (blocks) written in a DRI segment; 0 writes no DRI.
    --  @param Quality The IJG quality, 1 .. 100, scaling the Annex K luminance table used and written in DQT.
    --  @param Refine True codes the first scans with point transform 2 and adds DC and AC refinement scans
    --  for bits 1 and 0; False codes the two first scans at full precision.
-   --  @param Differential True writes the frame as SOF14 instead of SOF10; the coded blocks are the same.
+   --  @param Differential True fails with Unsupported_Feature before anything is written: no
+   --  differential progressive frame is written after the progressive one (see the package description).
    --  @param Hierarchical True writes a DHP segment before the frame; no further frame is written.
-   --  @param Encoded_Metadata Segments written in order right after SOI and the JFIF APP0 segment; each
+   --  @param Encoded_Metadata Segments written in order right after SOI and the application header; each
    --  payload must be non-null.
    --  @return Success; Frame_Invalid_Definition for an invalid view or a format other than Gray_8;
    --  Output_Limit_Exceeded when the block count exceeds Positive'Last; or a common failure (see the
@@ -368,8 +379,8 @@ package Jpeglib.Internal.Baseline_Encoder is
       Encoded_Metadata : Metadata.Encode_Segment_Array := Metadata.No_Encode_Segments) return Results.Result
      with Pre => Quality <= 100;
 
-   --  Encodes a Gray_Alpha_16 image as a two-component progressive arithmetic DCT stream (SOF10, or SOF14
-   --  when Differential) with non-interleaved scans of the gray and alpha components.
+   --  Encodes a Gray_Alpha_16 image as a two-component progressive arithmetic DCT stream (SOF10) with non-interleaved
+   --  scans of the gray and alpha components.
    --  @param Output The destination; receives the stream, or a partial one after a failure.
    --  @param Input The image; must be a valid Gray_Alpha_16 view.
    --  @param Restart The restart interval in MCUs (blocks) written in a DRI segment; 0 writes no DRI.
@@ -377,9 +388,10 @@ package Jpeglib.Internal.Baseline_Encoder is
    --  and written in DQT.
    --  @param Refine True codes the first scans with a point transform and adds successive approximation
    --  refinement scans; False codes the first scans at full precision.
-   --  @param Differential True writes the frame as SOF14 instead of SOF10; the coded blocks are the same.
+   --  @param Differential True fails with Unsupported_Feature before anything is written: no
+   --  differential progressive frame is written after the progressive one (see the package description).
    --  @param Hierarchical True writes a DHP segment before the frame; no further frame is written.
-   --  @param Encoded_Metadata Segments written in order right after SOI and the JFIF APP0 segment; each
+   --  @param Encoded_Metadata Segments written in order right after SOI and the application header; each
    --  payload must be non-null.
    --  @return Success; Frame_Invalid_Definition for an invalid view or a format other than Gray_Alpha_16;
    --  Output_Limit_Exceeded when the block or pixel count exceeds Positive'Last; Unsupported_Feature when a
@@ -395,9 +407,8 @@ package Jpeglib.Internal.Baseline_Encoder is
       Encoded_Metadata : Metadata.Encode_Segment_Array := Metadata.No_Encode_Segments) return Results.Result
      with Pre => Quality <= 100;
 
-   --  Encodes an image as a three-component Y, Cb, Cr sequential arithmetic DCT stream (SOF9, or SOF13 when
-   --  Differential) with one non-interleaved scan per component; the image is converted to YCbCr and the
-   --  chroma planes are subsampled as Layout says.
+   --  Encodes an image as a three-component Y, Cb, Cr sequential arithmetic DCT stream (SOF9) with one non-interleaved
+   --  scan per component; the image is converted to YCbCr and the chroma planes are subsampled as Layout says.
    --  @param Output The destination; receives the stream, or a partial one after a failure.
    --  @param Input The image; any valid view, converted to YCbCr.
    --  @param Layout The chroma subsampling; Y is written with sampling factors equal to its factors and Cb
@@ -406,10 +417,11 @@ package Jpeglib.Internal.Baseline_Encoder is
    --  no DRI.
    --  @param Quality The IJG quality, 1 .. 100, scaling the Annex K luminance (Y) and chrominance (Cb, Cr)
    --  tables used and written in DQT.
-   --  @param Differential True writes the frame as SOF13 instead of SOF9; the coded blocks are the same.
-   --  @param Hierarchical True writes a DHP segment before the frame and, when Differential is False,
+   --  @param Differential True has the effect of Hierarchical (see the package description); the
+   --  differential frame is the zero-residual frame Hierarchical appends.
+   --  @param Hierarchical True, or Differential, writes DHP before the frame and
    --  appends a second, SOF13, frame whose three scans code all-zero residual blocks.
-   --  @param Encoded_Metadata Segments written in order right after SOI and the JFIF APP0 segment; each
+   --  @param Encoded_Metadata Segments written in order right after SOI and the application header; each
    --  payload must be non-null.
    --  @return Success; Frame_Invalid_Definition for an invalid view; Output_Limit_Exceeded when a plane's
    --  sample or block count exceeds Positive'Last; Unsupported_Feature, before anything is written, when a
@@ -426,21 +438,21 @@ package Jpeglib.Internal.Baseline_Encoder is
       Encoded_Metadata : Metadata.Encode_Segment_Array := Metadata.No_Encode_Segments) return Results.Result
      with Pre => Quality <= 100;
 
-   --  Encodes an image as a four-component sequential arithmetic DCT stream (SOF9, or SOF13 when
-   --  Differential) with one non-interleaved scan for each of the components 'C', 'M', 'Y' and 'K', all
-   --  sharing one quantization table.
+   --  Encodes an image as a four-component sequential arithmetic DCT stream (SOF9) with one non-interleaved scan for
+   --  each of the components 'C', 'M', 'Y' and 'K', all sharing one quantization table.
    --  @param Output The destination; receives the stream, or a partial one after a failure.
    --  @param Input The image; CMYK_32 and YCCK_32 samples are coded as they are, other formats are converted
    --  to C, M, Y = 255 - R, G, B with K = 0.
    --  @param Restart The restart interval in MCUs (blocks) of each scan, written in a DRI segment; 0 writes
    --  no DRI.
    --  @param Quality The IJG quality, 1 .. 100, scaling the Annex K luminance table used and written in DQT.
-   --  @param Differential True writes the frame as SOF13 instead of SOF9; the coded blocks are the same.
-   --  @param Hierarchical True writes a DHP segment before the frame and, when Differential is False,
+   --  @param Differential True has the effect of Hierarchical (see the package description); the
+   --  differential frame is the zero-residual frame Hierarchical appends.
+   --  @param Hierarchical True, or Differential, writes DHP before the frame and
    --  appends a second, SOF13, frame whose four scans code all-zero residual blocks.
-   --  @param YCCK True writes an Adobe APP14 segment with transform 2 (the samples are YCCK); False writes
-   --  none. The samples themselves are not converted.
-   --  @param Encoded_Metadata Segments written in order right after SOI and the JFIF APP0 segment; each
+   --  @param YCCK True writes the Adobe APP14 segment with transform 2 (the samples are YCCK); False with
+   --  transform 0 (CMYK). The samples themselves are not converted.
+   --  @param Encoded_Metadata Segments written in order right after SOI and the application header; each
    --  payload must be non-null.
    --  @return Success; Output_Limit_Exceeded when a plane's sample or block count exceeds Positive'Last;
    --  Unsupported_Feature, before anything is written, when a quantized coefficient is outside
@@ -456,9 +468,8 @@ package Jpeglib.Internal.Baseline_Encoder is
       Encoded_Metadata : Metadata.Encode_Segment_Array := Metadata.No_Encode_Segments) return Results.Result
      with Pre => Quality <= 100;
 
-   --  Encodes an image as a three-component Y, Cb, Cr progressive arithmetic DCT stream (SOF10, or SOF14
-   --  when Differential); the image is converted to YCbCr and the chroma planes are subsampled as Layout
-   --  says.
+   --  Encodes an image as a three-component Y, Cb, Cr progressive arithmetic DCT stream (SOF10); the image is converted
+   --  to YCbCr and the chroma planes are subsampled as Layout says.
    --  @param Output The destination; receives the stream, or a partial one after a failure.
    --  @param Input The image; any valid view, converted to YCbCr.
    --  @param Layout The chroma subsampling; Y is written with sampling factors equal to its factors and Cb
@@ -468,9 +479,10 @@ package Jpeglib.Internal.Baseline_Encoder is
    --  tables used and written in DQT.
    --  @param Refine True codes the first scans with a point transform and adds successive approximation
    --  refinement scans; False codes the first scans at full precision.
-   --  @param Differential True writes the frame as SOF14 instead of SOF10; the coded blocks are the same.
+   --  @param Differential True fails with Unsupported_Feature before anything is written: no
+   --  differential progressive frame is written after the progressive one (see the package description).
    --  @param Hierarchical True writes a DHP segment before the frame; no further frame is written.
-   --  @param Encoded_Metadata Segments written in order right after SOI and the JFIF APP0 segment; each
+   --  @param Encoded_Metadata Segments written in order right after SOI and the application header; each
    --  payload must be non-null.
    --  @return Success; Frame_Invalid_Definition for an invalid view; Output_Limit_Exceeded when a plane's
    --  sample or block count exceeds Positive'Last; Unsupported_Feature when a quantized coefficient is
@@ -487,9 +499,8 @@ package Jpeglib.Internal.Baseline_Encoder is
       Encoded_Metadata : Metadata.Encode_Segment_Array := Metadata.No_Encode_Segments) return Results.Result
      with Pre => Quality <= 100;
 
-   --  Encodes an image as a four-component progressive arithmetic DCT stream (SOF10, or SOF14 when
-   --  Differential) of components 'C', 'M', 'Y' and 'K', coding each component's scans in turn with one
-   --  shared quantization table.
+   --  Encodes an image as a four-component progressive arithmetic DCT stream (SOF10) of components 'C', 'M', 'Y' and
+   --  'K', coding each component's scans in turn with one shared quantization table.
    --  @param Output The destination; receives the stream, or a partial one after a failure.
    --  @param Input The image; CMYK_32 and YCCK_32 samples are coded as they are, other formats are converted
    --  to C, M, Y = 255 - R, G, B with K = 0.
@@ -498,11 +509,12 @@ package Jpeglib.Internal.Baseline_Encoder is
    --  @param Quality The IJG quality, 1 .. 100, scaling the Annex K luminance table used and written in DQT.
    --  @param Refine True codes each component's first scans with point transform 2 and adds DC and AC
    --  refinement scans for bits 1 and 0; False codes the first scans at full precision.
-   --  @param Differential True writes the frame as SOF14 instead of SOF10; the coded blocks are the same.
+   --  @param Differential True fails with Unsupported_Feature before anything is written: no
+   --  differential progressive frame is written after the progressive one (see the package description).
    --  @param Hierarchical True writes a DHP segment before the frame; no further frame is written.
-   --  @param YCCK True writes an Adobe APP14 segment with transform 2 (the samples are YCCK); False writes
-   --  none. The samples themselves are not converted.
-   --  @param Encoded_Metadata Segments written in order right after SOI and the JFIF APP0 segment; each
+   --  @param YCCK True writes the Adobe APP14 segment with transform 2 (the samples are YCCK); False with
+   --  transform 0 (CMYK). The samples themselves are not converted.
+   --  @param Encoded_Metadata Segments written in order right after SOI and the application header; each
    --  payload must be non-null.
    --  @return Success; Output_Limit_Exceeded when a plane's sample or block count exceeds Positive'Last;
    --  Unsupported_Feature, before anything is written, when a quantized coefficient is outside
@@ -519,7 +531,7 @@ package Jpeglib.Internal.Baseline_Encoder is
       Encoded_Metadata : Metadata.Encode_Segment_Array := Metadata.No_Encode_Segments) return Results.Result
      with Pre => Quality <= 100;
 
-   --  Encodes a Gray_8 image as a one-component lossless Huffman stream (SOF3, or SOF7 when Differential)
+   --  Encodes a Gray_8 image as a one-component lossless Huffman stream (SOF3)
    --  with one scan, using the Annex K luminance DC table for the prediction differences.
    --  @param Output The destination; receives the stream, or a partial one after a failure.
    --  @param Input The image, read as Gray_8 samples; the format is not checked here (the caller dispatches
@@ -529,11 +541,11 @@ package Jpeglib.Internal.Baseline_Encoder is
    --  the first column and the first sample after a restart use the H.1.2.1 rules.
    --  @param Point_Transform The point transform Pt, 0 .. 7, written in the SOS segment; samples are divided
    --  by 2 ** Pt before prediction.
-   --  @param Differential True writes the frame as SOF7 (differential lossless) instead of SOF3; the coded
-   --  differences are the same.
-   --  @param Hierarchical True writes a DHP segment before the frame and, when Differential is False,
+   --  @param Differential True has the effect of Hierarchical (see the package description); the
+   --  differential frame is the zero-residual frame Hierarchical appends.
+   --  @param Hierarchical True, or Differential, writes DHP before the frame and
    --  appends a second, SOF7, frame whose scan codes all-zero residuals.
-   --  @param Encoded_Metadata Segments written in order right after SOI and the JFIF APP0 segment; each
+   --  @param Encoded_Metadata Segments written in order right after SOI and the application header; each
    --  payload must be non-null.
    --  @return Success, or a common failure (see the package description).
    function Encode_Lossless_Gray_Image
@@ -546,8 +558,8 @@ package Jpeglib.Internal.Baseline_Encoder is
       Hierarchical : Boolean := False;
       Encoded_Metadata : Metadata.Encode_Segment_Array := Metadata.No_Encode_Segments) return Results.Result;
 
-   --  Encodes a Gray_Alpha_16 image as a two-component (gray, alpha) lossless Huffman stream (SOF3, or SOF7
-   --  when Differential) with one interleaved scan, using the Annex K luminance DC table.
+   --  Encodes a Gray_Alpha_16 image as a two-component (gray, alpha) lossless Huffman stream (SOF3) with one
+   --  interleaved scan, using the Annex K luminance DC table.
    --  @param Output The destination; receives the stream, or a partial one after a failure.
    --  @param Input The image, read as Gray_Alpha_16 samples; the format is not checked here (the caller
    --  dispatches on it).
@@ -556,10 +568,11 @@ package Jpeglib.Internal.Baseline_Encoder is
    --  components.
    --  @param Point_Transform The point transform Pt, 0 .. 7, written in the SOS segment; samples are divided
    --  by 2 ** Pt before prediction.
-   --  @param Differential True writes the frame as SOF7 instead of SOF3; the coded differences are the same.
-   --  @param Hierarchical True writes a DHP segment before the frame and, when Differential is False,
+   --  @param Differential True has the effect of Hierarchical (see the package description); the
+   --  differential frame is the zero-residual frame Hierarchical appends.
+   --  @param Hierarchical True, or Differential, writes DHP before the frame and
    --  appends a second, SOF7, frame whose scan codes all-zero residuals.
-   --  @param Encoded_Metadata Segments written in order right after SOI and the JFIF APP0 segment; each
+   --  @param Encoded_Metadata Segments written in order right after SOI and the application header; each
    --  payload must be non-null.
    --  @return Success, or a common failure (see the package description).
    function Encode_Lossless_Gray_Alpha_Image
@@ -572,8 +585,8 @@ package Jpeglib.Internal.Baseline_Encoder is
       Hierarchical : Boolean := False;
       Encoded_Metadata : Metadata.Encode_Segment_Array := Metadata.No_Encode_Segments) return Results.Result;
 
-   --  Encodes a Gray_8 image as a one-component lossless arithmetic stream (SOF11, or SOF15 when
-   --  Differential) with one scan, after a DAC segment for DC conditioning table 0 (L = 5, U = 10).
+   --  Encodes a Gray_8 image as a one-component lossless arithmetic stream (SOF11) with one scan, after a DAC segment
+   --  for DC conditioning table 0 (L = 5, U = 10).
    --  @param Output The destination; receives the stream, or a partial one after a failure.
    --  @param Input The image, read as Gray_8 samples; the format is not checked here (the caller dispatches
    --  on it).
@@ -581,11 +594,11 @@ package Jpeglib.Internal.Baseline_Encoder is
    --  @param Predictor The T.81 Table H.1 predictor, 1 .. 7, written in the SOS segment.
    --  @param Point_Transform The point transform Pt, 0 .. 7, written in the SOS segment; samples are divided
    --  by 2 ** Pt before prediction.
-   --  @param Differential True writes the frame as SOF15 instead of SOF11; the coded differences are the
-   --  same.
-   --  @param Hierarchical True writes a DHP segment before the frame and, when Differential is False,
+   --  @param Differential True has the effect of Hierarchical (see the package description); the
+   --  differential frame is the zero-residual frame Hierarchical appends.
+   --  @param Hierarchical True, or Differential, writes DHP before the frame and
    --  appends a second, SOF15, frame whose scan codes all-zero residuals.
-   --  @param Encoded_Metadata Segments written in order right after SOI and the JFIF APP0 segment; each
+   --  @param Encoded_Metadata Segments written in order right after SOI and the application header; each
    --  payload must be non-null.
    --  @return Success, or a common failure (see the package description).
    function Encode_Arithmetic_Lossless_Gray_Image
@@ -598,9 +611,8 @@ package Jpeglib.Internal.Baseline_Encoder is
       Hierarchical : Boolean := False;
       Encoded_Metadata : Metadata.Encode_Segment_Array := Metadata.No_Encode_Segments) return Results.Result;
 
-   --  Encodes a Gray_Alpha_16 image as a two-component lossless arithmetic stream (SOF11, or SOF15 when
-   --  Differential) with one interleaved scan, after a DAC segment for DC conditioning table 0
-   --  (L = 5, U = 10).
+   --  Encodes a Gray_Alpha_16 image as a two-component lossless arithmetic stream (SOF11) with one interleaved scan,
+   --  after a DAC segment for DC conditioning table 0 (L = 5, U = 10).
    --  @param Output The destination; receives the stream, or a partial one after a failure.
    --  @param Input The image, read as Gray_Alpha_16 samples; the format is not checked here (the caller
    --  dispatches on it).
@@ -608,11 +620,11 @@ package Jpeglib.Internal.Baseline_Encoder is
    --  @param Predictor The T.81 Table H.1 predictor, 1 .. 7, written in the SOS segment.
    --  @param Point_Transform The point transform Pt, 0 .. 7, written in the SOS segment; samples are divided
    --  by 2 ** Pt before prediction.
-   --  @param Differential True writes the frame as SOF15 instead of SOF11; the coded differences are the
-   --  same.
-   --  @param Hierarchical True writes a DHP segment before the frame and, when Differential is False,
+   --  @param Differential True has the effect of Hierarchical (see the package description); the
+   --  differential frame is the zero-residual frame Hierarchical appends.
+   --  @param Hierarchical True, or Differential, writes DHP before the frame and
    --  appends a second, SOF15, frame whose scan codes all-zero residuals.
-   --  @param Encoded_Metadata Segments written in order right after SOI and the JFIF APP0 segment; each
+   --  @param Encoded_Metadata Segments written in order right after SOI and the application header; each
    --  payload must be non-null.
    --  @return Success, or a common failure (see the package description).
    function Encode_Arithmetic_Lossless_Gray_Alpha_Image
@@ -625,9 +637,8 @@ package Jpeglib.Internal.Baseline_Encoder is
       Hierarchical : Boolean := False;
       Encoded_Metadata : Metadata.Encode_Segment_Array := Metadata.No_Encode_Segments) return Results.Result;
 
-   --  Encodes an image as a three-component 'R', 'G', 'B' lossless arithmetic stream (SOF11, or SOF15 when
-   --  Differential) with one interleaved scan of untransformed RGB samples, after a DAC segment for DC
-   --  conditioning table 0 (L = 5, U = 10).
+   --  Encodes an image as a three-component 'R', 'G', 'B' lossless arithmetic stream (SOF11) with one interleaved scan
+   --  of untransformed RGB samples, after a DAC segment for DC conditioning table 0 (L = 5, U = 10).
    --  @param Output The destination; receives the stream, or a partial one after a failure.
    --  @param Input The image; its pixels are read as R, G, B samples (gray replicated, alpha dropped, CMYK
    --  and YCCK converted).
@@ -635,11 +646,11 @@ package Jpeglib.Internal.Baseline_Encoder is
    --  @param Predictor The T.81 Table H.1 predictor, 1 .. 7, written in the SOS segment.
    --  @param Point_Transform The point transform Pt, 0 .. 7, written in the SOS segment; samples are divided
    --  by 2 ** Pt before prediction.
-   --  @param Differential True writes the frame as SOF15 instead of SOF11; the coded differences are the
-   --  same.
-   --  @param Hierarchical True writes a DHP segment before the frame and, when Differential is False,
+   --  @param Differential True has the effect of Hierarchical (see the package description); the
+   --  differential frame is the zero-residual frame Hierarchical appends.
+   --  @param Hierarchical True, or Differential, writes DHP before the frame and
    --  appends a second, SOF15, frame whose scan codes all-zero residuals.
-   --  @param Encoded_Metadata Segments written in order right after SOI and the JFIF APP0 segment; each
+   --  @param Encoded_Metadata Segments written in order right after SOI and the application header; each
    --  payload must be non-null.
    --  @return Success, or a common failure (see the package description).
    function Encode_Arithmetic_Lossless_RGB_Image
@@ -652,7 +663,7 @@ package Jpeglib.Internal.Baseline_Encoder is
       Hierarchical : Boolean := False;
       Encoded_Metadata : Metadata.Encode_Segment_Array := Metadata.No_Encode_Segments) return Results.Result;
 
-   --  Encodes an image as a four-component lossless arithmetic stream (SOF11, or SOF15 when Differential)
+   --  Encodes an image as a four-component lossless arithmetic stream (SOF11)
    --  with one interleaved scan, after a DAC segment for DC conditioning table 0 (L = 5, U = 10).
    --  @param Output The destination; receives the stream, or a partial one after a failure.
    --  @param Input The image; CMYK_32 and YCCK_32 samples are coded as they are, other formats are converted
@@ -661,13 +672,13 @@ package Jpeglib.Internal.Baseline_Encoder is
    --  @param Predictor The T.81 Table H.1 predictor, 1 .. 7, written in the SOS segment.
    --  @param Point_Transform The point transform Pt, 0 .. 7, written in the SOS segment; samples are divided
    --  by 2 ** Pt before prediction.
-   --  @param Differential True writes the frame as SOF15 instead of SOF11; the coded differences are the
-   --  same.
-   --  @param Hierarchical True writes a DHP segment before the frame and, when Differential is False,
+   --  @param Differential True has the effect of Hierarchical (see the package description); the
+   --  differential frame is the zero-residual frame Hierarchical appends.
+   --  @param Hierarchical True, or Differential, writes DHP before the frame and
    --  appends a second, SOF15, frame whose scan codes all-zero residuals.
-   --  @param YCCK True writes an Adobe APP14 segment with transform 2 (the samples are YCCK) after the
-   --  metadata segments; False writes none. The samples themselves are not converted.
-   --  @param Encoded_Metadata Segments written in order right after SOI and the JFIF APP0 segment; each
+   --  @param YCCK True writes the Adobe APP14 segment with transform 2 (the samples are YCCK); False with
+   --  transform 0 (CMYK). The samples themselves are not converted.
+   --  @param Encoded_Metadata Segments written in order right after SOI and the application header; each
    --  payload must be non-null.
    --  @return Success, or a common failure (see the package description).
    function Encode_Arithmetic_Lossless_CMYK_Image
@@ -681,9 +692,8 @@ package Jpeglib.Internal.Baseline_Encoder is
       YCCK : Boolean := False;
       Encoded_Metadata : Metadata.Encode_Segment_Array := Metadata.No_Encode_Segments) return Results.Result;
 
-   --  Encodes an image as a three-component 'R', 'G', 'B' lossless Huffman stream (SOF3, or SOF7 when
-   --  Differential) with one interleaved scan of untransformed RGB samples, using the Annex K luminance DC
-   --  table.
+   --  Encodes an image as a three-component 'R', 'G', 'B' lossless Huffman stream (SOF3) with one interleaved scan of
+   --  untransformed RGB samples, using the Annex K luminance DC table.
    --  @param Output The destination; receives the stream, or a partial one after a failure.
    --  @param Input The image; its pixels are read as R, G, B samples (gray replicated, alpha dropped, CMYK
    --  and YCCK converted).
@@ -691,10 +701,11 @@ package Jpeglib.Internal.Baseline_Encoder is
    --  @param Predictor The T.81 Table H.1 predictor, 1 .. 7, written in the SOS segment.
    --  @param Point_Transform The point transform Pt, 0 .. 7, written in the SOS segment; samples are divided
    --  by 2 ** Pt before prediction.
-   --  @param Differential True writes the frame as SOF7 instead of SOF3; the coded differences are the same.
-   --  @param Hierarchical True writes a DHP segment before the frame and, when Differential is False,
+   --  @param Differential True has the effect of Hierarchical (see the package description); the
+   --  differential frame is the zero-residual frame Hierarchical appends.
+   --  @param Hierarchical True, or Differential, writes DHP before the frame and
    --  appends a second, SOF7, frame whose scan codes all-zero residuals.
-   --  @param Encoded_Metadata Segments written in order right after SOI and the JFIF APP0 segment; each
+   --  @param Encoded_Metadata Segments written in order right after SOI and the application header; each
    --  payload must be non-null.
    --  @return Success, or a common failure (see the package description).
    function Encode_Lossless_RGB_Image
@@ -707,7 +718,7 @@ package Jpeglib.Internal.Baseline_Encoder is
       Hierarchical : Boolean := False;
       Encoded_Metadata : Metadata.Encode_Segment_Array := Metadata.No_Encode_Segments) return Results.Result;
 
-   --  Encodes an image as a four-component lossless Huffman stream (SOF3, or SOF7 when Differential) with
+   --  Encodes an image as a four-component lossless Huffman stream (SOF3) with
    --  one interleaved scan, using the Annex K luminance DC table.
    --  @param Output The destination; receives the stream, or a partial one after a failure.
    --  @param Input The image; CMYK_32 and YCCK_32 samples are coded as they are, other formats are converted
@@ -716,12 +727,13 @@ package Jpeglib.Internal.Baseline_Encoder is
    --  @param Predictor The T.81 Table H.1 predictor, 1 .. 7, written in the SOS segment.
    --  @param Point_Transform The point transform Pt, 0 .. 7, written in the SOS segment; samples are divided
    --  by 2 ** Pt before prediction.
-   --  @param Differential True writes the frame as SOF7 instead of SOF3; the coded differences are the same.
-   --  @param Hierarchical True writes a DHP segment before the frame and, when Differential is False,
+   --  @param Differential True has the effect of Hierarchical (see the package description); the
+   --  differential frame is the zero-residual frame Hierarchical appends.
+   --  @param Hierarchical True, or Differential, writes DHP before the frame and
    --  appends a second, SOF7, frame whose scan codes all-zero residuals.
-   --  @param YCCK True writes an Adobe APP14 segment with transform 2 (the samples are YCCK) after the
-   --  metadata segments; False writes none. The samples themselves are not converted.
-   --  @param Encoded_Metadata Segments written in order right after SOI and the JFIF APP0 segment; each
+   --  @param YCCK True writes the Adobe APP14 segment with transform 2 (the samples are YCCK); False with
+   --  transform 0 (CMYK). The samples themselves are not converted.
+   --  @param Encoded_Metadata Segments written in order right after SOI and the application header; each
    --  payload must be non-null.
    --  @return Success, or a common failure (see the package description).
    function Encode_Lossless_CMYK_Image
@@ -735,9 +747,8 @@ package Jpeglib.Internal.Baseline_Encoder is
       YCCK : Boolean := False;
       Encoded_Metadata : Metadata.Encode_Segment_Array := Metadata.No_Encode_Segments) return Results.Result;
 
-   --  Encodes a Gray_8 image as a one-component progressive Huffman DCT stream (SOF2, or SOF6 when
-   --  Differential): a DC first scan and an AC (1 .. 63) first scan, followed by refinement scans when
-   --  Refine is True.
+   --  Encodes a Gray_8 image as a one-component progressive Huffman DCT stream (SOF2): a DC first scan and an AC (1 ..
+   --  63) first scan, followed by refinement scans when Refine is True.
    --  @param Output The destination; receives the stream, or a partial one after a failure.
    --  @param Input The image; must be a valid Gray_8 view.
    --  @param Restart The restart interval in MCUs (blocks) written in a DRI segment; 0 writes no DRI.
@@ -746,9 +757,10 @@ package Jpeglib.Internal.Baseline_Encoder is
    --  for bits 1 and 0; False codes the two first scans at full precision.
    --  @param Optimize_Huffman True to replace the Annex K luminance tables with tables built from the
    --  symbols the progressive scans code, refinement scans included.
-   --  @param Differential True writes the frame as SOF6 instead of SOF2; the coded blocks are the same.
+   --  @param Differential True fails with Unsupported_Feature before anything is written: no
+   --  differential progressive frame is written after the progressive one (see the package description).
    --  @param Hierarchical True writes a DHP segment before the frame; no further frame is written.
-   --  @param Encoded_Metadata Segments written in order right after SOI and the JFIF APP0 segment; each
+   --  @param Encoded_Metadata Segments written in order right after SOI and the application header; each
    --  payload must be non-null.
    --  @return Success; Frame_Invalid_Definition for an invalid view or a format other than Gray_8;
    --  Output_Limit_Exceeded when the block count exceeds Positive'Last; or a common failure (see the
@@ -765,9 +777,9 @@ package Jpeglib.Internal.Baseline_Encoder is
       Encoded_Metadata : Metadata.Encode_Segment_Array := Metadata.No_Encode_Segments) return Results.Result
      with Pre => Quality <= 100;
 
-   --  Encodes a Gray_Alpha_16 image as a two-component progressive Huffman DCT stream (SOF2, or SOF6 when
-   --  Differential) with non-interleaved scans: DC and AC first scans of gray then alpha, followed, when
-   --  Refine is True, by DC and AC refinement scans of both components for bits 1 and 0.
+   --  Encodes a Gray_Alpha_16 image as a two-component progressive Huffman DCT stream (SOF2) with non-interleaved
+   --  scans: DC and AC first scans of gray then alpha, followed, when Refine is True, by DC and AC refinement scans of
+   --  both components for bits 1 and 0.
    --  @param Output The destination; receives the stream, or a partial one after a failure.
    --  @param Input The image; must be a valid Gray_Alpha_16 view.
    --  @param Restart The restart interval in MCUs (blocks) of each scan, written in a DRI segment; 0 writes
@@ -776,9 +788,10 @@ package Jpeglib.Internal.Baseline_Encoder is
    --  and written in DQT.
    --  @param Refine True codes the first scans with point transform 2 and adds the refinement scans; False
    --  codes the first scans at full precision.
-   --  @param Differential True writes the frame as SOF6 instead of SOF2; the coded blocks are the same.
+   --  @param Differential True fails with Unsupported_Feature before anything is written: no
+   --  differential progressive frame is written after the progressive one (see the package description).
    --  @param Hierarchical True writes a DHP segment before the frame; no further frame is written.
-   --  @param Encoded_Metadata Segments written in order right after SOI and the JFIF APP0 segment; each
+   --  @param Encoded_Metadata Segments written in order right after SOI and the application header; each
    --  payload must be non-null.
    --  @return Success; Frame_Invalid_Definition for an invalid view or a format other than Gray_Alpha_16;
    --  Output_Limit_Exceeded when the block or pixel count exceeds Positive'Last; or a common failure (see
@@ -794,9 +807,8 @@ package Jpeglib.Internal.Baseline_Encoder is
       Encoded_Metadata : Metadata.Encode_Segment_Array := Metadata.No_Encode_Segments) return Results.Result
      with Pre => Quality <= 100;
 
-   --  Encodes an image as a three-component Y, Cb, Cr sequential Huffman DCT stream (SOF0, or SOF5 when
-   --  Differential) with one interleaved scan; the image is converted to YCbCr and the chroma planes are
-   --  subsampled as Layout says.
+   --  Encodes an image as a three-component Y, Cb, Cr sequential Huffman DCT stream (SOF0) with one interleaved scan;
+   --  the image is converted to YCbCr and the chroma planes are subsampled as Layout says.
    --  @param Output The destination; receives the stream, or a partial one after a failure.
    --  @param Input The image; any valid view, converted to YCbCr.
    --  @param Layout The chroma subsampling; Y is written with sampling factors equal to its factors and Cb
@@ -807,10 +819,11 @@ package Jpeglib.Internal.Baseline_Encoder is
    --  @param Optimize_Huffman True to replace the four Annex K tables (luma and chroma, DC and AC) with tables
    --  built from the statistics of the quantized blocks, and of the zero-residual frame a hierarchical
    --  encode adds.
-   --  @param Differential True writes the frame as SOF5 instead of SOF0; the coded blocks are the same.
-   --  @param Hierarchical True writes a DHP segment before the frame and, when Differential is False,
+   --  @param Differential True has the effect of Hierarchical (see the package description); the
+   --  differential frame is the zero-residual frame Hierarchical appends.
+   --  @param Hierarchical True, or Differential, writes DHP before the frame and
    --  appends a second, SOF5, frame whose interleaved scan codes all-zero residual blocks.
-   --  @param Encoded_Metadata Segments written in order right after SOI and the JFIF APP0 segment; each
+   --  @param Encoded_Metadata Segments written in order right after SOI and the application header; each
    --  payload must be non-null.
    --  @return Success; Frame_Invalid_Definition for an invalid view; Output_Limit_Exceeded when a plane's
    --  sample or block count exceeds Positive'Last; or a common failure (see the package description).
@@ -826,7 +839,7 @@ package Jpeglib.Internal.Baseline_Encoder is
       Encoded_Metadata : Metadata.Encode_Segment_Array := Metadata.No_Encode_Segments) return Results.Result
      with Pre => Quality <= 100;
 
-   --  Encodes an image as a four-component sequential Huffman DCT stream (SOF0, or SOF5 when Differential)
+   --  Encodes an image as a four-component sequential Huffman DCT stream (SOF0)
    --  with one interleaved scan of components 'C', 'M', 'Y' and 'K', sharing one quantization table and the
    --  Annex K luminance Huffman tables.
    --  @param Output The destination; receives the stream, or a partial one after a failure.
@@ -834,12 +847,13 @@ package Jpeglib.Internal.Baseline_Encoder is
    --  to C, M, Y = 255 - R, G, B with K = 0.
    --  @param Restart The restart interval in MCUs written in a DRI segment; 0 writes no DRI.
    --  @param Quality The IJG quality, 1 .. 100, scaling the Annex K luminance table used and written in DQT.
-   --  @param Differential True writes the frame as SOF5 instead of SOF0; the coded blocks are the same.
-   --  @param Hierarchical True writes a DHP segment before the frame and, when Differential is False,
+   --  @param Differential True has the effect of Hierarchical (see the package description); the
+   --  differential frame is the zero-residual frame Hierarchical appends.
+   --  @param Hierarchical True, or Differential, writes DHP before the frame and
    --  appends a second, SOF5, frame whose interleaved scan codes all-zero residual blocks.
-   --  @param YCCK True writes an Adobe APP14 segment with transform 2 (the samples are YCCK); False writes
-   --  none. The samples themselves are not converted.
-   --  @param Encoded_Metadata Segments written in order right after SOI and the JFIF APP0 segment; each
+   --  @param YCCK True writes the Adobe APP14 segment with transform 2 (the samples are YCCK); False with
+   --  transform 0 (CMYK). The samples themselves are not converted.
+   --  @param Encoded_Metadata Segments written in order right after SOI and the application header; each
    --  payload must be non-null.
    --  @return Success; Output_Limit_Exceeded when a plane's sample or block count exceeds Positive'Last; or
    --  a common failure (see the package description).
@@ -854,8 +868,8 @@ package Jpeglib.Internal.Baseline_Encoder is
       Encoded_Metadata : Metadata.Encode_Segment_Array := Metadata.No_Encode_Segments) return Results.Result
      with Pre => Quality <= 100;
 
-   --  Encodes an image as a three-component Y, Cb, Cr progressive Huffman DCT stream (SOF2, or SOF6 when
-   --  Differential); the image is converted to YCbCr and the chroma planes are subsampled as Layout says.
+   --  Encodes an image as a three-component Y, Cb, Cr progressive Huffman DCT stream (SOF2); the image is converted to
+   --  YCbCr and the chroma planes are subsampled as Layout says.
    --  @param Output The destination; receives the stream, or a partial one after a failure.
    --  @param Input The image; any valid view, converted to YCbCr.
    --  @param Layout The chroma subsampling; Y is written with sampling factors equal to its factors and Cb
@@ -867,9 +881,10 @@ package Jpeglib.Internal.Baseline_Encoder is
    --  refinement scans for bits 1 and 0; False codes the first scans at full precision.
    --  @param Optimize_Huffman True to replace the four Annex K tables with tables built from the symbols
    --  the progressive scans code, refinement scans included.
-   --  @param Differential True writes the frame as SOF6 instead of SOF2; the coded blocks are the same.
+   --  @param Differential True fails with Unsupported_Feature before anything is written: no
+   --  differential progressive frame is written after the progressive one (see the package description).
    --  @param Hierarchical True writes a DHP segment before the frame; no further frame is written.
-   --  @param Encoded_Metadata Segments written in order right after SOI and the JFIF APP0 segment; each
+   --  @param Encoded_Metadata Segments written in order right after SOI and the application header; each
    --  payload must be non-null.
    --  @return Success; Frame_Invalid_Definition for an invalid view; Output_Limit_Exceeded when a plane's
    --  sample or block count exceeds Positive'Last; or a common failure (see the package description).
@@ -886,7 +901,7 @@ package Jpeglib.Internal.Baseline_Encoder is
       Encoded_Metadata : Metadata.Encode_Segment_Array := Metadata.No_Encode_Segments) return Results.Result
      with Pre => Quality <= 100;
 
-   --  Encodes an image as a four-component progressive Huffman DCT stream (SOF2, or SOF6 when Differential)
+   --  Encodes an image as a four-component progressive Huffman DCT stream (SOF2)
    --  of components 'C', 'M', 'Y' and 'K', coding each component's scans in turn with one shared
    --  quantization table and the Annex K luminance Huffman tables.
    --  @param Output The destination; receives the stream, or a partial one after a failure.
@@ -897,11 +912,12 @@ package Jpeglib.Internal.Baseline_Encoder is
    --  @param Quality The IJG quality, 1 .. 100, scaling the Annex K luminance table used and written in DQT.
    --  @param Refine True codes each component's first scans with point transform 2 and adds DC and AC
    --  refinement scans for bits 1 and 0; False codes the first scans at full precision.
-   --  @param Differential True writes the frame as SOF6 instead of SOF2; the coded blocks are the same.
+   --  @param Differential True fails with Unsupported_Feature before anything is written: no
+   --  differential progressive frame is written after the progressive one (see the package description).
    --  @param Hierarchical True writes a DHP segment before the frame; no further frame is written.
-   --  @param YCCK True writes an Adobe APP14 segment with transform 2 (the samples are YCCK); False writes
-   --  none. The samples themselves are not converted.
-   --  @param Encoded_Metadata Segments written in order right after SOI and the JFIF APP0 segment; each
+   --  @param YCCK True writes the Adobe APP14 segment with transform 2 (the samples are YCCK); False with
+   --  transform 0 (CMYK). The samples themselves are not converted.
+   --  @param Encoded_Metadata Segments written in order right after SOI and the application header; each
    --  payload must be non-null.
    --  @return Success; Output_Limit_Exceeded when a plane's sample or block count exceeds Positive'Last; or
    --  a common failure (see the package description).

@@ -68,10 +68,15 @@ package body Jpeglib.Internal.Baseline_Encoder is
       Needed : constant Block_Count := Block_Count (Block_Columns * Block_Rows);
       Outcome : Results.Result;
    begin
+      --  T.81 B.2.2 (Table B.2): the DCT processes take P = 8 or 12 only.
+      if Precision /= 8 and then Precision /= 12 then
+         return Results.Failure (Errors.Frame_Invalid_Definition);
+      end if;
+
       if Huffman.Symbol_Total (DC_Definition) = 0 or else Huffman.Symbol_Total (AC_Definition) = 0 then
          return Results.Failure (Errors.Internal_Invariant_Failed);
       elsif Block_Count (Blocks'Length) /= Needed then
-         return Results.Failure (Errors.Output_Limit_Exceeded);
+         return Results.Failure (Errors.Frame_Invalid_Definition);
       end if;
 
       if Optimize_Huffman then
@@ -79,12 +84,16 @@ package body Jpeglib.Internal.Baseline_Encoder is
            (Blocks, Restart, DC_Definition, AC_Definition);
       end if;
 
-      Outcome := Write_SOI_JFIF_And_Metadata (Output, Encoded_Metadata);
+      Outcome :=
+        Write_SOI_Header_And_Metadata
+          (Output,
+           Encoder_Headers.JFIF_Header,
+           Encoded_Metadata);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
 
-      Outcome := Writers.Write_DQT (Output, 0, Luma_Quantization);
+      Outcome := Writers.Write_DQT (Output, 0, Luma_Quantization, Precision);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
@@ -166,6 +175,11 @@ package body Jpeglib.Internal.Baseline_Encoder is
       Cr_Start : Positive;
       Outcome : Results.Result;
    begin
+      --  T.81 B.2.2 (Table B.2): the DCT processes take P = 8 or 12 only.
+      if Precision /= 8 and then Precision /= 12 then
+         return Results.Failure (Errors.Frame_Invalid_Definition);
+      end if;
+
       if Layouts'Length /= 3
         or else Layouts'First /= 1
         or else Blocks'Length = 0
@@ -197,6 +211,15 @@ package body Jpeglib.Internal.Baseline_Encoder is
          return Results.Failure (Errors.Frame_Invalid_Definition);
       end if;
 
+      --  T.81 A.2.4: an interleaved scan codes MCUs of H x V luma blocks and one block of each chroma
+      --  component, ceiling (X / (8 H)) by ceiling (Y / (8 V)) of them, so the chroma grid is the MCU
+      --  grid and the luma grid H by V times it.
+      if Natural (Cb_Layout.Width_In_Blocks) /= Ceiling_Divide (Natural (Width), 8 * H_Factor)
+        or else Natural (Cb_Layout.Height_In_Blocks) /= Ceiling_Divide (Natural (Height), 8 * V_Factor)
+      then
+         return Results.Failure (Errors.Frame_Invalid_Definition);
+      end if;
+
       Layout :=
         (Chroma_Horizontal_Factor => H_Factor,
          Chroma_Vertical_Factor => V_Factor);
@@ -206,7 +229,7 @@ package body Jpeglib.Internal.Baseline_Encoder is
       Cr_Count := Jpeglib.Coefficients.Block_Count_For (Cr_Layout);
 
       if Block_Count (Blocks'Length) /= Y_Count + Cb_Count + Cr_Count then
-         return Results.Failure (Errors.Output_Limit_Exceeded);
+         return Results.Failure (Errors.Frame_Invalid_Definition);
       end if;
 
       C_Start := Blocks'First + Positive (Y_Count);
@@ -228,17 +251,21 @@ package body Jpeglib.Internal.Baseline_Encoder is
             Chroma_AC_Definition);
       end if;
 
-      Outcome := Write_SOI_JFIF_And_Metadata (Output, Encoded_Metadata);
+      Outcome :=
+        Write_SOI_Header_And_Metadata
+          (Output,
+           Encoder_Headers.JFIF_Header,
+           Encoded_Metadata);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
 
-      Outcome := Writers.Write_DQT (Output, 0, Luma_Quantization);
+      Outcome := Writers.Write_DQT (Output, 0, Luma_Quantization, Precision);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
 
-      Outcome := Writers.Write_DQT (Output, 1, Chroma_Quantization);
+      Outcome := Writers.Write_DQT (Output, 1, Chroma_Quantization, Precision);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
@@ -346,10 +373,15 @@ package body Jpeglib.Internal.Baseline_Encoder is
          Byte (Character'Pos ('K')), 0,
          0, 63, 0];
    begin
+      --  T.81 B.2.2 (Table B.2): the DCT processes take P = 8 or 12 only.
+      if Precision /= 8 and then Precision /= 12 then
+         return Results.Failure (Errors.Frame_Invalid_Definition);
+      end if;
+
       if Huffman.Symbol_Total (DC_Definition) = 0 or else Huffman.Symbol_Total (AC_Definition) = 0 then
          return Results.Failure (Errors.Internal_Invariant_Failed);
       elsif Blocks'Length = 0 or else Block_Count (Blocks'Length) /= Total_Blocks then
-         return Results.Failure (Errors.Output_Limit_Exceeded);
+         return Results.Failure (Errors.Frame_Invalid_Definition);
       end if;
 
       M_Start := Blocks'First + Positive (Component_Blocks);
@@ -369,19 +401,16 @@ package body Jpeglib.Internal.Baseline_Encoder is
             AC_Definition);
       end if;
 
-      Outcome := Write_SOI_JFIF_And_Metadata (Output, Encoded_Metadata);
+      Outcome :=
+        Write_SOI_Header_And_Metadata
+          (Output,
+           (if Adobe_YCCK then Encoder_Headers.Adobe_YCCK else Encoder_Headers.Adobe_No_Transform),
+           Encoded_Metadata);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
 
-      if Adobe_YCCK then
-         Outcome := Writers.Write_Adobe_APP14 (Output, Transform => 2);
-         if not Results.Succeeded (Outcome) then
-            return Outcome;
-         end if;
-      end if;
-
-      Outcome := Writers.Write_DQT (Output, 0, Quantization_Table);
+      Outcome := Writers.Write_DQT (Output, 0, Quantization_Table, Precision);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
@@ -479,6 +508,11 @@ package body Jpeglib.Internal.Baseline_Encoder is
       C_Rows : Natural;
       Outcome : Results.Result;
    begin
+      --  T.81 B.2.2 (Table B.2): the DCT processes take P = 8 or 12 only.
+      if Precision /= 8 and then Precision /= 12 then
+         return Results.Failure (Errors.Frame_Invalid_Definition);
+      end if;
+
       if Layouts'Length /= 3
         or else Layouts'First /= 1
         or else Blocks'Length = 0
@@ -510,6 +544,15 @@ package body Jpeglib.Internal.Baseline_Encoder is
          return Results.Failure (Errors.Frame_Invalid_Definition);
       end if;
 
+      --  T.81 A.2.4: an interleaved scan codes MCUs of H x V luma blocks and one block of each chroma
+      --  component, ceiling (X / (8 H)) by ceiling (Y / (8 V)) of them, so the chroma grid is the MCU
+      --  grid and the luma grid H by V times it.
+      if Natural (Cb_Layout.Width_In_Blocks) /= Ceiling_Divide (Natural (Width), 8 * H_Factor)
+        or else Natural (Cb_Layout.Height_In_Blocks) /= Ceiling_Divide (Natural (Height), 8 * V_Factor)
+      then
+         return Results.Failure (Errors.Frame_Invalid_Definition);
+      end if;
+
       Layout :=
         (Chroma_Horizontal_Factor => H_Factor,
          Chroma_Vertical_Factor => V_Factor);
@@ -519,7 +562,7 @@ package body Jpeglib.Internal.Baseline_Encoder is
       Cr_Count := Jpeglib.Coefficients.Block_Count_For (Cr_Layout);
 
       if Block_Count (Blocks'Length) /= Y_Count + Cb_Count + Cr_Count then
-         return Results.Failure (Errors.Output_Limit_Exceeded);
+         return Results.Failure (Errors.Frame_Invalid_Definition);
       end if;
 
       C_Start := Blocks'First + Positive (Y_Count);
@@ -564,17 +607,21 @@ package body Jpeglib.Internal.Baseline_Encoder is
             Chroma_AC_Definition);
       end if;
 
-      Outcome := Write_SOI_JFIF_And_Metadata (Output, Encoded_Metadata);
+      Outcome :=
+        Write_SOI_Header_And_Metadata
+          (Output,
+           Encoder_Headers.JFIF_Header,
+           Encoded_Metadata);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
 
-      Outcome := Writers.Write_DQT (Output, 0, Luma_Quantization);
+      Outcome := Writers.Write_DQT (Output, 0, Luma_Quantization, Precision);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
 
-      Outcome := Writers.Write_DQT (Output, 1, Chroma_Quantization);
+      Outcome := Writers.Write_DQT (Output, 1, Chroma_Quantization, Precision);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
@@ -671,10 +718,15 @@ package body Jpeglib.Internal.Baseline_Encoder is
       Needed : constant Block_Count := Block_Count (Block_Columns * Block_Rows);
       Outcome : Results.Result;
    begin
+      --  T.81 B.2.2 (Table B.2): the DCT processes take P = 8 or 12 only.
+      if Precision /= 8 and then Precision /= 12 then
+         return Results.Failure (Errors.Frame_Invalid_Definition);
+      end if;
+
       if Huffman.Symbol_Total (DC_Definition) = 0 or else Huffman.Symbol_Total (AC_Definition) = 0 then
          return Results.Failure (Errors.Internal_Invariant_Failed);
       elsif Block_Count (Blocks'Length) /= Needed then
-         return Results.Failure (Errors.Output_Limit_Exceeded);
+         return Results.Failure (Errors.Frame_Invalid_Definition);
       end if;
 
       if Optimize_Huffman then
@@ -682,12 +734,16 @@ package body Jpeglib.Internal.Baseline_Encoder is
            (Blocks, Restart, DC_Definition, AC_Definition, Refine => Refine);
       end if;
 
-      Outcome := Write_SOI_JFIF_And_Metadata (Output, Encoded_Metadata);
+      Outcome :=
+        Write_SOI_Header_And_Metadata
+          (Output,
+           Encoder_Headers.JFIF_Header,
+           Encoded_Metadata);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
 
-      Outcome := Writers.Write_DQT (Output, 0, Luma_Quantization);
+      Outcome := Writers.Write_DQT (Output, 0, Luma_Quantization, Precision);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
@@ -751,10 +807,15 @@ package body Jpeglib.Internal.Baseline_Encoder is
       K_Start : Positive;
       Outcome : Results.Result;
    begin
+      --  T.81 B.2.2 (Table B.2): the DCT processes take P = 8 or 12 only.
+      if Precision /= 8 and then Precision /= 12 then
+         return Results.Failure (Errors.Frame_Invalid_Definition);
+      end if;
+
       if Huffman.Symbol_Total (DC_Definition) = 0 or else Huffman.Symbol_Total (AC_Definition) = 0 then
          return Results.Failure (Errors.Internal_Invariant_Failed);
       elsif Blocks'Length = 0 or else Block_Count (Blocks'Length) /= Total_Blocks then
-         return Results.Failure (Errors.Output_Limit_Exceeded);
+         return Results.Failure (Errors.Frame_Invalid_Definition);
       end if;
 
       M_Start := Blocks'First + Positive (Component_Blocks);
@@ -775,19 +836,16 @@ package body Jpeglib.Internal.Baseline_Encoder is
             Refine => Refine);
       end if;
 
-      Outcome := Write_SOI_JFIF_And_Metadata (Output, Encoded_Metadata);
+      Outcome :=
+        Write_SOI_Header_And_Metadata
+          (Output,
+           (if Adobe_YCCK then Encoder_Headers.Adobe_YCCK else Encoder_Headers.Adobe_No_Transform),
+           Encoded_Metadata);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
 
-      if Adobe_YCCK then
-         Outcome := Writers.Write_Adobe_APP14 (Output, Transform => 2);
-         if not Results.Succeeded (Outcome) then
-            return Outcome;
-         end if;
-      end if;
-
-      Outcome := Writers.Write_DQT (Output, 0, Quantization_Table);
+      Outcome := Writers.Write_DQT (Output, 0, Quantization_Table, Precision);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
@@ -938,7 +996,7 @@ package body Jpeglib.Internal.Baseline_Encoder is
             return Outcome;
          end if;
 
-         if Hierarchical and then not Differential then
+         if Hierarchical or else Differential then
             Outcome :=
               Write_DCT_SOF_Grayscale
                 (Output,
@@ -1065,7 +1123,7 @@ package body Jpeglib.Internal.Baseline_Encoder is
             return Outcome;
          end if;
 
-         if Hierarchical and then not Differential then
+         if Hierarchical or else Differential then
             Outcome :=
               Write_DCT_SOF_Gray_Alpha
                 (Output,
@@ -1195,7 +1253,7 @@ package body Jpeglib.Internal.Baseline_Encoder is
             return Outcome;
          end if;
 
-         if Hierarchical and then not Differential then
+         if Hierarchical or else Differential then
             Outcome :=
               Write_DCT_SOF_Gray_Alpha
                 (Output,
@@ -1291,7 +1349,7 @@ package body Jpeglib.Internal.Baseline_Encoder is
             return Outcome;
          end if;
 
-         if Hierarchical and then not Differential then
+         if Hierarchical or else Differential then
             Outcome :=
               Write_DCT_SOF_Grayscale
                 (Output,
@@ -1344,7 +1402,11 @@ package body Jpeglib.Internal.Baseline_Encoder is
          return Results.Failure (Errors.Internal_Invariant_Failed);
       end if;
 
-      Outcome := Write_SOI_JFIF_And_Metadata (Output, Encoded_Metadata);
+      Outcome :=
+        Write_SOI_Header_And_Metadata
+          (Output,
+           Encoder_Headers.JFIF_Header,
+           Encoded_Metadata);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
@@ -1354,16 +1416,18 @@ package body Jpeglib.Internal.Baseline_Encoder is
          return Outcome;
       end if;
 
-      Outcome := Write_DHP_If_Hierarchical (Output, Hierarchical);
+      Outcome :=
+        Write_DHP_If_Hierarchical
+          (Output,
+           Hierarchical => Hierarchical or else Differential,
+           Width => Input.Descriptor.Width,
+           Height => Input.Descriptor.Height,
+           Identifiers => [1 => 1]);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
 
-      Outcome :=
-        (if Differential then
-            Writers.Write_SOF7_Grayscale (Output, Input.Descriptor.Width, Input.Descriptor.Height)
-         else
-            Writers.Write_SOF3_Grayscale (Output, Input.Descriptor.Width, Input.Descriptor.Height));
+      Outcome := Writers.Write_SOF3_Grayscale (Output, Input.Descriptor.Width, Input.Descriptor.Height);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
@@ -1389,7 +1453,7 @@ package body Jpeglib.Internal.Baseline_Encoder is
          return Outcome;
       end if;
 
-      if Hierarchical and then not Differential then
+      if Hierarchical or else Differential then
          Outcome := Writers.Write_SOF7_Grayscale (Output, Input.Descriptor.Width, Input.Descriptor.Height);
          if not Results.Succeeded (Outcome) then
             return Outcome;
@@ -1436,7 +1500,11 @@ package body Jpeglib.Internal.Baseline_Encoder is
          return Results.Failure (Errors.Internal_Invariant_Failed);
       end if;
 
-      Outcome := Write_SOI_JFIF_And_Metadata (Output, Encoded_Metadata);
+      Outcome :=
+        Write_SOI_Header_And_Metadata
+          (Output,
+           Encoder_Headers.No_Application_Header,
+           Encoded_Metadata);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
@@ -1446,16 +1514,18 @@ package body Jpeglib.Internal.Baseline_Encoder is
          return Outcome;
       end if;
 
-      Outcome := Write_DHP_If_Hierarchical (Output, Hierarchical);
+      Outcome :=
+        Write_DHP_If_Hierarchical
+          (Output,
+           Hierarchical => Hierarchical or else Differential,
+           Width => Input.Descriptor.Width,
+           Height => Input.Descriptor.Height,
+           Identifiers => [1, 2]);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
 
-      Outcome :=
-        (if Differential then
-            Writers.Write_SOF7_Gray_Alpha (Output, Input.Descriptor.Width, Input.Descriptor.Height)
-         else
-            Writers.Write_SOF3_Gray_Alpha (Output, Input.Descriptor.Width, Input.Descriptor.Height));
+      Outcome := Writers.Write_SOF3_Gray_Alpha (Output, Input.Descriptor.Width, Input.Descriptor.Height);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
@@ -1481,7 +1551,7 @@ package body Jpeglib.Internal.Baseline_Encoder is
          return Outcome;
       end if;
 
-      if Hierarchical and then not Differential then
+      if Hierarchical or else Differential then
          Outcome := Writers.Write_SOF7_Gray_Alpha (Output, Input.Descriptor.Width, Input.Descriptor.Height);
          if not Results.Succeeded (Outcome) then
             return Outcome;
@@ -1523,7 +1593,11 @@ package body Jpeglib.Internal.Baseline_Encoder is
    is
       Outcome : Results.Result;
    begin
-      Outcome := Write_SOI_JFIF_And_Metadata (Output, Encoded_Metadata);
+      Outcome :=
+        Write_SOI_Header_And_Metadata
+          (Output,
+           Encoder_Headers.JFIF_Header,
+           Encoded_Metadata);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
@@ -1538,16 +1612,18 @@ package body Jpeglib.Internal.Baseline_Encoder is
          return Outcome;
       end if;
 
-      Outcome := Write_DHP_If_Hierarchical (Output, Hierarchical);
+      Outcome :=
+        Write_DHP_If_Hierarchical
+          (Output,
+           Hierarchical => Hierarchical or else Differential,
+           Width => Input.Descriptor.Width,
+           Height => Input.Descriptor.Height,
+           Identifiers => [1 => 1]);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
 
-      Outcome :=
-        (if Differential then
-            Writers.Write_SOF15_Grayscale (Output, Input.Descriptor.Width, Input.Descriptor.Height)
-         else
-            Writers.Write_SOF11_Grayscale (Output, Input.Descriptor.Width, Input.Descriptor.Height));
+      Outcome := Writers.Write_SOF11_Grayscale (Output, Input.Descriptor.Width, Input.Descriptor.Height);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
@@ -1573,7 +1649,7 @@ package body Jpeglib.Internal.Baseline_Encoder is
          return Outcome;
       end if;
 
-      if Hierarchical and then not Differential then
+      if Hierarchical or else Differential then
          Outcome := Writers.Write_SOF15_Grayscale (Output, Input.Descriptor.Width, Input.Descriptor.Height);
          if not Results.Succeeded (Outcome) then
             return Outcome;
@@ -1614,7 +1690,11 @@ package body Jpeglib.Internal.Baseline_Encoder is
    is
       Outcome : Results.Result;
    begin
-      Outcome := Write_SOI_JFIF_And_Metadata (Output, Encoded_Metadata);
+      Outcome :=
+        Write_SOI_Header_And_Metadata
+          (Output,
+           Encoder_Headers.No_Application_Header,
+           Encoded_Metadata);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
@@ -1629,16 +1709,18 @@ package body Jpeglib.Internal.Baseline_Encoder is
          return Outcome;
       end if;
 
-      Outcome := Write_DHP_If_Hierarchical (Output, Hierarchical);
+      Outcome :=
+        Write_DHP_If_Hierarchical
+          (Output,
+           Hierarchical => Hierarchical or else Differential,
+           Width => Input.Descriptor.Width,
+           Height => Input.Descriptor.Height,
+           Identifiers => [1, 2]);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
 
-      Outcome :=
-        (if Differential then
-            Writers.Write_SOF15_Gray_Alpha (Output, Input.Descriptor.Width, Input.Descriptor.Height)
-         else
-            Writers.Write_SOF11_Gray_Alpha (Output, Input.Descriptor.Width, Input.Descriptor.Height));
+      Outcome := Writers.Write_SOF11_Gray_Alpha (Output, Input.Descriptor.Width, Input.Descriptor.Height);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
@@ -1664,7 +1746,7 @@ package body Jpeglib.Internal.Baseline_Encoder is
          return Outcome;
       end if;
 
-      if Hierarchical and then not Differential then
+      if Hierarchical or else Differential then
          Outcome := Writers.Write_SOF15_Gray_Alpha (Output, Input.Descriptor.Width, Input.Descriptor.Height);
          if not Results.Succeeded (Outcome) then
             return Outcome;
@@ -1705,7 +1787,11 @@ package body Jpeglib.Internal.Baseline_Encoder is
    is
       Outcome : Results.Result;
    begin
-      Outcome := Write_SOI_JFIF_And_Metadata (Output, Encoded_Metadata);
+      Outcome :=
+        Write_SOI_Header_And_Metadata
+          (Output,
+           Encoder_Headers.Adobe_No_Transform,
+           Encoded_Metadata);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
@@ -1720,16 +1806,18 @@ package body Jpeglib.Internal.Baseline_Encoder is
          return Outcome;
       end if;
 
-      Outcome := Write_DHP_If_Hierarchical (Output, Hierarchical);
+      Outcome :=
+        Write_DHP_If_Hierarchical
+          (Output,
+           Hierarchical => Hierarchical or else Differential,
+           Width => Input.Descriptor.Width,
+           Height => Input.Descriptor.Height,
+           Identifiers => [Byte (Character'Pos ('R')), Byte (Character'Pos ('G')), Byte (Character'Pos ('B'))]);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
 
-      Outcome :=
-        (if Differential then
-            Writers.Write_SOF15_RGB (Output, Input.Descriptor.Width, Input.Descriptor.Height)
-         else
-            Writers.Write_SOF11_RGB (Output, Input.Descriptor.Width, Input.Descriptor.Height));
+      Outcome := Writers.Write_SOF11_RGB (Output, Input.Descriptor.Width, Input.Descriptor.Height);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
@@ -1755,7 +1843,7 @@ package body Jpeglib.Internal.Baseline_Encoder is
          return Outcome;
       end if;
 
-      if Hierarchical and then not Differential then
+      if Hierarchical or else Differential then
          Outcome := Writers.Write_SOF15_RGB (Output, Input.Descriptor.Width, Input.Descriptor.Height);
          if not Results.Succeeded (Outcome) then
             return Outcome;
@@ -1797,16 +1885,13 @@ package body Jpeglib.Internal.Baseline_Encoder is
    is
       Outcome : Results.Result;
    begin
-      Outcome := Write_SOI_JFIF_And_Metadata (Output, Encoded_Metadata);
+      Outcome :=
+        Write_SOI_Header_And_Metadata
+          (Output,
+           (if YCCK then Encoder_Headers.Adobe_YCCK else Encoder_Headers.Adobe_No_Transform),
+           Encoded_Metadata);
       if not Results.Succeeded (Outcome) then
          return Outcome;
-      end if;
-
-      if YCCK then
-         Outcome := Writers.Write_Adobe_APP14 (Output, Transform => 2);
-         if not Results.Succeeded (Outcome) then
-            return Outcome;
-         end if;
       end if;
 
       Outcome :=
@@ -1819,16 +1904,21 @@ package body Jpeglib.Internal.Baseline_Encoder is
          return Outcome;
       end if;
 
-      Outcome := Write_DHP_If_Hierarchical (Output, Hierarchical);
+      Outcome :=
+        Write_DHP_If_Hierarchical
+          (Output,
+           Hierarchical => Hierarchical or else Differential,
+           Width => Input.Descriptor.Width,
+           Height => Input.Descriptor.Height,
+           Identifiers => [Byte (Character'Pos ('C')),
+               Byte (Character'Pos ('M')),
+               Byte (Character'Pos ('Y')),
+               Byte (Character'Pos ('K'))]);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
 
-      Outcome :=
-        (if Differential then
-            Writers.Write_SOF15_CMYK (Output, Input.Descriptor.Width, Input.Descriptor.Height)
-         else
-            Writers.Write_SOF11_CMYK (Output, Input.Descriptor.Width, Input.Descriptor.Height));
+      Outcome := Writers.Write_SOF11_CMYK (Output, Input.Descriptor.Width, Input.Descriptor.Height);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
@@ -1854,7 +1944,7 @@ package body Jpeglib.Internal.Baseline_Encoder is
          return Outcome;
       end if;
 
-      if Hierarchical and then not Differential then
+      if Hierarchical or else Differential then
          Outcome := Writers.Write_SOF15_CMYK (Output, Input.Descriptor.Width, Input.Descriptor.Height);
          if not Results.Succeeded (Outcome) then
             return Outcome;
@@ -1900,7 +1990,11 @@ package body Jpeglib.Internal.Baseline_Encoder is
          return Results.Failure (Errors.Internal_Invariant_Failed);
       end if;
 
-      Outcome := Write_SOI_JFIF_And_Metadata (Output, Encoded_Metadata);
+      Outcome :=
+        Write_SOI_Header_And_Metadata
+          (Output,
+           Encoder_Headers.Adobe_No_Transform,
+           Encoded_Metadata);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
@@ -1910,16 +2004,18 @@ package body Jpeglib.Internal.Baseline_Encoder is
          return Outcome;
       end if;
 
-      Outcome := Write_DHP_If_Hierarchical (Output, Hierarchical);
+      Outcome :=
+        Write_DHP_If_Hierarchical
+          (Output,
+           Hierarchical => Hierarchical or else Differential,
+           Width => Input.Descriptor.Width,
+           Height => Input.Descriptor.Height,
+           Identifiers => [Byte (Character'Pos ('R')), Byte (Character'Pos ('G')), Byte (Character'Pos ('B'))]);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
 
-      Outcome :=
-        (if Differential then
-            Writers.Write_SOF7_RGB (Output, Input.Descriptor.Width, Input.Descriptor.Height)
-         else
-            Writers.Write_SOF3_RGB (Output, Input.Descriptor.Width, Input.Descriptor.Height));
+      Outcome := Writers.Write_SOF3_RGB (Output, Input.Descriptor.Width, Input.Descriptor.Height);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
@@ -1945,7 +2041,7 @@ package body Jpeglib.Internal.Baseline_Encoder is
          return Outcome;
       end if;
 
-      if Hierarchical and then not Differential then
+      if Hierarchical or else Differential then
          Outcome := Writers.Write_SOF7_RGB (Output, Input.Descriptor.Width, Input.Descriptor.Height);
          if not Results.Succeeded (Outcome) then
             return Outcome;
@@ -1993,16 +2089,13 @@ package body Jpeglib.Internal.Baseline_Encoder is
          return Results.Failure (Errors.Internal_Invariant_Failed);
       end if;
 
-      Outcome := Write_SOI_JFIF_And_Metadata (Output, Encoded_Metadata);
+      Outcome :=
+        Write_SOI_Header_And_Metadata
+          (Output,
+           (if YCCK then Encoder_Headers.Adobe_YCCK else Encoder_Headers.Adobe_No_Transform),
+           Encoded_Metadata);
       if not Results.Succeeded (Outcome) then
          return Outcome;
-      end if;
-
-      if YCCK then
-         Outcome := Writers.Write_Adobe_APP14 (Output, Transform => 2);
-         if not Results.Succeeded (Outcome) then
-            return Outcome;
-         end if;
       end if;
 
       Outcome := Writers.Write_DHT (Output, Huffman.DC, 0, DC_Definition);
@@ -2010,16 +2103,21 @@ package body Jpeglib.Internal.Baseline_Encoder is
          return Outcome;
       end if;
 
-      Outcome := Write_DHP_If_Hierarchical (Output, Hierarchical);
+      Outcome :=
+        Write_DHP_If_Hierarchical
+          (Output,
+           Hierarchical => Hierarchical or else Differential,
+           Width => Input.Descriptor.Width,
+           Height => Input.Descriptor.Height,
+           Identifiers => [Byte (Character'Pos ('C')),
+               Byte (Character'Pos ('M')),
+               Byte (Character'Pos ('Y')),
+               Byte (Character'Pos ('K'))]);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
 
-      Outcome :=
-        (if Differential then
-            Writers.Write_SOF7_CMYK (Output, Input.Descriptor.Width, Input.Descriptor.Height)
-         else
-            Writers.Write_SOF3_CMYK (Output, Input.Descriptor.Width, Input.Descriptor.Height));
+      Outcome := Writers.Write_SOF3_CMYK (Output, Input.Descriptor.Width, Input.Descriptor.Height);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
@@ -2045,7 +2143,7 @@ package body Jpeglib.Internal.Baseline_Encoder is
          return Outcome;
       end if;
 
-      if Hierarchical and then not Differential then
+      if Hierarchical or else Differential then
          Outcome := Writers.Write_SOF7_CMYK (Output, Input.Descriptor.Width, Input.Descriptor.Height);
          if not Results.Succeeded (Outcome) then
             return Outcome;
@@ -2235,7 +2333,7 @@ package body Jpeglib.Internal.Baseline_Encoder is
             return Outcome;
          end if;
 
-         if Hierarchical and then not Differential then
+         if Hierarchical or else Differential then
             Outcome :=
               Write_DCT_SOF_CMYK
                 (Output,
@@ -2335,6 +2433,13 @@ package body Jpeglib.Internal.Baseline_Encoder is
         Block_Count (Positive (Natural (Padded_Width) / 8)) * Block_Count (Positive (Natural (Padded_Height) / 8));
       Outcome : Results.Result;
    begin
+      --  A differential frame occurs only in a hierarchical process, after DHP and a non-differential
+      --  frame (T.81 Annex J, B.3). This encoder writes no differential progressive frame after the
+      --  progressive one (its own decoder cannot yet read such a continuation), so it refuses the request.
+      if Differential then
+         return Results.Failure (Errors.Unsupported_Feature);
+      end if;
+
       if not Fits_Positive_Range (Full_Count)
         or else not Fits_Positive_Range (Padded_Count)
         or else Block_Total > Block_Count (Positive'Last)
@@ -2691,7 +2796,7 @@ package body Jpeglib.Internal.Baseline_Encoder is
             return Outcome;
          end if;
 
-         if Hierarchical and then not Differential then
+         if Hierarchical or else Differential then
             Outcome :=
               Write_DCT_SOF_YCbCr
                 (Output,
@@ -2781,6 +2886,13 @@ package body Jpeglib.Internal.Baseline_Encoder is
       Chroma_Block_Total : constant Block_Count := Block_Count (Chroma_Block_Columns) * Block_Count (Chroma_Block_Rows);
       Outcome : Results.Result;
    begin
+      --  A differential frame occurs only in a hierarchical process, after DHP and a non-differential
+      --  frame (T.81 Annex J, B.3). This encoder writes no differential progressive frame after the
+      --  progressive one (its own decoder cannot yet read such a continuation), so it refuses the request.
+      if Differential then
+         return Results.Failure (Errors.Unsupported_Feature);
+      end if;
+
       if not Fits_Positive_Range (Full_Count)
         or else not Fits_Positive_Range (Chroma_Actual_Count)
         or else not Fits_Positive_Range (Y_Padded_Count)
@@ -2996,6 +3108,13 @@ package body Jpeglib.Internal.Baseline_Encoder is
       Needed : Block_Count;
       Outcome : Results.Result;
    begin
+      --  A differential frame occurs only in a hierarchical process, after DHP and a non-differential
+      --  frame (T.81 Annex J, B.3). This encoder writes no differential progressive frame after the
+      --  progressive one (its own decoder cannot yet read such a continuation), so it refuses the request.
+      if Differential then
+         return Results.Failure (Errors.Unsupported_Feature);
+      end if;
+
       if Huffman.Symbol_Total (DC_Definition) = 0 or else Huffman.Symbol_Total (AC_Definition) = 0 then
          return Results.Failure (Errors.Internal_Invariant_Failed);
       end if;
@@ -3066,6 +3185,13 @@ package body Jpeglib.Internal.Baseline_Encoder is
       Samples_Needed : Byte_Count;
       Outcome : Results.Result;
    begin
+      --  A differential frame occurs only in a hierarchical process, after DHP and a non-differential
+      --  frame (T.81 Annex J, B.3). This encoder writes no differential progressive frame after the
+      --  progressive one (its own decoder cannot yet read such a continuation), so it refuses the request.
+      if Differential then
+         return Results.Failure (Errors.Unsupported_Feature);
+      end if;
+
       Needed := Image_Blocks.Required_Block_Count (Input.Descriptor);
       if Needed > Block_Count (Positive'Last) then
          return Results.Failure (Errors.Output_Limit_Exceeded);
@@ -3272,6 +3398,13 @@ package body Jpeglib.Internal.Baseline_Encoder is
       Needed : Block_Count;
       Outcome : Results.Result;
    begin
+      --  A differential frame occurs only in a hierarchical process, after DHP and a non-differential
+      --  frame (T.81 Annex J, B.3). This encoder writes no differential progressive frame after the
+      --  progressive one (its own decoder cannot yet read such a continuation), so it refuses the request.
+      if Differential then
+         return Results.Failure (Errors.Unsupported_Feature);
+      end if;
+
       Needed := Image_Blocks.Required_Block_Count (Input.Descriptor);
       if Needed > Block_Count (Positive'Last) then
          return Results.Failure (Errors.Output_Limit_Exceeded);
@@ -3331,6 +3464,13 @@ package body Jpeglib.Internal.Baseline_Encoder is
       Samples_Needed : Byte_Count;
       Outcome : Results.Result;
    begin
+      --  A differential frame occurs only in a hierarchical process, after DHP and a non-differential
+      --  frame (T.81 Annex J, B.3). This encoder writes no differential progressive frame after the
+      --  progressive one (its own decoder cannot yet read such a continuation), so it refuses the request.
+      if Differential then
+         return Results.Failure (Errors.Unsupported_Feature);
+      end if;
+
       Needed := Image_Blocks.Required_Block_Count (Input.Descriptor);
       if Needed > Block_Count (Positive'Last) then
          return Results.Failure (Errors.Output_Limit_Exceeded);
@@ -3631,7 +3771,7 @@ package body Jpeglib.Internal.Baseline_Encoder is
             return Outcome;
          end if;
 
-         if Hierarchical and then not Differential then
+         if Hierarchical or else Differential then
             Outcome :=
               Write_DCT_SOF_YCbCr
                 (Output,
@@ -3840,7 +3980,7 @@ package body Jpeglib.Internal.Baseline_Encoder is
             return Outcome;
          end if;
 
-         if Hierarchical and then not Differential then
+         if Hierarchical or else Differential then
             Outcome :=
               Write_DCT_SOF_CMYK
                 (Output,
@@ -3930,6 +4070,13 @@ package body Jpeglib.Internal.Baseline_Encoder is
         Block_Count (Positive (Natural (Padded_Width) / 8)) * Block_Count (Positive (Natural (Padded_Height) / 8));
       Outcome : Results.Result;
    begin
+      --  A differential frame occurs only in a hierarchical process, after DHP and a non-differential
+      --  frame (T.81 Annex J, B.3). This encoder writes no differential progressive frame after the
+      --  progressive one (its own decoder cannot yet read such a continuation), so it refuses the request.
+      if Differential then
+         return Results.Failure (Errors.Unsupported_Feature);
+      end if;
+
       if Huffman.Symbol_Total (DC_Definition) = 0 or else Huffman.Symbol_Total (AC_Definition) = 0 then
          return Results.Failure (Errors.Internal_Invariant_Failed);
       elsif not Fits_Positive_Range (Full_Count)
@@ -4136,6 +4283,13 @@ package body Jpeglib.Internal.Baseline_Encoder is
       Chroma_Block_Total : constant Block_Count := Block_Count (Chroma_Block_Columns) * Block_Count (Chroma_Block_Rows);
       Outcome : Results.Result;
    begin
+      --  A differential frame occurs only in a hierarchical process, after DHP and a non-differential
+      --  frame (T.81 Annex J, B.3). This encoder writes no differential progressive frame after the
+      --  progressive one (its own decoder cannot yet read such a continuation), so it refuses the request.
+      if Differential then
+         return Results.Failure (Errors.Unsupported_Feature);
+      end if;
+
       if Huffman.Symbol_Total (Luma_DC_Definition) = 0
         or else Huffman.Symbol_Total (Luma_AC_Definition) = 0
         or else Huffman.Symbol_Total (Chroma_DC_Definition) = 0

@@ -22,7 +22,8 @@ package Jpeglib.Limits is
    --  APP2 ICC chunks of a decode.
    --  @field Max_Coefficient_Bytes Most bytes of quantized coefficient storage.
    --  @field Max_Output_Bytes Most bytes of the decoded output image; when
-   --  encoding, of the source image buffer.
+   --  encoding pixels, of the source image buffer; when encoding coefficient
+   --  blocks (Jpeglib.Coefficients.Encoding), of the JPEG stream written.
    --  @field Max_Allocation_Bytes Most bytes a decode sets aside for
    --  coefficients and component planes together.
    --  @field Max_MCUs Most MCUs of a decoded frame.

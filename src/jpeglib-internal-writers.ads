@@ -11,8 +11,10 @@ package Jpeglib.Internal.Writers is
    --  accepts fewer bytes than given; a failure may leave a partial marker or segment in the destination.
    --  Frame headers (SOFn) write 8-bit sample precision and reject a width or height above 65535 with
    --  Frame_Invalid_Definition before writing anything. Component identifiers are 1, 2, 3 (grey, alpha;
-   --  Y, Cb, Cr) or the letters 'R', 'G', 'B' and 'C', 'M', 'Y', 'K'. Scan headers (SOS) do not validate
-   --  their spectral selection, successive approximation or predictor values.
+   --  Y, Cb, Cr) or the letters 'R', 'G', 'B' and 'C', 'M', 'Y', 'K'. Scan headers (SOS) whose spectral
+   --  selection, successive approximation or predictor values are parameters check them with
+   --  Library_Policy.Scan_Header_Is_Legal (T.81 B.2.3, Table B.3, G.1.1.1, Table H.1) and fail with
+   --  Scan_Invalid_Definition, before writing anything, when they are illegal.
 
    pragma Preelaborate;
 
@@ -49,16 +51,20 @@ package Jpeglib.Internal.Writers is
      (Output : in out Streams.Destination'Class;
       Transform : Byte) return Results.Result;
 
-   --  Writes a DQT segment defining one 8-bit quantization table, its values in zigzag order.
+   --  Writes a DQT segment defining one quantization table, its values in zigzag order: 8-bit values
+   --  (Pq = 0) when every value is at most 255, otherwise 16-bit big-endian values (Pq = 1), which T.81
+   --  B.2.4.1 allows only for 12-bit sample precision.
    --  @param Output The destination the segment is appended to.
-   --  @param Table_Index The destination table slot (Tq); the precision nibble Pq is 0.
-   --  @param Table The table in natural (row-major) order; every value must be at most 255.
-   --  @return Success; Table_Invalid_Definition, before writing anything, when a value exceeds 255;
-   --  otherwise the destination's error, or Output_Limit_Exceeded on a short write.
+   --  @param Table_Index The destination table slot (Tq).
+   --  @param Table The table in natural (row-major) order.
+   --  @param Precision The sample precision P of the frame the table is for.
+   --  @return Success; Table_Invalid_Definition, before writing anything, when a value exceeds 255 and
+   --  Precision is not 12; otherwise the destination's error, or Output_Limit_Exceeded on a short write.
    function Write_DQT
      (Output : in out Streams.Destination'Class;
       Table_Index : Quantization_Table_Index;
-      Table : Quantization.Quantization_Table) return Results.Result;
+      Table : Quantization.Quantization_Table;
+      Precision : Sample_Precision := 8) return Results.Result;
 
    --  Writes a DHT segment defining one Huffman table: class and slot, the 16 code-length counts, then the
    --  symbols.
@@ -108,45 +114,6 @@ package Jpeglib.Internal.Writers is
       Height : Image_Height;
       Quantization_Table : Quantization_Table_Index := 0) return Results.Result;
 
-   --  Writes a baseline (SOF0) frame header for grey and alpha, identifiers 1 and 2, both sampled 1x1.
-   --  @param Output The destination the segment is appended to.
-   --  @param Width The image width in pixels, at most 65535.
-   --  @param Height The image height in lines, at most 65535.
-   --  @param Quantization_Table The quantization table slot of both components.
-   --  @return Success; Frame_Invalid_Definition when Width or Height exceeds 65535; otherwise the
-   --  destination's error, or Output_Limit_Exceeded on a short write.
-   function Write_SOF0_Gray_Alpha
-     (Output : in out Streams.Destination'Class;
-      Width : Image_Width;
-      Height : Image_Height;
-      Quantization_Table : Quantization_Table_Index := 0) return Results.Result;
-
-   --  Writes a progressive Huffman (SOF2) frame header for one grey component, identifier 1, sampling 1x1.
-   --  @param Output The destination the segment is appended to.
-   --  @param Width The image width in pixels, at most 65535.
-   --  @param Height The image height in lines, at most 65535.
-   --  @param Quantization_Table The component's quantization table slot.
-   --  @return Success; Frame_Invalid_Definition when Width or Height exceeds 65535; otherwise the
-   --  destination's error, or Output_Limit_Exceeded on a short write.
-   function Write_SOF2_Grayscale
-     (Output : in out Streams.Destination'Class;
-      Width : Image_Width;
-      Height : Image_Height;
-      Quantization_Table : Quantization_Table_Index := 0) return Results.Result;
-
-   --  Writes a progressive Huffman (SOF2) frame header for grey and alpha, identifiers 1 and 2, both 1x1.
-   --  @param Output The destination the segment is appended to.
-   --  @param Width The image width in pixels, at most 65535.
-   --  @param Height The image height in lines, at most 65535.
-   --  @param Quantization_Table The quantization table slot of both components.
-   --  @return Success; Frame_Invalid_Definition when Width or Height exceeds 65535; otherwise the
-   --  destination's error, or Output_Limit_Exceeded on a short write.
-   function Write_SOF2_Gray_Alpha
-     (Output : in out Streams.Destination'Class;
-      Width : Image_Width;
-      Height : Image_Height;
-      Quantization_Table : Quantization_Table_Index := 0) return Results.Result;
-
    --  Writes an extended sequential arithmetic (SOF9) frame header for one grey component, identifier 1,
    --  sampling 1x1.
    --  @param Output The destination the segment is appended to.
@@ -156,48 +123,6 @@ package Jpeglib.Internal.Writers is
    --  @return Success; Frame_Invalid_Definition when Width or Height exceeds 65535; otherwise the
    --  destination's error, or Output_Limit_Exceeded on a short write.
    function Write_SOF9_Grayscale
-     (Output : in out Streams.Destination'Class;
-      Width : Image_Width;
-      Height : Image_Height;
-      Quantization_Table : Quantization_Table_Index := 0) return Results.Result;
-
-   --  Writes an extended sequential arithmetic (SOF9) frame header for grey and alpha, identifiers 1 and 2,
-   --  both sampled 1x1.
-   --  @param Output The destination the segment is appended to.
-   --  @param Width The image width in pixels, at most 65535.
-   --  @param Height The image height in lines, at most 65535.
-   --  @param Quantization_Table The quantization table slot of both components.
-   --  @return Success; Frame_Invalid_Definition when Width or Height exceeds 65535; otherwise the
-   --  destination's error, or Output_Limit_Exceeded on a short write.
-   function Write_SOF9_Gray_Alpha
-     (Output : in out Streams.Destination'Class;
-      Width : Image_Width;
-      Height : Image_Height;
-      Quantization_Table : Quantization_Table_Index := 0) return Results.Result;
-
-   --  Writes a progressive arithmetic (SOF10) frame header for one grey component, identifier 1,
-   --  sampling 1x1.
-   --  @param Output The destination the segment is appended to.
-   --  @param Width The image width in pixels, at most 65535.
-   --  @param Height The image height in lines, at most 65535.
-   --  @param Quantization_Table The component's quantization table slot.
-   --  @return Success; Frame_Invalid_Definition when Width or Height exceeds 65535; otherwise the
-   --  destination's error, or Output_Limit_Exceeded on a short write.
-   function Write_SOF10_Grayscale
-     (Output : in out Streams.Destination'Class;
-      Width : Image_Width;
-      Height : Image_Height;
-      Quantization_Table : Quantization_Table_Index := 0) return Results.Result;
-
-   --  Writes a progressive arithmetic (SOF10) frame header for grey and alpha, identifiers 1 and 2, both
-   --  sampled 1x1.
-   --  @param Output The destination the segment is appended to.
-   --  @param Width The image width in pixels, at most 65535.
-   --  @param Height The image height in lines, at most 65535.
-   --  @param Quantization_Table The quantization table slot of both components.
-   --  @return Success; Frame_Invalid_Definition when Width or Height exceeds 65535; otherwise the
-   --  destination's error, or Output_Limit_Exceeded on a short write.
-   function Write_SOF10_Gray_Alpha
      (Output : in out Streams.Destination'Class;
       Width : Image_Width;
       Height : Image_Height;
@@ -415,46 +340,6 @@ package Jpeglib.Internal.Writers is
       Luma_Quantization_Table : Quantization_Table_Index := 0;
       Chroma_Quantization_Table : Quantization_Table_Index := 1) return Results.Result;
 
-   --  Writes a progressive Huffman (SOF2) frame header for Y, Cb, Cr (identifiers 1, 2, 3); the chroma
-   --  components are sampled 1x1.
-   --  @param Output The destination the segment is appended to.
-   --  @param Width The image width in pixels, at most 65535.
-   --  @param Height The image height in lines, at most 65535.
-   --  @param Luma_Horizontal_Sampling The Y component's horizontal sampling factor, 1 .. 4.
-   --  @param Luma_Vertical_Sampling The Y component's vertical sampling factor, 1 .. 4.
-   --  @param Luma_Quantization_Table The Y component's quantization table slot.
-   --  @param Chroma_Quantization_Table The quantization table slot of Cb and Cr.
-   --  @return Success; Frame_Invalid_Definition when Width or Height exceeds 65535 or a luma sampling factor
-   --  exceeds 4; otherwise the destination's error, or Output_Limit_Exceeded on a short write.
-   function Write_SOF2_YCbCr
-     (Output : in out Streams.Destination'Class;
-      Width : Image_Width;
-      Height : Image_Height;
-      Luma_Horizontal_Sampling : Positive;
-      Luma_Vertical_Sampling : Positive;
-      Luma_Quantization_Table : Quantization_Table_Index := 0;
-      Chroma_Quantization_Table : Quantization_Table_Index := 1) return Results.Result;
-
-   --  Writes an extended sequential arithmetic (SOF9) frame header for Y, Cb, Cr (identifiers 1, 2, 3); the
-   --  chroma components are sampled 1x1.
-   --  @param Output The destination the segment is appended to.
-   --  @param Width The image width in pixels, at most 65535.
-   --  @param Height The image height in lines, at most 65535.
-   --  @param Luma_Horizontal_Sampling The Y component's horizontal sampling factor, 1 .. 4.
-   --  @param Luma_Vertical_Sampling The Y component's vertical sampling factor, 1 .. 4.
-   --  @param Luma_Quantization_Table The Y component's quantization table slot.
-   --  @param Chroma_Quantization_Table The quantization table slot of Cb and Cr.
-   --  @return Success; Frame_Invalid_Definition when Width or Height exceeds 65535 or a luma sampling factor
-   --  exceeds 4; otherwise the destination's error, or Output_Limit_Exceeded on a short write.
-   function Write_SOF9_YCbCr
-     (Output : in out Streams.Destination'Class;
-      Width : Image_Width;
-      Height : Image_Height;
-      Luma_Horizontal_Sampling : Positive;
-      Luma_Vertical_Sampling : Positive;
-      Luma_Quantization_Table : Quantization_Table_Index := 0;
-      Chroma_Quantization_Table : Quantization_Table_Index := 1) return Results.Result;
-
    --  Writes a progressive arithmetic (SOF10) frame header for Y, Cb, Cr (identifiers 1, 2, 3); the chroma
    --  components are sampled 1x1.
    --  @param Output The destination the segment is appended to.
@@ -498,10 +383,12 @@ package Jpeglib.Internal.Writers is
    --  Writes a lossless scan header for component 1 alone: Ss = Predictor, Se = 0, Ah = 0, Al =
    --  Point_Transform.
    --  @param Output The destination the segment is appended to.
-   --  @param Predictor The predictor selection, written as given (valid lossless values are 1 .. 7).
-   --  @param Point_Transform The point transform, written as given.
+   --  @param Predictor The predictor selection Ss, 1 .. 7 (T.81 Table H.1).
+   --  @param Point_Transform The point transform Pt (Al), below the frame's 8-bit precision.
    --  @param DC_Table The component's entropy table slot (Td); Ta is 0.
-   --  @return Success, or the destination's error, or Output_Limit_Exceeded on a short write.
+   --  @return Success; Scan_Invalid_Definition, before writing anything, when Predictor is not in 1 .. 7
+   --  or Point_Transform exceeds 7; otherwise the destination's error, or Output_Limit_Exceeded on a
+   --  short write.
    function Write_SOS_Lossless_Grayscale
      (Output : in out Streams.Destination'Class;
       Predictor : Spectral_Selection_Index := 1;
@@ -511,10 +398,12 @@ package Jpeglib.Internal.Writers is
    --  Writes a lossless interleaved scan header for components 1 and 2: Ss = Predictor, Se = 0, Ah = 0,
    --  Al = Point_Transform.
    --  @param Output The destination the segment is appended to.
-   --  @param Predictor The predictor selection, written as given (valid lossless values are 1 .. 7).
-   --  @param Point_Transform The point transform, written as given.
+   --  @param Predictor The predictor selection Ss, 1 .. 7 (T.81 Table H.1).
+   --  @param Point_Transform The point transform Pt (Al), below the frame's 8-bit precision.
    --  @param DC_Table The entropy table slot (Td) of both components; Ta is 0.
-   --  @return Success, or the destination's error, or Output_Limit_Exceeded on a short write.
+   --  @return Success; Scan_Invalid_Definition, before writing anything, when Predictor is not in 1 .. 7
+   --  or Point_Transform exceeds 7; otherwise the destination's error, or Output_Limit_Exceeded on a
+   --  short write.
    function Write_SOS_Lossless_Gray_Alpha
      (Output : in out Streams.Destination'Class;
       Predictor : Spectral_Selection_Index := 1;
@@ -524,10 +413,12 @@ package Jpeglib.Internal.Writers is
    --  Writes a lossless interleaved scan header for components 'R', 'G', 'B': Ss = Predictor, Se = 0,
    --  Ah = 0, Al = Point_Transform.
    --  @param Output The destination the segment is appended to.
-   --  @param Predictor The predictor selection, written as given (valid lossless values are 1 .. 7).
-   --  @param Point_Transform The point transform, written as given.
+   --  @param Predictor The predictor selection Ss, 1 .. 7 (T.81 Table H.1).
+   --  @param Point_Transform The point transform Pt (Al), below the frame's 8-bit precision.
    --  @param DC_Table The entropy table slot (Td) of all three components; Ta is 0.
-   --  @return Success, or the destination's error, or Output_Limit_Exceeded on a short write.
+   --  @return Success; Scan_Invalid_Definition, before writing anything, when Predictor is not in 1 .. 7
+   --  or Point_Transform exceeds 7; otherwise the destination's error, or Output_Limit_Exceeded on a
+   --  short write.
    function Write_SOS_Lossless_RGB
      (Output : in out Streams.Destination'Class;
       Predictor : Spectral_Selection_Index := 1;
@@ -537,17 +428,19 @@ package Jpeglib.Internal.Writers is
    --  Writes a lossless interleaved scan header for components 'C', 'M', 'Y', 'K': Ss = Predictor, Se = 0,
    --  Ah = 0, Al = Point_Transform.
    --  @param Output The destination the segment is appended to.
-   --  @param Predictor The predictor selection, written as given (valid lossless values are 1 .. 7).
-   --  @param Point_Transform The point transform, written as given.
+   --  @param Predictor The predictor selection Ss, 1 .. 7 (T.81 Table H.1).
+   --  @param Point_Transform The point transform Pt (Al), below the frame's 8-bit precision.
    --  @param DC_Table The entropy table slot (Td) of all four components; Ta is 0.
-   --  @return Success, or the destination's error, or Output_Limit_Exceeded on a short write.
+   --  @return Success; Scan_Invalid_Definition, before writing anything, when Predictor is not in 1 .. 7
+   --  or Point_Transform exceeds 7; otherwise the destination's error, or Output_Limit_Exceeded on a
+   --  short write.
    function Write_SOS_Lossless_CMYK
      (Output : in out Streams.Destination'Class;
       Predictor : Spectral_Selection_Index := 1;
       Point_Transform : Successive_Approximation_Value := 0;
       DC_Table : Huffman_Table_Index := 0) return Results.Result;
 
-   --  Writes a progressive scan header for component 1 alone; the parameters are written as given.
+   --  Writes a progressive scan header for component 1 alone.
    --  @param Output The destination the segment is appended to.
    --  @param Spectral_Start Ss, the first zigzag coefficient of the band.
    --  @param Spectral_End Se, the last zigzag coefficient of the band.
@@ -555,7 +448,10 @@ package Jpeglib.Internal.Writers is
    --  @param Al The successive approximation bit position (point transform) of this scan.
    --  @param DC_Table The component's DC entropy table slot (Td).
    --  @param AC_Table The component's AC entropy table slot (Ta).
-   --  @return Success, or the destination's error, or Output_Limit_Exceeded on a short write.
+   --  @return Success; Scan_Invalid_Definition, before writing anything, unless the scan is a sequential
+   --  scan (Ss = 0, Se = 63, Ah = Al = 0; T.81 Table B.3), a progressive DC scan (Ss = Se = 0) or a
+   --  progressive AC scan (1 <= Ss <= Se <= 63), Ah being 0 or Al + 1 in a progressive scan (G.1.1.1);
+   --  otherwise the destination's error, or Output_Limit_Exceeded on a short write.
    function Write_SOS_Grayscale_Progressive
      (Output : in out Streams.Destination'Class;
       Spectral_Start : Spectral_Selection_Index;
@@ -580,8 +476,8 @@ package Jpeglib.Internal.Writers is
       Chroma_DC_Table : Huffman_Table_Index := 1;
       Chroma_AC_Table : Huffman_Table_Index := 1) return Results.Result;
 
-   --  Writes a progressive interleaved scan header for Y, Cb, Cr (identifiers 1, 2, 3) with AC table slots
-   --  0, meant for a DC scan; the parameters are written as given.
+   --  Writes a progressive interleaved DC scan header for Y, Cb, Cr (identifiers 1, 2, 3) with AC table
+   --  slots 0.
    --  @param Output The destination the segment is appended to.
    --  @param Spectral_Start Ss; 0 for a DC scan.
    --  @param Spectral_End Se; 0 for a DC scan.
@@ -589,7 +485,9 @@ package Jpeglib.Internal.Writers is
    --  @param Al The successive approximation bit position (point transform) of this scan.
    --  @param Luma_DC_Table The Y component's DC entropy table slot.
    --  @param Chroma_DC_Table The DC entropy table slot of Cb and Cr.
-   --  @return Success, or the destination's error, or Output_Limit_Exceeded on a short write.
+   --  @return Success; Scan_Invalid_Definition, before writing anything, unless Ss = Se = 0 (T.81
+   --  G.1.1.1.1: an AC scan has one component) and Ah is 0 or Al + 1; otherwise the destination's error,
+   --  or Output_Limit_Exceeded on a short write.
    function Write_SOS_YCbCr_Progressive_DC
      (Output : in out Streams.Destination'Class;
       Spectral_Start : Spectral_Selection_Index := 0;
@@ -599,8 +497,7 @@ package Jpeglib.Internal.Writers is
       Luma_DC_Table : Huffman_Table_Index := 0;
       Chroma_DC_Table : Huffman_Table_Index := 1) return Results.Result;
 
-   --  Writes a progressive scan header for one component of any identifier; the parameters are written as
-   --  given.
+   --  Writes a progressive scan header for one component of any identifier.
    --  @param Output The destination the segment is appended to.
    --  @param Component The component identifier (Cs).
    --  @param Spectral_Start Ss, the first zigzag coefficient of the band.
@@ -609,7 +506,10 @@ package Jpeglib.Internal.Writers is
    --  @param Al The successive approximation bit position (point transform) of this scan.
    --  @param DC_Table The component's DC entropy table slot (Td).
    --  @param AC_Table The component's AC entropy table slot (Ta).
-   --  @return Success, or the destination's error, or Output_Limit_Exceeded on a short write.
+   --  @return Success; Scan_Invalid_Definition, before writing anything, unless the scan is a sequential
+   --  scan (Ss = 0, Se = 63, Ah = Al = 0; T.81 Table B.3), a progressive DC scan (Ss = Se = 0) or a
+   --  progressive AC scan (1 <= Ss <= Se <= 63), Ah being 0 or Al + 1 in a progressive scan (G.1.1.1);
+   --  otherwise the destination's error, or Output_Limit_Exceeded on a short write.
    function Write_SOS_Component_Progressive
      (Output : in out Streams.Destination'Class;
       Component : Component_Identifier;

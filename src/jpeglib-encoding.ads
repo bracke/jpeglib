@@ -63,9 +63,10 @@ package Jpeglib.Encoding is
    type Raw_Sample_Byte_Order is
      (Most_Significant_Byte_First,
       Least_Significant_Byte_First);
-   --  The coding process. Differential modes write the frame with a differential SOF marker;
-   --  hierarchical modes write a DHP marker first and, unless differential, follow the frame with a
-   --  differential frame of zero residuals.
+   --  The coding process. A differential frame occurs only in a hierarchical process, after DHP and a
+   --  non-differential frame (T.81 Annex J), so differential and hierarchical modes all write DHP, a
+   --  non-differential frame, then, for sequential and lossless coding, a differential frame of zero
+   --  residuals; a differential mode with a progressive script fails with Unsupported_Feature.
    --  @enum Sequential_DCT Huffman-coded DCT (baseline, extended or, with a Progressive script, progressive).
    --  @enum Arithmetic_Sequential_DCT Arithmetic-coded DCT (sequential or, with a Progressive script,
    --  progressive).
@@ -178,8 +179,9 @@ package Jpeglib.Encoding is
    --  @param Descriptor The geometry, checked against the limits and for a consistent stride and size.
    --  @return Success, or the first error.
    function Define_Image (Object : in out Encoder; Descriptor : Images.Image_Descriptor) return Results.Result;
-   --  Add a segment to write after SOI and the JFIF APP0 header, before the tables; segments keep the order
-   --  they were added in. Allowed before the encode.
+   --  Add a segment to write after SOI and the application header (JFIF APP0 for grayscale and YCbCr,
+   --  Adobe APP14 for RGB lossless and four-component streams, none for gray-alpha), before the tables;
+   --  segments keep the order they were added in. Allowed before the encode.
    --  @param Object The encoder; Accepting_Metadata on success, Failed on failure.
    --  @param Marker An APPn or COM marker code, otherwise Marker_Unexpected.
    --  @param Payload The segment payload, non-empty; referenced, not copied, so it must stay

@@ -303,11 +303,16 @@ package body Jpeglib.Encoding is
         Hierarchical_Lossless_Huffman | Hierarchical_Arithmetic_Lossless
         | Hierarchical_Differential_Lossless_Huffman | Hierarchical_Arithmetic_Differential_Lossless);
 
+   --  A differential frame occurs only in a hierarchical process after DHP and a non-differential frame
+   --  (T.81 Annex J, B.3). The encoder writes a differential frame of zero residuals after sequential
+   --  and lossless frames only, so a differential mode with a progressive script is not supported.
    function Supports_Current_Image_Slice
      (Input : Images.Image_View;
       Encode_Options : Options) return Boolean
    is
-     ((case Encode_Options.Mode is
+     (not (Is_Differential_DCT_Mode (Encode_Options.Mode) and then Encode_Options.Progressive /= No_Progressive)
+      and then
+     (case Encode_Options.Mode is
         when Sequential_DCT
            | Differential_Sequential_DCT
            | Hierarchical_Sequential_DCT
@@ -433,6 +438,12 @@ package body Jpeglib.Encoding is
          end if;
       elsif Bytes_Per_Pixel_Target < 0.80 then
          Resolved.Quality := Positive'Min (Resolved.Quality, 72);
+      end if;
+
+      --  A differential mode writes no progressive frame (T.81 Annex J; see Supports_Current_Image_Slice),
+      --  so a size target never switches it to a progressive script.
+      if Is_Differential_DCT_Mode (Encode_Options.Mode) then
+         Resolved.Progressive := Encode_Options.Progressive;
       end if;
 
       return Resolved;

@@ -2096,7 +2096,7 @@ begin
       Magick,
       Failed,
       Require_External_Decode => False,
-      Require_FFMPEG_Rejection => True);
+      Require_FFMPEG_Mismatch => True);
 
    Run_RGB_Encode_Case
      ("hierarchical DCT RGB 4:4:4 encode",
