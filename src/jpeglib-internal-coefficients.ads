@@ -116,7 +116,8 @@ package Jpeglib.Internal.Coefficients is
       Predictor : in out DC_Predictor;
       Block : Jpeglib.Coefficients.DCT_Block) return Results.Result;
 
-   --  Huffman-codes one lossless prediction difference, as a DC difference is coded.
+   --  Huffman-codes one lossless prediction difference, as a DC difference is coded; 32768 is category 16
+   --  without extra bits (T.81 Table H.2).
    --  @param Bits The bit writer.
    --  @param DC_Table The component's table.
    --  @param Difference The prediction difference.

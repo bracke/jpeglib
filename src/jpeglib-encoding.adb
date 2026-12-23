@@ -3,6 +3,7 @@ with Jpeglib.Coefficients;
 with Jpeglib.Internal.Baseline_Encoder;
 with Jpeglib.Internal.Checked_Arithmetic;
 with Jpeglib.Internal.Image_Blocks;
+with Jpeglib.Internal.Lossless_Coding;
 with Jpeglib.Internal.Markers;
 with Jpeglib.Internal.Quantization;
 with Jpeglib.Internal.Transforms;
@@ -1172,6 +1173,18 @@ package body Jpeglib.Encoding is
 
       if not Supports_Current_Image_Slice (Input, Object.Encode_Options) then
          Fail (Object, Errors.Unsupported_Feature);
+         return Results.Failure (Object.First_Error);
+      elsif (Is_Huffman_Lossless_Mode (Object.Encode_Options.Mode)
+             or else Is_Arithmetic_Lossless_Mode (Object.Encode_Options.Mode))
+        and then not Internal.Lossless_Coding.Restart_Allowed
+                       (Object.Encode_Options.Restart, Positive (Input.Descriptor.Width))
+      then
+         --  T.81 H.1.1: a lossless restart interval is a whole number of MCU rows; one pixel is one MCU.
+         Fail
+           (Object,
+            Errors.Make
+              (Errors.Restart_Invalid_State,
+               (Detail => Long_Long_Integer (Object.Encode_Options.Restart), others => <>)));
          return Results.Failure (Object.First_Error);
       end if;
 

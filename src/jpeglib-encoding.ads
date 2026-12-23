@@ -119,7 +119,9 @@ package Jpeglib.Encoding is
    --  @field Lossless_Predictor The predictor of a lossless encode.
    --  @field Lossless_Point_Transform The point transform of a lossless encode.
    --  @field Subsampling The chroma subsampling for RGB-family input in a DCT encode.
-   --  @field Restart The restart interval in MCUs; 0 writes no restart markers.
+   --  @field Restart The restart interval in MCUs; 0 writes no restart markers. In a lossless encode one
+   --  pixel is one MCU and the interval must be a multiple of the image width (T.81 H.1.1), or
+   --  Encode_Image fails with Restart_Invalid_State.
    type Options is record
       Quality : Positive range 1 .. 100 := 75;
       Mode : Encoding_Mode := Sequential_DCT;

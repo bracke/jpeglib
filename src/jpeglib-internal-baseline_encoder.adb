@@ -1939,7 +1939,7 @@ package body Jpeglib.Internal.Baseline_Encoder is
 
       Outcome :=
         Encode_Arithmetic_Lossless_CMYK_Scan
-          (Output, Input, Restart, Predictor, Point_Transform, YCCK);
+          (Output, Input, Restart, Predictor, Point_Transform);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;
@@ -2138,7 +2138,7 @@ package body Jpeglib.Internal.Baseline_Encoder is
 
       Outcome :=
         Encode_Lossless_CMYK_Scan
-          (Output, Input, DC_Definition, Restart, Predictor, Point_Transform, YCCK);
+          (Output, Input, DC_Definition, Restart, Predictor, Point_Transform);
       if not Results.Succeeded (Outcome) then
          return Outcome;
       end if;

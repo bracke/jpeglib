@@ -74,8 +74,8 @@ sampling, color, metadata, recovery, then public orchestration.
   SOF3 lossless Huffman 12-bit grayscale, YCbCr, RGB, CMYK, and YCCK image/raw component decode
   now retain source-precision predictor state and scale byte output. SOF11 lossless
   arithmetic 8/12-bit grayscale, YCbCr, RGB, CMYK, and YCCK image/raw
-  component decode now reconstruct covered scans through the arithmetic
-  DC-difference path with source-precision byte-output scaling, including
+  component decode now reconstruct covered scans through the two-dimensional
+  lossless model of T.81 H.1.2.3 with source-precision byte-output scaling, including
   separate-scan 8-bit YCbCr, RGB, and YCCK raw, coefficient, and image reconstruction,
   plus sampled interleaved Huffman/arithmetic YCCK lossless raw, coefficient, and image reconstruction.
   Public `Encode_Image` now offers an explicit `Lossless_Huffman` mode for the

@@ -9,20 +9,24 @@ with Jpeglib.Streams;
 --  Each function writes the entropy-coded segment of one interleaved lossless scan of an 8-bit image;
 --  the caller writes the SOS header before and the next marker after. Samples are taken in raster
 --  order, all components of a pixel together (one pixel is one MCU), each divided by
---  2 ** Point_Transform. Each is predicted from its neighbours with the selected predictor
---  (1 Ra, 2 Rb, 3 Rc, 4 Ra + Rb - Rc, 5 Ra + (Rb - Rc) / 2, 6 Rb + (Ra - Rc) / 2, 7 (Ra + Rb) / 2,
---  with Ra left, Rb above, Rc above-left); the first row uses Ra, the first column Rb, and the first
---  sample of the scan and of each restart interval 2 ** (7 - Point_Transform). The difference is
---  coded as a Huffman DC difference (with byte stuffing and 1-bit padding at the end) or, in the
---  arithmetic functions, with the DC difference model (T.81 F.1.4.1) and conditioning value 16#A5#,
---  one set of statistics a component. Restart markers follow every Restart pixels and reset the
---  prediction and, for arithmetic coding, the statistics.
+--  2 ** Point_Transform. Each is predicted as Lossless_Coding describes (T.81 H.1.2.1): with the
+--  selected predictor of Table H.1 inside the image (5 and 6 halve with an arithmetic right shift),
+--  Ra on the first row of the scan and of each restart interval, Rb at the start of every other
+--  row, and 2 ** (7 - Point_Transform) for the first sample of the scan and of each restart
+--  interval. The difference, modulo 2 ** 16, is coded as a Huffman DC difference (with byte
+--  stuffing and 1-bit padding at the end) or, in the arithmetic functions, with the
+--  two-dimensional statistical model of T.81 H.1.2.3 (Lossless_Coding.Encode_Difference) and the
+--  conditioning value 16#A5# the headers write in DAC; all components use table 0 and so share
+--  its statistics area (T.81 B.2.3). Restart
+--  markers follow every Restart pixels and reset the prediction and, for arithmetic coding, the
+--  statistics; T.81 H.1.1 requires Restart to be a multiple of the image width.
 --
---  Errors: Huffman_Invalid_Definition when DC_Definition does not compile or lacks a code a
---  difference needs; Coefficient_Invalid_Encoding when a difference cannot be coded;
---  Restart_Invalid_State when the restart bookkeeping breaks; the write failure (the failure Output
---  reports, or Output_Limit_Exceeded for a short write); or Internal_Invariant_Failed on an
---  unexpected Constraint_Error, such as Input.Storage being shorter than its descriptor says.
+--  Errors: Restart_Invalid_State when Restart is not 0 or a multiple of the image width (nothing is
+--  written), or when the restart bookkeeping breaks; Huffman_Invalid_Definition when DC_Definition
+--  does not compile or lacks a code a difference needs; Coefficient_Invalid_Encoding when a
+--  difference cannot be coded; the write failure (the failure Output reports, or
+--  Output_Limit_Exceeded for a short write); or Internal_Invariant_Failed on an unexpected
+--  Constraint_Error, such as Input.Storage being shorter than its descriptor says.
 package Jpeglib.Internal.Encoder_Lossless_Scans is
    pragma Preelaborate;
 
@@ -67,8 +71,6 @@ package Jpeglib.Internal.Encoder_Lossless_Scans is
    --  @param Restart Pixels between restart markers; 0 for none. No marker follows the last pixel.
    --  @param Predictor_Selection The predictor, 1 .. 7.
    --  @param Point_Transform Low bits dropped from every sample, 0 .. 7.
-   --  @param YCCK Selects Colors.Read_YCCK instead of Colors.Read_CMYK to read the pixels; the two
-   --  return the same samples, so the coded data does not depend on it.
    --  @return Success, or a failure listed in the package description.
    function Encode_Lossless_CMYK_Scan
      (Output : in out Streams.Destination'Class;
@@ -76,8 +78,7 @@ package Jpeglib.Internal.Encoder_Lossless_Scans is
       DC_Definition : Huffman.Huffman_Definition;
       Restart : Restart_Interval;
       Predictor_Selection : Lossless_Predictor_Selection;
-      Point_Transform : Lossless_Point_Transform_Value;
-      YCCK : Boolean) return Results.Result;
+      Point_Transform : Lossless_Point_Transform_Value) return Results.Result;
 
    --  Write a Huffman lossless scan of two components, grey and alpha, read directly as two bytes a
    --  pixel and both coded with DC_Definition.
@@ -132,16 +133,13 @@ package Jpeglib.Internal.Encoder_Lossless_Scans is
    --  @param Restart Pixels between restart markers; 0 for none. No marker follows the last pixel.
    --  @param Predictor_Selection The predictor, 1 .. 7.
    --  @param Point_Transform Low bits dropped from every sample, 0 .. 7.
-   --  @param YCCK Selects Colors.Read_YCCK instead of Colors.Read_CMYK to read the pixels; the two
-   --  return the same samples, so the coded data does not depend on it.
    --  @return Success, or a failure listed in the package description.
    function Encode_Arithmetic_Lossless_CMYK_Scan
      (Output : in out Streams.Destination'Class;
       Input : Images.Image_View;
       Restart : Restart_Interval;
       Predictor_Selection : Lossless_Predictor_Selection;
-      Point_Transform : Lossless_Point_Transform_Value;
-      YCCK : Boolean) return Results.Result;
+      Point_Transform : Lossless_Point_Transform_Value) return Results.Result;
 
    --  Write an arithmetic-coded lossless scan of two components, grey and alpha, read directly as two
    --  bytes a pixel.

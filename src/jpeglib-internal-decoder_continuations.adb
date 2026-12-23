@@ -8,6 +8,7 @@ with Jpeglib.Internal.Restarts;
 with Jpeglib.Internal.Scans;
 with Jpeglib.Internal.Segments;
 with Jpeglib.Internal.Huffman_Heap;
+with Jpeglib.Internal.Lossless_Coding;
 
 package body Jpeglib.Internal.Decoder_Continuations is
    use type Internal.Frames.Sampling_Factor;
@@ -20,10 +21,8 @@ package body Jpeglib.Internal.Decoder_Continuations is
    is
       use type Internal.Bit_Streams.Entropy_Byte_Kind;
       use type Internal.Bit_Streams.Entropy_Bits;
+      package Coding renames Internal.Lossless_Coding;
 
-      type Context_Array is array (Component_Index range <>) of Internal.Arithmetic.DC_Context_Index;
-      type DC_Bin_Set_Array is array (Component_Index range <>) of
-        Internal.Arithmetic.Probability_Bin_Array (0 .. 63);
       type Component_Decoded_Array is array (Component_Index range <>) of Boolean;
       type Scan_End_Result is record
          Outcome : Results.Result := Results.Success;
@@ -194,6 +193,15 @@ package body Jpeglib.Internal.Decoder_Continuations is
           - 1)
          / Natural (Internal.Frames.Maximum_Vertical_Sampling (Base_Frame)));
 
+      function Widest_Component return Positive is
+         Result : Positive := 1;
+      begin
+         for Index in Component_Index range 1 .. Component_Index (Internal.Frames.Components (Base_Frame)) loop
+            Result := Positive'Max (Result, Natural (Internal.Frames.Component (Base_Frame, Index).Component_Width));
+         end loop;
+         return Result;
+      end Widest_Component;
+
       function Add_Residual
         (Component : Component_Index;
          Column : Natural;
@@ -222,7 +230,8 @@ package body Jpeglib.Internal.Decoder_Continuations is
             Offset : constant Positive :=
               Samples'First (2) + Row * Natural (Frame_Component.Component_Width) + Column;
          begin
-            Sample := Samples (Component, Offset) + Residual;
+            --  T.81 J.2: the differences are added modulo 2 ** 16 to the reference.
+            Sample := Coding.Reconstruct (Samples (Component, Offset), Residual);
             if Sample not in 0 .. Max_Sample then
                return
                  Results.Failure
@@ -350,9 +359,14 @@ package body Jpeglib.Internal.Decoder_Continuations is
                                        Ending => <>);
                                  end if;
 
-                                 Extended :=
-                                   Read_Category_Bits
-                                     (Bits, Internal.Bit_Streams.Entropy_Category (Symbol.Symbol));
+                                 if Symbol.Symbol = 16 then
+                                    --  T.81 Table H.2: 32768, with no extra bits.
+                                    Extended := (Outcome => Results.Success, Value => Coding.Largest_Difference);
+                                 else
+                                    Extended :=
+                                      Read_Category_Bits
+                                        (Bits, Internal.Bit_Streams.Entropy_Category (Symbol.Symbol));
+                                 end if;
                                  if not Results.Succeeded (Extended.Outcome) then
                                     return (Outcome => Extended.Outcome, Ending => <>);
                                  end if;
@@ -421,10 +435,15 @@ package body Jpeglib.Internal.Decoder_Continuations is
          Total : constant Natural := Scan_Width * Scan_Height;
          Entropy : aliased Internal.Bit_Streams.Entropy_Reader (Input);
          Arithmetic_Decoder : Internal.Arithmetic.Decoder (Entropy'Access);
-         DC_Bins : DC_Bin_Set_Array (1 .. Component_Total) :=
-           [others => [others => Internal.Arithmetic.Initial_Probability_Bin]];
-         DC_Contexts : Context_Array (1 .. Component_Total) := [others => 0];
-         DC : Internal.Arithmetic.DC_Result;
+         --  The two-dimensional model of T.81 H.1.2.3, which differential frames use too (T.81 J.1.4):
+         --  statistics a table (T.81 B.2.3), and the differences of the last lines of each component
+         --  for the Da and Db conditioning, line R in row R mod Ring_Rows.
+         Bins : array (Table_Index) of Coding.Bin_Array := [others => Coding.Initial_Bins];
+         Ring_Rows : constant Positive := Natural (Internal.Frames.Maximum_Vertical_Sampling (Header.Frame)) + 1;
+         Differences : array (1 .. Component_Total, 0 .. Ring_Rows - 1, 0 .. Widest_Component - 1)
+           of Coding.Coded_Difference := [others => [others => [others => 0]]];
+         First_Rows : array (1 .. Component_Total) of Natural := [others => 0];
+         DC : Coding.Decode_Result;
          Restart_State : Internal.Restarts.Restart_State;
          Decoded : Natural := 0;
 
@@ -455,8 +474,12 @@ package body Jpeglib.Internal.Decoder_Continuations is
                 (Restart_State, Restart_Marker.Marker, Restart_Marker.Source);
             if Results.Succeeded (Outcome) then
                Internal.Arithmetic.Reset (Arithmetic_Decoder);
-               DC_Bins := [others => [others => Internal.Arithmetic.Initial_Probability_Bin]];
-               DC_Contexts := [others => 0];
+               Bins := [others => Coding.Initial_Bins];
+               for Component in First_Rows'Range loop
+                  First_Rows (Component) :=
+                    (Decoded / Scan_Width)
+                    * Natural (Internal.Frames.Component (Header.Frame, Component).Vertical_Sampling);
+               end loop;
             end if;
             return Outcome;
          end Accept_Restart_When_Due;
@@ -508,16 +531,25 @@ package body Jpeglib.Internal.Decoder_Continuations is
                                 and then Row < Natural (Frame_Component.Component_Height)
                               then
                                  DC :=
-                                   Internal.Arithmetic.Decode_DC_Difference
+                                   Coding.Decode_Difference
                                      (Arithmetic_Decoder,
-                                      DC_Bins (Scan_Component.Frame_Component),
-                                      DC_Contexts (Scan_Component.Frame_Component),
-                                      Internal.Arithmetic.Value
-                                        (Header.Arithmetic_State, Internal.Arithmetic.DC, Scan_Component.DC_Table));
+                                      Bins (Scan_Component.DC_Table),
+                                      Da =>
+                                        (if Column = 0 then 0
+                                         else Differences
+                                                (Scan_Component.Frame_Component, Row mod Ring_Rows, Column - 1)),
+                                      Db =>
+                                        (if Row = First_Rows (Scan_Component.Frame_Component) then 0
+                                         else Differences
+                                                (Scan_Component.Frame_Component, (Row - 1) mod Ring_Rows, Column)),
+                                      Conditioning =>
+                                        Internal.Arithmetic.Value
+                                          (Header.Arithmetic_State, Internal.Arithmetic.DC, Scan_Component.DC_Table));
 
                                  if not Results.Succeeded (DC.Outcome) then
                                     return (Outcome => DC.Outcome, Ending => <>);
                                  end if;
+                                 Differences (Scan_Component.Frame_Component, Row mod Ring_Rows, Column) := DC.Value;
 
                                  declare
                                     Outcome : constant Results.Result :=
@@ -525,7 +557,7 @@ package body Jpeglib.Internal.Decoder_Continuations is
                                         (Scan_Component.Frame_Component,
                                          Column,
                                          Row,
-                                         Integer (DC.Difference),
+                                         DC.Value,
                                          DC.Source);
                                  begin
                                     if not Results.Succeeded (Outcome) then
