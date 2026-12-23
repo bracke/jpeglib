@@ -2,6 +2,32 @@
 
 ## 0.1.0-dev
 
+- Fixed: sequential DCT frames (Huffman or arithmetic; baseline, extended,
+  differential and hierarchical) whose scans code the components in another
+  order or grouping than the frame header, such as C2 before C1, C1+C2 then
+  C3, or C3 then C1+C2, decoded with their components swapped or scrambled,
+  in pixels and in `Decode_Coefficients`; T.81 B.2.3 allows any order.
+  Blocks are now stored by component and position: MCU order when the first
+  scan is interleaved, frame component order otherwise, so
+  `Decode_Coefficients` on a frame coded in separate scans returns the
+  components in frame order, not scan order. libjpeg-turbo decodes every
+  reordered stream tested to the same pixels. Fixed: a lossless or
+  differential lossless scan header with Ah other than 0, which T.81 Table
+  B.3 forbids, was accepted; it now fails with `Scan_Invalid_Definition`.
+- Lossless encoding at every sample precision P = 2 .. 16 (T.81 Table B.2):
+  the new `Jpeglib.Encoding.Encode_Raw_Lossless` encodes one to four
+  two-byte component views as a Huffman (SOF3, with a table optimised for
+  the image; the difference 32768 is SSSS = 16 without extra bits) or
+  arithmetic (SOF11) lossless stream, with any predictor, a point transform
+  below P and whole-row restart intervals. Samples above 2 ** P - 1 are
+  refused with `Coefficient_Invalid_Encoding` before anything is written.
+  `Lossless_Point_Transform_Value` is now 0 .. 15; `Encode_Image`, which
+  codes 8-bit samples, refuses a point transform of 8 or more with
+  `Scan_Invalid_Definition`. Test helpers read ffmpeg and ImageMagick output
+  from files, so a decoded picture ending in a line-feed byte no longer
+  comes back one byte short. The test-only `Encode_Baseline_Scan` moved from
+  `Jpeglib.Internal.Coefficients` to the test package
+  `Jpeglib_Testing.Baseline_Scan_Encoder`.
 - Hierarchical decoding (T.81 Annex J) reconstructs images in the sample
   domain. It reads any number of differential frames, each with any number
   of sequential, progressive or lossless scans; EXP upsampling uses the

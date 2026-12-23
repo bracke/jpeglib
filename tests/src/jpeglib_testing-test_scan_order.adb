@@ -14,6 +14,7 @@ with Jpeglib.Internal.Segments;
 with Jpeglib.Internal.Writers;
 with Jpeglib.Results;
 with Jpeglib.Streams;
+with Jpeglib_Testing.Baseline_Scan_Encoder;
 
 package body Jpeglib_Testing.Test_Scan_Order is
    use AUnit.Assertions;
@@ -257,7 +258,7 @@ package body Jpeglib_Testing.Test_Scan_Order is
             declare
                Bits : Jpeglib.Internal.Bit_Streams.Bit_Writer (Target'Access);
                Result : constant Jpeglib.Internal.Coefficients.Scan_Result :=
-                 Jpeglib.Internal.Coefficients.Encode_Baseline_Scan
+                 Jpeglib_Testing.Baseline_Scan_Encoder.Encode_Baseline_Scan
                    (Frame, Scan, Tables, Bits, Blocks (1 .. Last), Restart);
             begin
                Assert (Jpeglib.Results.Succeeded (Result.Outcome), "scan encode: " & Image (Code (Result.Outcome)));
