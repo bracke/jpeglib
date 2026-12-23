@@ -5,10 +5,8 @@ with Jpeglib.Errors;
 with Jpeglib.JBIG2;
 with Jpeglib.Results;
 with Jpeglib.Streams;
-with Jpeglib_Testing.Fixtures;
 with Jpeglib_Testing.JBIG2_Cases;
 with Jpeglib_Testing.JBIG2_Encoder;
-with Project_Tools.Files;
 
 package body Jpeglib_Testing.Test_JBIG2 is
 
@@ -748,119 +746,6 @@ package body Jpeglib_Testing.Test_JBIG2 is
                    No_Bytes, Sub_Image (Small, -1, -1, 16, 8));
    end Test_Extended_Template;
 
-   --  The conformance data of T.88 (08/2018) Annex K -------------------------
-
-   function Fixture (Name : String) return Jpeglib.Streams.Byte_Array is
-      Text : constant String := Project_Tools.Files.Read_Raw_File
-        (Project_Tools.Files.Join (Jpeglib_Testing.Fixtures.Project_Root, "tests/fixtures/jbig2/" & Name));
-      Data : Jpeglib.Streams.Byte_Array (1 .. Text'Length);
-   begin
-      for K in Data'Range loop
-         Data (K) := Jpeglib.Byte (Character'Pos (Text (Text'First + K - 1)));
-      end loop;
-      return Data;
-   end Fixture;
-
-   --  A 1-bit Windows bitmap (as the Annex K data uses): 1 where the pixel's
-   --  palette colour is black.
-   function Read_BMP (Data : Jpeglib.Streams.Byte_Array) return Enc.Image is
-      function U32 (At_Byte : Natural) return Natural is
-        (Natural (Data (Data'First + At_Byte)) + 256 * Natural (Data (Data'First + At_Byte + 1))
-         + 65_536 * Natural (Data (Data'First + At_Byte + 2)) + 16_777_216 * Natural (Data (Data'First + At_Byte + 3)));
-      Offset  : constant Natural := U32 (10);
-      Width   : constant Natural := U32 (18);
-      Height  : constant Natural := U32 (22);
-      Palette : constant Natural := 14 + U32 (14);
-      Stride  : constant Natural := (Width + 31) / 32 * 4;
-      function Black (Index : Natural) return Boolean is
-        (for all K in 0 .. 2 => Data (Data'First + Palette + 4 * Index + K) = 0);
-      Result  : Enc.Image := Enc.Blank (Width, Height);
-   begin
-      Assert (Data (Data'First .. Data'First + 1) = [66, 77] and then Natural (Data (Data'First + 28)) = 1,
-              "a 1-bit BMP");
-      Assert (Black (0) /= Black (1), "a black and white palette");
-      for Y in 0 .. Height - 1 loop
-         for X in 0 .. Width - 1 loop
-            declare
-               Row   : constant Natural := Offset + (Height - 1 - Y) * Stride;   --  rows bottom-up
-               Index : constant Natural := Natural (Data (Data'First + Row + X / 8)) / 2 ** (7 - X mod 8) mod 2;
-            begin
-               Enc.Set (Result, X, Y, (if Black (Index) then 1 else 0));
-            end;
-         end loop;
-      end loop;
-      return Result;
-   end Read_BMP;
-
-   --  The Annex K streams were made by the Annex K sample software, whose
-   --  symbol dictionaries and text regions Poppler, MuPDF and this decoder
-   --  all refuse (their export flags give more symbols than defined, and
-   --  the text regions refer to no symbol dictionary). Their generic
-   --  regions are sound: each covers the whole 64 x 56 page with OR, and
-   --  the text region draws into the 37 x 8 rectangle at (4, 1) only. So a
-   --  page of the stream's page information and generic region alone must
-   --  equal the reconstructed image outside that rectangle, and within it
-   --  have no black pixel the image lacks.
-   procedure Test_ITU_Conformance (T : in out AUnit.Test_Cases.Test_Case'Class) is
-      pragma Unreferenced (T);
-      One : constant Enc.Image := Read_BMP (Fixture ("codeStreamTest1.bmp"));
-
-      procedure Check (Name : String; Generic_First, Generic_Last : Positive; Flags : Jpeglib.Byte) is
-         Data  : constant Jpeglib.Streams.Byte_Array := Fixture (Name);
-         --  The page information segment (number 0) is bytes 14 .. 43.
-         Page  : constant Jpeglib.Streams.Byte_Array :=
-           Data (14 .. 43) & Data (Generic_First .. Generic_Last)
-           & [0, 0, 0, 9, 49, 0, 1, 0, 0, 0, 0];   --  end of page
-         Info   : JBIG2.Page_Info;
-         Pixels : Enc.Bytes;
-         Result : Jpeglib.Results.Result;
-      begin
-         Assert (Natural (Data (Generic_First + 4)) mod 64 = 39 and then Data (Generic_First + 28) = Flags,
-                 Name & ": an immediate lossless generic region with flags" & Flags'Image);
-         Assert (Data (Generic_First + 11 .. Generic_First + 26)
-                 = Jpeglib.Streams.Byte_Array'[0, 0, 0, 64, 0, 0, 0, 56, 0, 0, 0, 0, 0, 0, 0, 0],
-                 Name & ": the region is the whole page");
-         Decode (Page, No_Bytes, (others => <>), Info, Pixels, Result);
-         Assert (Jpeglib.Results.Succeeded (Result), Name & ": " & Describe (Result));
-         for Y in 0 .. 55 loop
-            for X in 0 .. 63 loop
-               declare
-                  Got  : constant Natural := Natural (Pixels.Element (Y * 8 + X / 8 + 1)) / 2 ** (7 - X mod 8) mod 2;
-                  Want : constant Natural := Enc.Get (One, X, Y);
-               begin
-                  if X in 4 .. 40 and then Y in 1 .. 8 then
-                     Assert (Got <= Want, Name & ": black pixel in the text rectangle at" & X'Image & Y'Image);
-                  else
-                     Assert (Got = Want, Name & ": pixel" & X'Image & Y'Image);
-                  end if;
-               end;
-            end loop;
-         end loop;
-      end Check;
-   begin
-      Assert (One.Width = 64 and then One.Height = 56, "codeStreamTest1.bmp is 64 x 56");
-      Check ("codeStreamTest1_TT2.jb2", 139, 288, 0);    --  template 0
-      Check ("codeStreamTest1_TT3.jb2", 134, 283, 0);    --  template 0
-      Check ("codeStreamTest1_TT4.jb2", 134, 271, 2);    --  template 1
-      Check ("codeStreamTest1_TT5.jb2", 171, 320, 0);    --  template 0
-      Check ("codeStreamTest1_TT7.jb2", 134, 299, 16);   --  template 0, EXTTEMPLATE 1
-      --  The whole files fail cleanly.
-      for Name of Name_List'[Ada.Strings.Unbounded.To_Unbounded_String ("codeStreamTest1_TT7.jb2"),
-                             Ada.Strings.Unbounded.To_Unbounded_String ("codeStreamTest1_TT1.jb2"),
-                             Ada.Strings.Unbounded.To_Unbounded_String ("codeStreamTest2_TT6.jb2"),
-                             Ada.Strings.Unbounded.To_Unbounded_String ("codeStreamTest3_TT8.jb2")]
-      loop
-         declare
-            Result : constant Jpeglib.Results.Result :=
-              Outcome (Fixture (Ada.Strings.Unbounded.To_String (Name)), No_Bytes, Kind => JBIG2.File);
-         begin
-            Assert (not Jpeglib.Results.Succeeded (Result)
-                    and then Code_Of (Result) /= Jpeglib.Errors.Internal_Invariant_Failed,
-                    Ada.Strings.Unbounded.To_String (Name) & ": " & Describe (Result));
-         end;
-      end loop;
-   end Test_ITU_Conformance;
-
    --  Each caller-visible limit stops a stream that needs a little more.
    procedure Test_Limits (T : in out AUnit.Test_Cases.Test_Case'Class) is
       pragma Unreferenced (T);
@@ -975,7 +860,6 @@ package body Jpeglib_Testing.Test_JBIG2 is
       Register_Routine (T, Test_Striped'Access, "striped pages of unknown height");
       Register_Routine (T, Test_Malformed'Access, "malformed and unsupported input");
       Register_Routine (T, Test_Extended_Template'Access, "extended template (T.88 Amendment 2), 12 AT pixels");
-      Register_Routine (T, Test_ITU_Conformance'Access, "T.88 Annex K conformance data, extended template");
       Register_Routine (T, Test_Truncation_And_Corruption'Access, "every truncation and flipped byte ends in a result");
       Register_Routine (T, Test_Limits'Access, "caller-visible limits");
       Register_Routine (T, Test_Cancellation'Access, "cancellation at every poll");

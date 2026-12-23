@@ -46,10 +46,11 @@
   intermediate generic regions, and the D.4.2 file header flag that announces
   it. EXTTEMPLATE with TPGDON, whose SLTP context T.88 defines for the
   Figure 3(a) template only, is refused with `Unsupported_Feature`
-  (`jbig2.generic.extended_template_tpgdon`). Checked against the generic
-  regions of the T.88 Annex K conformance data (`tests/fixtures/jbig2`),
-  against template-0 streams re-labelled as extended streams over the same
-  pixels, and against extended streams of the test encoder.
+  (`jbig2.generic.extended_template_tpgdon`). Checked against template-0
+  streams re-labelled as extended streams over the same pixels and against
+  extended streams of the test encoder. (The T.88 Annex K conformance data
+  was used during development but is not committed: its notice does not
+  clearly permit redistribution.)
   `Capabilities.JBIG2_Extended_Template` advertises it.
 
 - JPEG 2000 Part 1 decoding (ISO/IEC 15444-1 / ITU-T T.800), new public

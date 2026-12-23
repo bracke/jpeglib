@@ -1149,8 +1149,9 @@ and `JBIG2_Decoder` (segments and pages, clause 7 and 8).
   context differs from Figure 8's pixel values placed on Figure 3(b).
   Neither Poppler 24.02 nor MuPDF 1.23.10 implements the extension (both read
   an 8-byte AT field), so `jpeglib_jbig2_oracle` pins their divergence. The
-  evidence is the generic region of the Annex K conformance stream
-  `codeStreamTest1_TT7.jb2` (`tests/fixtures/jbig2`), which decodes to the
-  reconstructed image the ITU supplies, the equivalence of every
-  template-0 stream to an extended stream over the same sixteen pixels, and
-  the test encoder's extended streams with moved AT pixels.
+  evidence is the equivalence of every template-0 stream to an extended
+  stream over the same sixteen pixels, and the test encoder's extended
+  streams with moved AT pixels. The generic region of the Annex K
+  conformance stream `codeStreamTest1_TT7.jb2` was checked during
+  development; the ITU data is not committed, since its notice does not
+  clearly permit redistribution.
