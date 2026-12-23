@@ -44,7 +44,14 @@ the MCUs in a row and resets the prediction at every restart (H.1.2.1); the
 encoder refuses other intervals with `Restart_Invalid_State`. The test package
 `Jpeglib_Testing.Test_Lossless_Fixes` (`lossless_fix.*`) also uses `ffmpeg` as
 the raw-byte oracle for Huffman lossless restarts, predictors 5 and 6, the point
-transform and the padding samples of interleaved 4:2:0 scans. Arithmetic,
+transform and the padding samples of interleaved 4:2:0 scans.
+`Jpeglib_Testing.Test_Lossless_Decode_Fixes` (`lossless_decode_fix.*`) uses
+`ffmpeg` as the oracle for Huffman lossless grey at every precision P = 2 .. 16
+(T.81 Table B.2) and for point transforms 13 .. 15 at P = 16; `ffmpeg` shifts
+each sample to the top of its output (`gray` for P <= 8, `gray16le` above), so
+the expected bytes are the samples times 2 ** (8 - P) or 2 ** (16 - P). It is
+not an oracle for the difference 32768 (SSSS = 16): its decoder reads 16 extra
+bits after that category, where T.81 Table H.2 appends none. Arithmetic,
 differential, and hierarchical rows launch `ffmpeg` as a required compatibility
 boundary check, not a positive oracle.
 

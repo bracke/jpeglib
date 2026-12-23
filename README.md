@@ -40,7 +40,12 @@ through the public image/raw/coefficient decode paths, 12-bit sequential DCT
 coefficient encode for grayscale, YCbCr, CMYK, and YCCK streams,
 packed raw 12-bit grayscale, full-resolution YCbCr, CMYK, and YCCK sequential
 and progressive DCT encode,
-Huffman, arithmetic, differential, and hierarchical lossless decode and encode,
+Huffman, arithmetic, differential, and hierarchical lossless decode and encode
+(lossless decode at every precision P = 2 .. 16 of T.81 Table B.2: coefficient
+output keeps the samples; raw component output writes them at
+`Raw_Output_Precision`, or at P under `Preserve_Source_Precision`, one byte a
+sample up to 8 bits and two above; `Decode_Image` rescales them to its 8-bit
+formats, rounding S x 255 / (2 ** P - 1) to nearest),
 and hierarchical header reporting are implemented for the public V1 API. Unknown
 two-component image decode maps the first component as gray and the second as
 alpha where the requested output format carries alpha; unknown three-component

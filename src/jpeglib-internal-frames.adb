@@ -54,10 +54,11 @@ package body Jpeglib.Internal.Frames is
       case Mode is
          when Baseline_DCT =>
             return Precision = 8;
-         when Extended_Sequential_DCT | Progressive_DCT | Lossless |
-              Differential_Sequential_DCT | Differential_Progressive_DCT |
-              Differential_Lossless =>
+         when Extended_Sequential_DCT | Progressive_DCT | Differential_Sequential_DCT | Differential_Progressive_DCT =>
             return Precision in 8 | 12;
+         when Lossless | Differential_Lossless =>
+            --  T.81 B.2.2, Table B.2: "P ... 2-16" for the lossless processes.
+            return Precision in 2 .. 16;
          when Unsupported_Frame =>
             return False;
       end case;

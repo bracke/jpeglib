@@ -23,7 +23,8 @@ delegate all descriptor arithmetic to `Descriptor_Is_Valid`.
 
 Raw component output is also caller-buffered. `Jpeglib.Decoding` exposes
 runtime helpers for that contract because raw output can be either one byte per
-sample or two bytes per sample when callers preserve 12-bit precision:
+sample or two bytes per sample when callers preserve a precision above 8 bits
+(12-bit DCT, or lossless up to 16 bits):
 
 - `Effective_Raw_Output_Precision` derives the output precision from decode
   options and source precision
@@ -35,6 +36,17 @@ sample or two bytes per sample when callers preserve 12-bit precision:
 - `Raw_Sample_Position_Is_Valid` and `Try_Raw_Sample_At` let callers preflight
   or perform packed 8-bit and 16-bit raw sample reads without raising on
   invalid coordinates or short storage
+
+A lossless decode reconstructs every sample of every component before it writes
+any output. Those samples (four bytes each) are held on the heap by
+`Jpeglib.Internal.Lossless_Heap`, never on the stack, and given back on every
+exit path; `Decode_Image` holds its byte planes in `Jpeglib.Internal.Plane_Heap`.
+Before allocating, the decoder counts each component's samples with checked
+arithmetic (`Integer_Overflow` when a count exceeds what a `Natural` index holds)
+and charges the samples, with `Decode_Image`'s planes, against
+`Max_Allocation_Bytes` (`Output_Limit_Exceeded`, detail the bytes needed). A
+4096 x 4096 grey lossless picture (64 MiB of samples) decodes with the default
+limits in a task with a 1 MiB stack (`lossless_decode_fix.large_grey_image_on_heap`).
 
 ## Runtime-Enforced Boundaries
 

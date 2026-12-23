@@ -153,7 +153,9 @@ package body Jpeglib.Internal.Scans is
 
       AH := Natural (Approximation_Byte.Value) / 16;
       AL := Natural (Approximation_Byte.Value) mod 16;
-      if AH > 13 or else AL > 13 then
+      --  T.81 Table B.3: Ah and Al are 0 .. 13 in a DCT scan; the point transform Al of a lossless scan is
+      --  0 .. 15 (and below P, which the decoder checks against the frame).
+      if AH > 13 or else (AL > 13 and then not Lossless) then
          Result_Scan.Outcome :=
            Invalid
              (Segment,
