@@ -18,6 +18,7 @@ with Jpeglib_Testing.Fixtures;
 with Jpeglib_Testing.JBIG2_Cases;
 with Jpeglib_Testing.JBIG2_Encoder;
 with Project_Tools.Files;
+with System;
 
 package body Jpeglib_Testing.Test_Stack_Budget is
    use AUnit.Assertions;
@@ -301,33 +302,35 @@ package body Jpeglib_Testing.Test_Stack_Budget is
    end Raw_Encode_Case;
 
    --  Each case runs in a task with a stack far larger than the budget. Before the case runs, Paint fills a
-   --  Painted_KiB area below the task's starting stack pointer with a pattern; afterwards Untouched counts the
-   --  words the case left alone, from the deep end. Both are called from the same frame, so their areas lie
-   --  at the same addresses. The case never runs out of stack: an overflow that hits inside the allocator or
-   --  the run time can leave a lock held and hang the test.
+   --  Painted_KiB area below the task's starting stack pointer with a pattern and gives back its address;
+   --  afterwards Untouched counts, through that address, the words the case left alone, from the deep end.
+   --  Untouched has a small frame on purpose: a large one would be probed when entered (stack-clash protection
+   --  writes a word in every page of it on some targets, such as macOS on Apple silicon), which would overwrite
+   --  the pattern it is about to read. The case never runs out of stack: an overflow that hits inside the
+   --  allocator or the run time can leave a lock held and hang the test.
    Worker_KiB : constant := 1_024;
    Painted_KiB : constant := 512;
    Pattern : constant Interfaces.Unsigned_32 := 16#5EED_C0DE#;
    type Words is array (1 .. Painted_KiB * 256) of Interfaces.Unsigned_32;
    use type Interfaces.Unsigned_32;
 
-   procedure Paint with No_Inline;
-   procedure Paint is
+   procedure Paint (Where : out System.Address) with No_Inline;
+   procedure Paint (Where : out System.Address) is
       Area : Words with Volatile;
    begin
       for Word of Area loop
          Word := Pattern;
       end loop;
+      Where := Area'Address;
    end Paint;
 
-   function Untouched return Natural with No_Inline;
-   function Untouched return Natural is
-      pragma Warnings (Off, "variable ""Area"" is read but never assigned");
-      Area : Words with Volatile;
-      pragma Warnings (On, "variable ""Area"" is read but never assigned");
+   --  The pattern words at Where, counted from the lowest address (the stack grows towards it) up to the first
+   --  word the case wrote. Where lies below the caller's frame, in stack the case has given back.
+   function Untouched (Where : System.Address) return Natural with No_Inline;
+   function Untouched (Where : System.Address) return Natural is
+      Area : constant Words with Import, Volatile, Address => Where;
       Count : Natural := 0;
    begin
-      --  The lowest address comes first, and the stack grows towards it.
       for Word of Area loop
          exit when Word /= Pattern;
          Count := Count + 1;
@@ -347,8 +350,9 @@ package body Jpeglib_Testing.Test_Stack_Budget is
       declare
          task Worker with Storage_Size => Worker_KiB * 1_024;
          task body Worker is
+            Where : System.Address;
          begin
-            Paint;
+            Paint (Where);
             begin
                Action (Passed, Message);
             exception
@@ -356,7 +360,7 @@ package body Jpeglib_Testing.Test_Stack_Budget is
                   Raised := True;
                   Message := To_Unbounded_String (Ada.Exceptions.Exception_Information (Error));
             end;
-            Left := Untouched;
+            Left := Untouched (Where);
          end Worker;
       begin
          null;
