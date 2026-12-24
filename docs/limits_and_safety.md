@@ -172,13 +172,21 @@ with and without Huffman optimisation, `Encode_Raw_Lossless`,
 `Read_Reduced_Header`, `Decode`, `Decode_Wide`, `Decode_Tiles`,
 `Working_Bytes_Needed` and `Copy_ICC_Profile`. The
 `stack_budget` tests (`Jpeglib_Testing.Test_Stack_Budget`) run each of them on
-every fixture or generated case in a task with a 64 KiB stack, the inputs
-allocated before the task starts; with `JPEGLIB_STACK_PROBE` set and the test
-program bound with `-u`, they report each case's peak instead. On x86_64 Linux
-with GNAT 15.2 the largest peak is 40 KiB (a hierarchical DCT image through
-`Decode_Image`), most decodes need 25 to 32 KiB, encodes at most 25 KiB,
-JBIG2 21 KiB and JPEG 2000 19 KiB, which leaves room for the larger frames of
-other targets. `lossless_decode_fix.wide_frame_planes_on_heap` decodes six
+every fixture or generated case and measure the stack each one uses, the
+inputs allocated before the case runs. Each case runs in a task with a 1 MiB
+stack, part of which is first filled with a pattern; afterwards the test
+counts how much of the pattern the case overwrote and fails when that exceeds
+64 KiB. A case over the budget therefore fails with its measured use rather
+than by overflowing the stack, which could hang the test when the overflow
+hits inside the allocator. With `JPEGLIB_STACK_PROBE` set, each case's use is
+also printed. On x86_64 Linux with GNAT 15.2 the largest measured use is
+40 KiB (a hierarchical or differential RGB image through `Decode_Image`), of
+which about 7 KiB are the test's own frames; most decodes measure 25 to
+32 KiB, encodes at most 25 KiB, JBIG2 21 KiB and JPEG 2000 19 KiB, which
+leaves room for the larger frames of other targets. The deepest path holds no
+large record: its jpeglib frames are 1 to 7.5 KiB each, mostly compiler
+temporaries and the per-component DC predictors (one entry for each of the
+255 possible components). `lossless_decode_fix.wide_frame_planes_on_heap` decodes six
 1024 x 1024 components (1 MiB a plane) in a 64 KiB task.
 
 Records of several kilobytes are not held on the stack. Inside a header or

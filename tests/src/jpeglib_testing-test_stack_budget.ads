@@ -7,9 +7,10 @@ with AUnit.Test_Cases;
 --  two discarded levels; a small image encodes through Encode_Image in every mode and progressive script
 --  for four input formats, and through Encode_Raw_Lossless. Large records (frame headers, table sets, scan
 --  state, codestream headers) live on the heap or are passed by reference, so a caller's task needs no
---  large stack. The inputs are allocated before each task starts. With the
---  environment variable JPEGLIB_STACK_PROBE set, each case runs once in a 4 MiB stack instead; built with the
---  binder switch -u, the run time then reports each case's peak stack use.
+--  large stack. The inputs are allocated before each task starts. Each case runs in a 1 MiB task whose stack
+--  is filled with a pattern first, and the test measures how much of it the case used, so a case over the
+--  budget fails with its measured use instead of overflowing. With the environment variable
+--  JPEGLIB_STACK_PROBE set, each case's use is also printed.
 package Jpeglib_Testing.Test_Stack_Budget is
    type Test is new AUnit.Test_Cases.Test_Case with null record;
 

@@ -2,6 +2,10 @@
 
 ## 0.1.0-dev
 
+- The `stack_budget` tests measure each case's stack use instead of running
+  it in a 64 KiB task: a case over the budget now fails with the size it
+  needed. Before, an overflow could hang the test when it struck inside the
+  allocator, or fail with an empty message.
 - Decoding and encoding need much less stack: every public decode and encode
   path (JPEG of every process, JBIG2, JPEG 2000) now runs in a task with a
   64 KiB stack, with a measured peak of at most 40 KiB on x86_64 Linux. A

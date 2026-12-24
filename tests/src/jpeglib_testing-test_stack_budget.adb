@@ -300,40 +300,86 @@ package body Jpeglib_Testing.Test_Stack_Budget is
       Message := To_Unbounded_String (Result.First_Error.Code'Image);
    end Raw_Encode_Case;
 
-   function Fits (Size_KiB : Positive; Action : not null Work; Message : out Unbounded_String) return Boolean is
+   --  Each case runs in a task with a stack far larger than the budget. Before the case runs, Paint fills a
+   --  Painted_KiB area below the task's starting stack pointer with a pattern; afterwards Untouched counts the
+   --  words the case left alone, from the deep end. Both are called from the same frame, so their areas lie
+   --  at the same addresses. The case never runs out of stack: an overflow that hits inside the allocator or
+   --  the run time can leave a lock held and hang the test.
+   Worker_KiB : constant := 1_024;
+   Painted_KiB : constant := 512;
+   Pattern : constant Interfaces.Unsigned_32 := 16#5EED_C0DE#;
+   type Words is array (1 .. Painted_KiB * 256) of Interfaces.Unsigned_32;
+   use type Interfaces.Unsigned_32;
+
+   procedure Paint with No_Inline;
+   procedure Paint is
+      Area : Words with Volatile;
+   begin
+      for Word of Area loop
+         Word := Pattern;
+      end loop;
+   end Paint;
+
+   function Untouched return Natural with No_Inline;
+   function Untouched return Natural is
+      pragma Warnings (Off, "variable ""Area"" is read but never assigned");
+      Area : Words with Volatile;
+      pragma Warnings (On, "variable ""Area"" is read but never assigned");
+      Count : Natural := 0;
+   begin
+      --  The lowest address comes first, and the stack grows towards it.
+      for Word of Area loop
+         exit when Word /= Pattern;
+         Count := Count + 1;
+      end loop;
+      return Count;
+   end Untouched;
+
+   --  Runs Action in a worker task; Used_KiB is the stack it used, rounded up. False when the case failed.
+   function Measure (Action : not null Work; Message : out Unbounded_String; Used_KiB : out Natural)
+     return Boolean
+   is
       Passed : Boolean := False;
       Raised : Boolean := False;
+      Left : Natural := 0;
    begin
       Message := Null_Unbounded_String;
       declare
-         task Worker with Storage_Size => Size_KiB * 1_024;
+         task Worker with Storage_Size => Worker_KiB * 1_024;
          task body Worker is
          begin
-            Action (Passed, Message);
-         exception
-            when Error : others =>
-               Raised := True;
-               Message := To_Unbounded_String (Ada.Exceptions.Exception_Information (Error));
+            Paint;
+            begin
+               Action (Passed, Message);
+            exception
+               when Error : others =>
+                  Raised := True;
+                  Message := To_Unbounded_String (Ada.Exceptions.Exception_Information (Error));
+            end;
+            Left := Untouched;
          end Worker;
       begin
          null;
       end;
+      Used_KiB := ((Words'Length - Left) * 4 + 1_023) / 1_024;
       return Passed and then not Raised;
-   end Fits;
+   end Measure;
 
-   --  In probe mode, runs the case once in a 4 MiB stack; otherwise asserts it decodes in Budget_KiB.
+   --  Asserts the case succeeds within Budget_KiB of stack; with JPEGLIB_STACK_PROBE set, also prints its use.
    procedure Check (Label : String; Action : not null Work) is
       Message : Unbounded_String;
+      Used_KiB : Natural;
+      Passed : constant Boolean := Measure (Action, Message, Used_KiB);
+      Use_Text : constant String :=
+        (if Used_KiB >= Painted_KiB then "at least" & Painted_KiB'Image else "about" & Used_KiB'Image) & " KiB";
    begin
       if Ada.Environment_Variables.Exists ("JPEGLIB_STACK_PROBE") then
-         --  Built with the binder's -u switch, the run time reports each worker's peak stack use at exit,
-         --  in this order.
-         Ada.Text_IO.Put_Line ("stack case: " & Label & " "
-                               & (if Fits (4_096, Action, Message) then "decoded" else To_String (Message)));
-      else
-         Assert (Fits (Budget_KiB, Action, Message),
-                 Label & " does not decode in a" & Budget_KiB'Image & " KiB stack: " & To_String (Message));
+         Ada.Text_IO.Put_Line ("stack case: " & Label & " " & Use_Text
+                               & (if Passed then "" else ", failed: " & To_String (Message)));
       end if;
+      Assert (Passed, Label & " failed: " & To_String (Message));
+      Assert (Used_KiB <= Budget_KiB,
+              Label & " needs " & Use_Text & " of stack, more than the" & Budget_KiB'Image & " KiB budget");
    end Check;
 
    procedure JPEG_Images (T : in out AUnit.Test_Cases.Test_Case'Class) is
