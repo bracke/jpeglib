@@ -10,6 +10,7 @@ with Jpeglib.Internal.Decoding_Support;
 with Jpeglib.Internal.Frames;
 with Jpeglib.Internal.Huffman;
 with Jpeglib.Internal.Markers;
+with Jpeglib.Internal.Polling_Sources;
 with Jpeglib.Internal.Quantization;
 with Jpeglib.Internal.Restarts;
 with Jpeglib.Internal.Sampling;
@@ -549,55 +550,6 @@ package body Jpeglib.Decoding is
    begin
       return Object.Header_Info;
    end Header;
-
-   --  The decoder's input, polling Options.Continue as it is read.
-   Poll_Bytes : constant Byte_Count := 4_096;
-
-   type Polling_Source is limited new Streams.Source with record
-      Inner : Source_Access;
-      Continue : Continue_Function;
-      Since : Byte_Count := 0;
-      Stopped : Boolean := False;
-   end record;
-
-   overriding function Read (Object : in out Polling_Source; Buffer : out Streams.Byte_Array)
-                             return Streams.Source_Result;
-   overriding function Offset (Object : Polling_Source) return Source_Offset;
-   overriding function Skip (Object : in out Polling_Source; Count : Byte_Count) return Streams.Source_Result;
-
-   --  Counts Amount bytes; polls each Poll_Bytes. False once stopped.
-   function Go_On (Object : in out Polling_Source; Amount : Byte_Count) return Boolean is
-   begin
-      if not Object.Stopped then
-         if Amount >= Poll_Bytes - Object.Since then
-            Object.Since := 0;
-            Object.Stopped := not Object.Continue.all;
-         else
-            Object.Since := Object.Since + Amount;
-         end if;
-      end if;
-      return not Object.Stopped;
-   end Go_On;
-
-   overriding function Read (Object : in out Polling_Source; Buffer : out Streams.Byte_Array)
-                             return Streams.Source_Result is
-   begin
-      if not Go_On (Object, Byte_Count (Buffer'Length)) then
-         Buffer := [others => 0];
-         return (Result => Errors.Make (Errors.Operation_Cancelled), Count => 0, End_Of_Input => False);
-      end if;
-      return Streams.Read (Object.Inner.all, Buffer);
-   end Read;
-
-   overriding function Offset (Object : Polling_Source) return Source_Offset is (Streams.Offset (Object.Inner.all));
-
-   overriding function Skip (Object : in out Polling_Source; Count : Byte_Count) return Streams.Source_Result is
-   begin
-      if not Go_On (Object, Count) then
-         return (Result => Errors.Make (Errors.Operation_Cancelled), Count => 0, End_Of_Input => False);
-      end if;
-      return Streams.Skip (Object.Inner.all, Count);
-   end Skip;
 
    --  The outcome of a guarded decode: cancelled when Continue said so.
    function Settle (Object : in out Decoder; Outcome : Results.Result; Stopped : Boolean) return Results.Result is
@@ -4201,7 +4153,8 @@ package body Jpeglib.Decoding is
          return Decode_Coefficients_Work (Object, Blocks, Blocks_Decoded);
       end if;
       declare
-         Guard : aliased Polling_Source := (Inner => Saved, Continue => Object.Decode_Options.Continue, others => <>);
+         Guard : aliased Internal.Polling_Sources.Polling_Source :=
+           (Inner => Saved, Continue => Object.Decode_Options.Continue, others => <>);
          Outcome : Results.Result;
       begin
          Object.Input := Guard'Unchecked_Access;
@@ -4225,7 +4178,8 @@ package body Jpeglib.Decoding is
          return Decode_Raw_Components_Work (Object, Components);
       end if;
       declare
-         Guard : aliased Polling_Source := (Inner => Saved, Continue => Object.Decode_Options.Continue, others => <>);
+         Guard : aliased Internal.Polling_Sources.Polling_Source :=
+           (Inner => Saved, Continue => Object.Decode_Options.Continue, others => <>);
          Outcome : Results.Result;
       begin
          Object.Input := Guard'Unchecked_Access;
@@ -4247,7 +4201,8 @@ package body Jpeglib.Decoding is
          return Decode_Image_Work (Object, Output);
       end if;
       declare
-         Guard : aliased Polling_Source := (Inner => Saved, Continue => Object.Decode_Options.Continue, others => <>);
+         Guard : aliased Internal.Polling_Sources.Polling_Source :=
+           (Inner => Saved, Continue => Object.Decode_Options.Continue, others => <>);
          Outcome : Results.Result;
       begin
          Object.Input := Guard'Unchecked_Access;

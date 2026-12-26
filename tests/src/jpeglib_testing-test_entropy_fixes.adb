@@ -28,6 +28,7 @@ package body Jpeglib_Testing.Test_Entropy_Fixes is
    use type Jpeglib.Byte_Count;
    use type Jpeglib.Destination_Offset;
    use type Jpeglib.Restart_Interval;
+   use type Jpeglib.Source_Offset;
    use type Jpeglib.Coefficients.Quantized_Coefficient;
    use type Jpeglib.Images.Pixel_Format;
    use type Jpeglib.Coefficients.DCT_Block_Array;
@@ -793,7 +794,8 @@ package body Jpeglib_Testing.Test_Entropy_Fixes is
             Assert (Stuffed > 8, Label & ": only" & Stuffed'Image & " stuffed bytes");
 
             Compare (Item.Data, Label);
-            Assert (Failures = 0 and then Fast_Samples.all = Picture, Label & ": the raw samples are not the picture's");
+            Assert (Failures = 0 and then Fast_Samples.all = Picture,
+                    Label & ": the raw samples are not the picture's");
             Compare (Item.Data & Item.Data, Label & " twice");
 
             for Last in 1 .. Item.Last - 1 loop
@@ -816,6 +818,121 @@ package body Jpeglib_Testing.Test_Entropy_Fixes is
       end loop;
    end Memory_Source_Fast_Path;
 
+   --  The questions asked by a decode, and the one answered with no (0: none).
+   Questions : Natural := 0;
+   Refused : Natural := 0;
+
+   function Answer return Boolean is
+   begin
+      Questions := Questions + 1;
+      return Questions /= Refused;
+   end Answer;
+
+   --  A decode that can be cancelled gives the same samples and errors from a memory source, read by the fast path,
+   --  as from another source, and asks its caller as often: whole, damaged, and cancelled at every question.
+   procedure Polled_Memory_Source_Fast_Path (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      use type Jpeglib.Errors.Error;
+
+      Width : constant := 157;
+      Height : constant := 131;
+
+      Pixels : Jpeglib.Streams.Byte_Array (1 .. Width * Height);
+      Seed : Natural := 54_321;
+
+      type Report is record
+         Outcome : Jpeglib.Results.Result;
+         Asked : Natural;
+      end record;
+
+      function Decode
+        (Source : aliased in out Jpeglib.Streams.Source'Class; Samples : Jpeglib.Streams.Byte_Array_Access)
+         return Report
+      is
+         Decoder : JD.Decoder;
+         Views : JD.Raw_Component_View_Array (1 .. 1) :=
+           [1 =>
+              (Width => Width,
+               Height => Height,
+               Stride => Width,
+               Accessible_Bytes => Width * Height,
+               Storage => Samples)];
+         Outcome : Jpeglib.Results.Result;
+      begin
+         Questions := 0;
+         JD.Initialize (Decoder, Source'Unchecked_Access, (Continue => Answer'Access, others => <>));
+         Outcome := JD.Decode_Raw_Components (Decoder, Views);
+         return (Outcome, Questions);
+      end Decode;
+
+      Fast_Samples : constant Jpeglib.Streams.Byte_Array_Access := new Jpeglib.Streams.Byte_Array'(Pixels'Range => 0);
+      Plain_Samples : constant Jpeglib.Streams.Byte_Array_Access := new Jpeglib.Streams.Byte_Array'(Pixels'Range => 0);
+
+      function Compare (Data : Jpeglib.Streams.Byte_Array; Label : String) return Report is
+         Bytes : constant Jpeglib.Streams.Const_Byte_Array_Access := new Jpeglib.Streams.Byte_Array'(Data);
+         Fast : aliased Jpeglib.Streams.Memory_Source;
+         Plain : aliased Plain_Source;
+         Fast_Report, Plain_Report : Report;
+      begin
+         Jpeglib.Streams.Open (Fast, Bytes);
+         Open (Plain, Bytes);
+         Fast_Report := Decode (Fast, Fast_Samples);
+         Plain_Report := Decode (Plain, Plain_Samples);
+         Assert (Fast_Report.Outcome.First_Error = Plain_Report.Outcome.First_Error,
+                 Label & ": " & Image (Fast_Report.Outcome) & " and " & Image (Plain_Report.Outcome) & " differ");
+         Assert (Fast_Report.Asked = Plain_Report.Asked,
+                 Label & ": asked" & Fast_Report.Asked'Image & " and" & Plain_Report.Asked'Image & " times");
+         Assert (Jpeglib.Streams.Offset (Fast) = Offset (Plain), Label & ": the sources differ");
+         if Jpeglib.Results.Succeeded (Fast_Report.Outcome) then
+            Assert (Fast_Samples.all = Plain_Samples.all, Label & ": the samples differ");
+         end if;
+         return Fast_Report;
+      end Compare;
+   begin
+      for Item of Pixels loop
+         Seed := (Seed * 1_103 + 12_345) mod 65_536;
+         Item := Jpeglib.Byte (Seed / 256);
+      end loop;
+
+      for Restart in Jpeglib.Restart_Interval range 0 .. 1 loop
+         declare
+            Item : constant Encoded :=
+              Encode_Picture
+                ((Quality => 100, Restart => Restart * 5, others => <>), Width, Height, Images.Gray_8, Pixels,
+                 "noise");
+            Label : constant String := "polled, restart" & Restart'Image;
+            Picture : constant Jpeglib.Streams.Byte_Array :=
+              Decode_Picture (Item, Width, Height, Images.Gray_8, Label);
+            Damaged : Jpeglib.Streams.Byte_Array := Item.Data;
+            Whole, Part : Report;
+         begin
+            Refused := 0;
+            Whole := Compare (Item.Data, Label);
+            Assert (Jpeglib.Results.Succeeded (Whole.Outcome) and then Fast_Samples.all = Picture,
+                    Label & ": the raw samples are not the picture's");
+            Assert (Whole.Asked >= 4, Label & ": asked only" & Whole.Asked'Image & " times");
+
+            for Place in 1 .. Item.Last loop
+               if Place mod 211 = 0 then
+                  Damaged (Place) := 16#FF#;
+                  Part := Compare (Damaged, Label & " damaged at" & Place'Image);
+                  Damaged (Place) := Item.Data (Place);
+                  Part := Compare (Item.Data (1 .. Place), Label & " cut at" & Place'Image);
+               end if;
+            end loop;
+
+            for Question in 1 .. Whole.Asked loop
+               Refused := Question;
+               Part := Compare (Item.Data, Label & " cancelled at" & Question'Image);
+               Assert (Part.Outcome.First_Error.Code = Jpeglib.Errors.Operation_Cancelled
+                       and then Part.Asked = Question,
+                       Label & ": not cancelled at question" & Question'Image);
+            end loop;
+            Refused := 0;
+         end;
+      end loop;
+   end Polled_Memory_Source_Fast_Path;
+
    overriding procedure Register_Tests (T : in out Test) is
       use AUnit.Test_Cases.Registration;
    begin
@@ -832,5 +949,7 @@ package body Jpeglib_Testing.Test_Entropy_Fixes is
       Register_Routine (T, AC_Category_16_Rejected'Access, "entropy_fix.ac_category_16_rejected");
       Register_Routine (T, CMYK_Plane_Sample_Count'Access, "entropy_fix.cmyk_plane_sample_count");
       Register_Routine (T, Memory_Source_Fast_Path'Access, "entropy_fix.memory_source_fast_path");
+      Register_Routine
+        (T, Polled_Memory_Source_Fast_Path'Access, "entropy_fix.polled_memory_source_fast_path");
    end Register_Tests;
 end Jpeglib_Testing.Test_Entropy_Fixes;

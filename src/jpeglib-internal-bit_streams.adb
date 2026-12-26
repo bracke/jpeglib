@@ -1,6 +1,7 @@
 with Ada.Tags;
 with Jpeglib.Errors;
 with Jpeglib.Internal.Bytes;
+with Jpeglib.Internal.Polling_Sources;
 with Jpeglib.Internal.Writers;
 
 package body Jpeglib.Internal.Bit_Streams is
@@ -167,48 +168,68 @@ package body Jpeglib.Internal.Bit_Streams is
    --  Read data bytes ahead until eight wait or a read meets something
    --  other than a data byte, which is held. A plain data byte costs one
    --  read of the source and builds no result record.
+   --  Loads the data bytes up to the next marker, stuffed FF bytes included, a look at Memory's storage at a time
+   --  and with no result record. Takes at most Limit bytes of it; Total is how many.
+   procedure Fill_From_Memory
+     (Reader : in out Entropy_Reader;
+      Memory : in out Streams.Memory_Source;
+      Limit : Natural;
+      Total : out Natural)
+   is
+      Ahead : Streams.Byte_Array (1 .. 8);
+      Available : Natural;
+      Taken : Natural;
+      First_Source : Source_Offset;
+   begin
+      Total := 0;
+      while Limit - Total >= Ahead'Length loop
+         First_Source := Streams.Offset (Memory);
+         Streams.Peek (Memory, Ahead, Available);
+         Taken := 0;
+         while Taken < Available and then Reader.Count <= 56 loop
+            if Ahead (Taken + 1) /= 16#FF# then
+               Push (Reader, Ahead (Taken + 1), First_Source + Source_Offset (Taken));
+               Taken := Taken + 1;
+            elsif Taken + 2 <= Available and then Ahead (Taken + 2) = 0 then
+               --  A stuffed FF, whose source is that of its first byte.
+               Push (Reader, 16#FF#, First_Source + Source_Offset (Taken));
+               Taken := Taken + 2;
+            else
+               exit;
+            end if;
+         end loop;
+
+         Streams.Advance (Memory, Taken);
+         Total := Total + Taken;
+         exit when Taken = 0 or else Reader.Count > 56;
+      end loop;
+   end Fill_From_Memory;
+
    procedure Fill (Reader : in out Entropy_Reader) is
       Buffer : Streams.Byte_Array (1 .. 1) := [others => 0];
       Start : Source_Offset;
       Read_Result : Streams.Source_Result;
       Item : Entropy_Read_Result;
+      Total : Natural;
    begin
-      --  A memory source hands over the data bytes up to the next marker,
-      --  stuffed FF bytes included, a look at its storage at a time and with
-      --  no result record. Anything else is left to the loop below.
-      if not Reader.Pending
-        and then not Reader.Has_Held
-        and then Reader.Count <= 56
-        and then Reader.Input.all'Tag = Streams.Memory_Source'Tag
-      then
-         declare
-            Memory : Streams.Memory_Source renames Streams.Memory_Source (Reader.Input.all);
-            Ahead : Streams.Byte_Array (1 .. 8);
-            Available : Natural;
-            Taken : Natural;
-            First_Source : Source_Offset;
-         begin
-            loop
-               First_Source := Streams.Offset (Memory);
-               Streams.Peek (Memory, Ahead, Available);
-               Taken := 0;
-               while Taken < Available and then Reader.Count <= 56 loop
-                  if Ahead (Taken + 1) /= 16#FF# then
-                     Push (Reader, Ahead (Taken + 1), First_Source + Source_Offset (Taken));
-                     Taken := Taken + 1;
-                  elsif Taken + 2 <= Available and then Ahead (Taken + 2) = 0 then
-                     --  A stuffed FF, whose source is that of its first byte.
-                     Push (Reader, 16#FF#, First_Source + Source_Offset (Taken));
-                     Taken := Taken + 2;
-                  else
-                     exit;
-                  end if;
-               end loop;
-
-               Streams.Advance (Memory, Taken);
-               exit when Taken = 0 or else Reader.Count > 56;
-            end loop;
-         end;
+      --  A memory source, also one read through a polling source, hands over
+      --  its data bytes directly. Anything else is left to the loop below: so
+      --  are the bytes at which the polling source has to ask its caller.
+      if not Reader.Pending and then not Reader.Has_Held and then Reader.Count <= 56 then
+         if Reader.Input.all'Tag = Streams.Memory_Source'Tag then
+            Fill_From_Memory (Reader, Streams.Memory_Source (Reader.Input.all), Natural'Last, Total);
+         elsif Reader.Input.all'Tag = Polling_Sources.Polling_Source'Tag then
+            declare
+               Polled : Polling_Sources.Polling_Source renames
+                 Polling_Sources.Polling_Source (Reader.Input.all);
+            begin
+               if Polled.Inner.all'Tag = Streams.Memory_Source'Tag then
+                  Fill_From_Memory
+                    (Reader, Streams.Memory_Source (Polled.Inner.all), Polling_Sources.Direct_Bytes (Polled), Total);
+                  Polling_Sources.Count_Direct (Polled, Total);
+               end if;
+            end;
+         end if;
       end if;
 
       while Reader.Count <= 56 and then not Reader.Has_Held loop
