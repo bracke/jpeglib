@@ -2,6 +2,9 @@
 
 ## 0.1.0-dev
 
+- The library kind is selectable: `JPEGLIB_LIBRARY_TYPE`, else `LIBRARY_TYPE`,
+  is `static` (the default), `static-pic` or `relocatable`. The new kinds
+  build in their own object and library directories.
 - The `stack_budget` tests measure each case's stack use instead of running
   it in a 64 KiB task: a case over the budget now fails with the size it
   needed. Before, an overflow could hang the test when it struck inside the
