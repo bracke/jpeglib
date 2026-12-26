@@ -1849,8 +1849,28 @@ package body Jpeglib.Decoding is
                    (Internal.Transforms.Dequantize (Blocks (Block_Number), Table),
                     Internal.Frames.Precision (Header.Frame)));
          Target : Raw_Component_View renames Components (Component_Index_Value);
+         Width : constant Natural := Natural (Placement.Visible_Width);
       begin
-         if Placement.Visible_Width > 0 and then Placement.Visible_Height > 0 then
+         if Width = 0 or else Placement.Visible_Height = 0 then
+            null;
+         elsif Internal.Frames.Precision (Header.Frame) = 8 and then Effective_Raw_Precision = 8 then
+            --  Bytes in and bytes out: every choice of Raw_Precision only clamps the samples to a byte, and a
+            --  row of the block is stored at once.
+            for Y in Natural range 0 .. Natural (Placement.Visible_Height) - 1 loop
+               declare
+                  First : constant Natural :=
+                    Target.Storage'First
+                    + Natural (Byte_Count (Natural (Placement.Row) + Y) * Byte_Count (Target.Stride)
+                               + Byte_Count (Placement.Column));
+                  Line : Jpeglib.Streams.Byte_Array renames Target.Storage (First .. First + Width - 1);
+               begin
+                  for X in Natural range 0 .. Width - 1 loop
+                     Line (First + X) :=
+                       Byte (Integer'Max (0, Integer'Min (Integer (Samples (Coefficient_Index (Y * 8 + X))), 255)));
+                  end loop;
+               end;
+            end loop;
+         else
             for Y in Natural range 0 .. Natural (Placement.Visible_Height) - 1 loop
                for X in Natural range 0 .. Natural (Placement.Visible_Width) - 1 loop
                   Store_Raw_Sample

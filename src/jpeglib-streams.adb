@@ -63,6 +63,15 @@ package body Jpeglib.Streams is
       end loop;
    end Peek;
 
+   procedure Advance (Object : in out Memory_Source; Count : Natural) is
+   begin
+      if Object.Storage = null or else Count > Object.Storage'Length - Object.Position then
+         raise Program_Error with "advance beyond the bytes peeked at";
+      end if;
+
+      Object.Position := Object.Position + Count;
+   end Advance;
+
    procedure Open (Object : in out Fixed_Buffer_Destination; Storage : not null Byte_Array_Access) is
    begin
       Object.Storage := Storage;

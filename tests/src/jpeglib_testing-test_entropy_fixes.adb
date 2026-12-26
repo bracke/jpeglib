@@ -707,6 +707,115 @@ package body Jpeglib_Testing.Test_Entropy_Fixes is
               "ffmpeg's samples, ending in 16#0A#, must arrive whole");
    end Final_Line_Feed_Sample;
 
+   --  A memory source with a type of its own. The entropy reader has a fast path for Memory_Source itself, by its
+   --  tag; this one gives it the same bytes through the interface that every other source uses.
+   type Plain_Source is limited new Jpeglib.Streams.Memory_Source with null record;
+
+   --  Decoding noise, whole, cut short and damaged, gives the same samples and the same error from a memory
+   --  source and from another source. Noise at quality 100 holds many stuffed FF bytes, which the fast path takes
+   --  itself; restart markers, a marker in the middle of the data and the end of the data are left to the
+   --  other one.
+   procedure Memory_Source_Fast_Path (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      use type Jpeglib.Errors.Error;
+
+      --  Neither side is a multiple of 8: blocks at the right and at the bottom are stored in part.
+      Width : constant := 61;
+      Height : constant := 45;
+
+      Pixels : Jpeglib.Streams.Byte_Array (1 .. Width * Height);
+      Seed : Natural := 12_345;
+
+      --  Decode Data to raw samples from Source.
+      procedure Decode
+        (Source : aliased in out Jpeglib.Streams.Source'Class;
+         Samples : Jpeglib.Streams.Byte_Array_Access;
+         Outcome : out Jpeglib.Results.Result)
+      is
+         Decoder : JD.Decoder;
+         Views : JD.Raw_Component_View_Array (1 .. 1) :=
+           [1 =>
+              (Width => Width,
+               Height => Height,
+               Stride => Width,
+               Accessible_Bytes => Width * Height,
+               Storage => Samples)];
+      begin
+         JD.Initialize (Decoder, Source'Unchecked_Access, (others => <>));
+         Outcome := JD.Decode_Raw_Components (Decoder, Views);
+      end Decode;
+
+      Fast_Samples : constant Jpeglib.Streams.Byte_Array_Access := new Jpeglib.Streams.Byte_Array'(Pixels'Range => 0);
+      Plain_Samples : constant Jpeglib.Streams.Byte_Array_Access := new Jpeglib.Streams.Byte_Array'(Pixels'Range => 0);
+      Failures : Natural := 0;
+
+      procedure Compare (Data : Jpeglib.Streams.Byte_Array; Label : String) is
+         Bytes : constant Jpeglib.Streams.Const_Byte_Array_Access := new Jpeglib.Streams.Byte_Array'(Data);
+         Fast : aliased Jpeglib.Streams.Memory_Source;
+         Plain : aliased Plain_Source;
+         Fast_Outcome, Plain_Outcome : Jpeglib.Results.Result;
+      begin
+         Jpeglib.Streams.Open (Fast, Bytes);
+         Open (Plain, Bytes);
+         Decode (Fast, Fast_Samples, Fast_Outcome);
+         Decode (Plain, Plain_Samples, Plain_Outcome);
+         Assert (Fast_Outcome.First_Error = Plain_Outcome.First_Error,
+                 Label & ": " & Image (Fast_Outcome) & " and " & Image (Plain_Outcome) & " differ");
+         if Jpeglib.Results.Succeeded (Fast_Outcome) then
+            Assert (Fast_Samples.all = Plain_Samples.all, Label & ": the samples differ");
+         else
+            Failures := Failures + 1;
+         end if;
+      end Compare;
+   begin
+      for Item of Pixels loop
+         Seed := (Seed * 1_103 + 12_345) mod 65_536;
+         Item := Jpeglib.Byte (Seed / 256);
+      end loop;
+
+      for Restart in Jpeglib.Restart_Interval range 0 .. 1 loop
+         declare
+            Item : constant Encoded :=
+              Encode_Picture
+                ((Quality => 100, Restart => Restart * 5, others => <>), Width, Height, Images.Gray_8, Pixels,
+                 "noise");
+            Label : constant String := "restart" & Restart'Image;
+            Picture : constant Jpeglib.Streams.Byte_Array :=
+              Decode_Picture (Item, Width, Height, Images.Gray_8, Label);
+            Stuffed : Natural := 0;
+            Damaged : Jpeglib.Streams.Byte_Array := Item.Data;
+         begin
+            for K in 1 .. Item.Last - 1 loop
+               if Item.Data (K) = 16#FF# and then Item.Data (K + 1) = 0 then
+                  Stuffed := Stuffed + 1;
+               end if;
+            end loop;
+            Assert (Stuffed > 8, Label & ": only" & Stuffed'Image & " stuffed bytes");
+
+            Compare (Item.Data, Label);
+            Assert (Failures = 0 and then Fast_Samples.all = Picture, Label & ": the raw samples are not the picture's");
+            Compare (Item.Data & Item.Data, Label & " twice");
+
+            for Last in 1 .. Item.Last - 1 loop
+               if Last mod 13 = 0 or else Last > Item.Last - 40 then
+                  Compare (Item.Data (1 .. Last), Label & " cut at" & Last'Image);
+               end if;
+            end loop;
+            for Place in 1 .. Item.Last loop
+               if Place mod 29 = 0 or else Item.Data (Place) = 16#FF# then
+                  for Value of Jpeglib.Streams.Byte_Array'[0, 16#D1#, 16#FF#] loop
+                     Damaged (Place) := Value;
+                     Compare (Damaged, Label & " byte" & Place'Image & " =" & Value'Image);
+                  end loop;
+                  Damaged (Place) := Item.Data (Place);
+               end if;
+            end loop;
+            Assert (Failures > 0, Label & ": no damage was noticed");
+            Failures := 0;
+         end;
+      end loop;
+   end Memory_Source_Fast_Path;
+
    overriding procedure Register_Tests (T : in out Test) is
       use AUnit.Test_Cases.Registration;
    begin
@@ -722,5 +831,6 @@ package body Jpeglib_Testing.Test_Entropy_Fixes is
       Register_Routine (T, Arithmetic_Fast_Preview_Range'Access, "entropy_fix.arithmetic_fast_preview_range");
       Register_Routine (T, AC_Category_16_Rejected'Access, "entropy_fix.ac_category_16_rejected");
       Register_Routine (T, CMYK_Plane_Sample_Count'Access, "entropy_fix.cmyk_plane_sample_count");
+      Register_Routine (T, Memory_Source_Fast_Path'Access, "entropy_fix.memory_source_fast_path");
    end Register_Tests;
 end Jpeglib_Testing.Test_Entropy_Fixes;

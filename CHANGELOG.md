@@ -2,6 +2,10 @@
 
 ## 0.1.0-dev
 
+- Decoding from a `Memory_Source` is faster: stuffed FF bytes no longer leave
+  the entropy reader's fast path, which builds no result record any more, and
+  `Decode_Raw_Components` stores 8-bit samples a row of a block at a time.
+  New `Streams.Advance` passes over bytes seen by `Peek`.
 - The library kind is selectable: `JPEGLIB_LIBRARY_TYPE`, else `LIBRARY_TYPE`,
   is `static` (the default), `static-pic` or `relocatable`. The new kinds
   build in their own object and library directories.

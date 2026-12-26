@@ -93,6 +93,11 @@ package Jpeglib.Streams is
    --  @param Buffer Where the bytes go.
    --  @param Count How many bytes were copied; 0 at the end of the storage.
    procedure Peek (Object : Memory_Source; Buffer : out Byte_Array; Count : out Natural);
+   --  Pass over bytes that Peek has shown, as Skip does but without a result record: entropy decoding does this
+   --  for every few bytes of a scan.
+   --  @param Object The source; its storage must hold Count more bytes.
+   --  @param Count The bytes to pass over.
+   procedure Advance (Object : in out Memory_Source; Count : Natural);
 
    --  A Destination that writes into a caller-owned buffer of fixed size.
    type Fixed_Buffer_Destination is limited new Destination with private;
