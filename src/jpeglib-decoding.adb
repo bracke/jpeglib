@@ -1431,7 +1431,7 @@ package body Jpeglib.Decoding is
             if not Use_Arithmetic then
                Internal.Bit_Streams.Byte_Align (Bits);
             end if;
-            Ending := Internal.Bit_Streams.Read_Byte (Entropy);
+            Ending := Internal.Bit_Streams.Read_Scan_Ending (Entropy);
             return Ending.Outcome;
          end Decode_Lossless_Coefficient_Scan;
       begin

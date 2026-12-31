@@ -986,7 +986,7 @@ package body Jpeglib.Internal.Decoder_Continuations is
          if not Use_Arithmetic then
             Bit_Streams.Byte_Align (Bits);
          end if;
-         Scan_Ending := Bit_Streams.Read_Byte (Entropy);
+         Scan_Ending := Bit_Streams.Read_Scan_Ending (Entropy);
          if Results.Succeeded (Scan_Ending.Outcome) and then Scan_Ending.Kind /= Bit_Streams.Scan_Ending_Marker then
             return
               Results.Failure

@@ -283,6 +283,16 @@ package body Jpeglib.Internal.Bit_Streams is
       return Read_Stream_Byte (Reader);
    end Read_Byte;
 
+   function Read_Scan_Ending (Reader : in out Entropy_Reader) return Entropy_Read_Result is
+      Ending : Entropy_Read_Result;
+   begin
+      loop
+         Ending := Read_Byte (Reader);
+         exit when not Results.Succeeded (Ending.Outcome) or else Ending.Kind /= Entropy_Data;
+      end loop;
+      return Ending;
+   end Read_Scan_Ending;
+
    procedure Take_Data_Byte
      (Reader : in out Entropy_Reader;
       Value : out Byte;

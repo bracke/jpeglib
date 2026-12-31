@@ -65,6 +65,11 @@ package Jpeglib.Internal.Bit_Streams is
    --  @param Reader The entropy reader.
    --  @return The item; a pending scan-ending marker is reported again until it is taken.
    function Read_Byte (Reader : in out Entropy_Reader) return Entropy_Read_Result;
+   --  Reads what ends a scan whose last MCU is decoded: the next item that is not a data byte. Data bytes
+   --  left before it are passed over, as libjpeg does: some scanners pad a scan far past its last MCU.
+   --  @param Reader The entropy reader.
+   --  @return The marker, the end of the input or the failed read.
+   function Read_Scan_Ending (Reader : in out Entropy_Reader) return Entropy_Read_Result;
    --  Take the next entropy-coded data byte as Read_Byte would hand it out,
    --  reading data bytes ahead as the Huffman fast path does, without a
    --  result record. When the next item is not a data byte (a marker, the

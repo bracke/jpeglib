@@ -53,22 +53,6 @@ package body Jpeglib.Internal.Decoder is
       return Outcome;
    end Skip_Length_Bearing;
 
-   function Read_Scan_Ending
-     (Entropy : in out Bit_Streams.Entropy_Reader;
-      Mode : Entropy_Mode) return Bit_Streams.Entropy_Read_Result
-   is
-      Ending : Bit_Streams.Entropy_Read_Result;
-   begin
-      loop
-         Ending := Bit_Streams.Read_Byte (Entropy);
-         exit when not Results.Succeeded (Ending.Outcome)
-           or else Mode /= Jpeglib.Arithmetic
-           or else Ending.Kind /= Bit_Streams.Entropy_Data;
-      end loop;
-
-      return Ending;
-   end Read_Scan_Ending;
-
    function Parse_DNL
      (Input : not null access Streams.Source'Class;
       Marker_Source : Source_Offset;
@@ -1320,7 +1304,7 @@ package body Jpeglib.Internal.Decoder is
          end if;
          Mark_Scan_Components;
 
-         Ending := Read_Scan_Ending (Entropy, Current_Header.Entropy);
+         Ending := Bit_Streams.Read_Scan_Ending (Entropy);
          if not Results.Succeeded (Ending.Outcome) then
             Result.Outcome := Ending.Outcome;
             return Result;
@@ -1610,7 +1594,7 @@ package body Jpeglib.Internal.Decoder is
          end if;
          Mark_Scan_Components;
 
-         Ending := Read_Scan_Ending (Entropy, Current_Header.Entropy);
+         Ending := Bit_Streams.Read_Scan_Ending (Entropy);
          if not Results.Succeeded (Ending.Outcome) then
             Result.Outcome := Ending.Outcome;
             return Result;
@@ -1893,7 +1877,7 @@ package body Jpeglib.Internal.Decoder is
          end if;
          Result.Blocks_Decoded := Result.Blocks_Decoded + Scan.Blocks_Decoded;
 
-         Ending := Read_Scan_Ending (Entropy, Current_Header.Entropy);
+         Ending := Bit_Streams.Read_Scan_Ending (Entropy);
          if not Results.Succeeded (Ending.Outcome) then
             Result.Outcome := Ending.Outcome;
             return Result;

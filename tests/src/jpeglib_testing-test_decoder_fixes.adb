@@ -363,6 +363,39 @@ package body Jpeglib_Testing.Test_Decoder_Fixes is
               "grey count:" & Count.Samples'Image);
    end Lossless_Sample_Count_Needs_Height;
 
+   --  Data between the last MCU and EOI, stuffed FFs included, as some scanners leave it, changes nothing;
+   --  without a marker after it the picture is still refused.
+   procedure Data_After_Last_MCU_Is_Passed_Over (T : in out AUnit.Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      Plain   : constant Encoded := Encode (JI.RGB_24);
+      Surplus : constant Jpeglib.Streams.Byte_Array (1 .. 303) :=
+        [1 => 16#FF#, 2 => 16#00#, 3 => 16#14#, others => 16#51#];
+      Padded  : constant Encoded :=
+        (Last => Plain.Last + Surplus'Length,
+         Data => Plain.Data (1 .. Plain.Last - 2) & Surplus & Plain.Data (Plain.Last - 1 .. Plain.Last));
+      Cut     : constant Encoded := (Last => Padded.Last - 2, Data => Padded.Data (1 .. Padded.Last - 2));
+      Found   : Jpeglib.Encoded_Color_Model;
+      Pixels  : Jpeglib.Streams.Byte_Array (1 .. Three_Bytes);
+   begin
+      Assert (Plain.Data (Plain.Last - 1 .. Plain.Last) = [16#FF#, 16#D9#], "the stream ends with EOI");
+      Decode (Plain, JI.RGB_24, Jpeglib.Unknown, Found, Pixels);
+      Check ("padded scan", Padded, JI.RGB_24, Jpeglib.YCbCr, Pixels);
+      declare
+         Data    : aliased constant Jpeglib.Streams.Byte_Array := Cut.Data;
+         Source  : aliased Jpeglib.Streams.Memory_Source;
+         Decoder : JD.Decoder;
+         Storage : aliased Jpeglib.Streams.Byte_Array := [1 .. Three_Bytes => 0];
+         View    : JI.Mutable_Image_View :=
+           (Descriptor => (Width => Width, Height => Height, Format => JI.RGB_24,
+                           Stride => Jpeglib.Row_Stride (Width * 3), Accessible_Bytes => Three_Bytes),
+            Storage => Storage'Unchecked_Access);
+      begin
+         Jpeglib.Streams.Open (Source, Data'Unchecked_Access);
+         JD.Initialize (Decoder, Source'Access, (Output_Format => JI.RGB_24, others => <>));
+         Assert (not Jpeglib.Results.Succeeded (JD.Decode_Image (Decoder, View)), "no marker ends the scan");
+      end;
+   end Data_After_Last_MCU_Is_Passed_Over;
+
    overriding procedure Register_Tests (T : in out Test) is
       use AUnit.Test_Cases.Registration;
    begin
@@ -370,5 +403,6 @@ package body Jpeglib_Testing.Test_Decoder_Fixes is
       Register_Routine (T, Identifiers_Decide_Before_Markers'Access, "decoder_fix.color_model_ids_first");
       Register_Routine (T, Four_Components_Follow_Adobe_Transform'Access, "decoder_fix.color_model_four_components");
       Register_Routine (T, Lossless_Sample_Count_Needs_Height'Access, "decoder_fix.lossless_sample_count");
+      Register_Routine (T, Data_After_Last_MCU_Is_Passed_Over'Access, "decoder_fix.data_after_last_mcu");
    end Register_Tests;
 end Jpeglib_Testing.Test_Decoder_Fixes;

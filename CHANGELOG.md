@@ -2,6 +2,9 @@
 
 ## 0.1.0-dev
 
+- Decoding passes over data left between a scan's last MCU and the next
+  marker, as libjpeg does, for Huffman-coded scans too; it refused such a
+  picture with `Marker_Unexpected`. Some scanners pad their pictures so.
 - Decoding from a `Memory_Source` is faster: stuffed FF bytes no longer leave
   the entropy reader's fast path, which builds no result record any more, and
   `Decode_Raw_Components` stores 8-bit samples a row of a block at a time.
