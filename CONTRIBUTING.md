@@ -17,3 +17,17 @@ Keep the repository buildable after every change. The day-to-day gate is:
 ```sh
 alr exec -- tests/bin/jpeglib_check
 ```
+
+## Standalone diagnostics
+
+Build a single-file Ada diagnostic from the repository root with the probe
+project. Supply the absolute source directory and the main file name separately.
+For example, to build and run `/tmp/check_jpeg.adb` on Unix:
+
+```sh
+alr exec -- gprbuild -P tests/probe.gpr -XPROBE_DIR=/tmp -XPROBE_MAIN=check_jpeg.adb
+./obj/probes/check_jpeg
+```
+
+The project reuses the library build and keeps the diagnostic's objects,
+binder files and executable in `obj/probes/`.

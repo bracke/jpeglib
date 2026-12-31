@@ -1,0 +1,16 @@
+with "../jpeglib.gpr";
+
+project Probe is
+   --  Compile only the named diagnostic, even in a shared temporary directory.
+   Main_File := external ("PROBE_MAIN", "probe.adb");
+   for Source_Dirs use (external ("PROBE_DIR", "."));
+   for Source_Files use (Main_File);
+   for Main use (Main_File);
+   for Object_Dir use "../obj/probes";
+   for Exec_Dir use "../obj/probes";
+   for Create_Missing_Dirs use "True";
+
+   package Compiler is
+      for Default_Switches ("Ada") use ("-gnat2022", "-gnatX", "-gnata", "-gnato", "-gnatVa");
+   end Compiler;
+end Probe;
